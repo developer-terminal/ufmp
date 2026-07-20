@@ -414,8 +414,8 @@ app.use((error: unknown, _request: Request, response: Response, _next: NextFunct
 async function seedDefaultAdmins() {
   try {
     const defaultAdmins = [
-      { name: 'Administrator', email: 'admin@ruseducation.in', password: 'admin', role: 'admin' },
-      { name: 'Super Administrator', email: 'superadmin@ruseducation.in', password: 'superadmin', role: 'super-admin' }
+      { name: 'Administrator', email: 'admin@ruseducation.in', password: 'admin', role: 'admin' as const },
+      { name: 'Super Administrator', email: 'superadmin@ruseducation.in', password: 'superadmin', role: 'super-admin' as const }
     ]
     for (const adminData of defaultAdmins) {
       const exists = await User.exists({ email: adminData.email })
