@@ -7,14 +7,39 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
-import { getStudentById } from '@/data/mockData'
+import { getStudentById as getLocalStudentById } from '@/data/mockData'
+import { useStudents } from '@/context/StudentContext'
 import { formatCurrency, formatUSD, formatINR, formatDate, getInitials, maskPassport, DEFAULT_EXCHANGE_RATE } from '@/utils/format'
 import { StatusBadge } from '@/components/common/StatusBadge'
+import type { YearFeeRecord } from '@/types'
+
+function fmtFee(v: number | undefined | null, allowNegative = false): string {
+  if (v === undefined || v === null) return '—'
+  if (!allowNegative && v === 0) return '$0'
+  if (v < 0) return `+$${Math.abs(v).toLocaleString()}`
+  return formatUSD(v)
+}
+
+function feeColor(v: number | undefined | null, type: 'paid' | 'pending') {
+  if (type === 'pending' && v != null && v < 0) return 'text-blue-600'
+  if (type === 'paid') return 'text-emerald-600'
+  return 'text-amber-600'
+}
+
+function YearFeeCell({ value, type }: { value?: number; type: 'paid' | 'pending' | 'fixed' }) {
+  const color = type === 'fixed' ? '' : feeColor(value, type === 'paid' ? 'paid' : 'pending')
+  return (
+    <span className={`font-semibold text-sm ${color}`}>
+      {fmtFee(value, type === 'pending')}
+    </span>
+  )
+}
 
 export default function AdminViewStudent() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const student = id ? getStudentById(id) : undefined
+  const { getStudentById } = useStudents()
+  const student = id ? (getStudentById(id) || getLocalStudentById(id)) : undefined
 
   if (!student) {
     return (
@@ -74,6 +99,13 @@ export default function AdminViewStudent() {
                 </div>
                 <p className="text-sm font-mono text-muted-foreground mt-0.5">{student.sdmId}</p>
                 <p className="text-xs text-muted-foreground mt-1">Course: <span className="font-semibold text-foreground">{student.course}</span> | Session: <span className="font-semibold text-foreground">{student.session}</span></p>
+                {(student.branch || student.counsellor) && (
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {student.branch && <>Branch: <span className="font-semibold text-foreground">{student.branch}</span></>}
+                    {student.branch && student.counsellor && ' · '}
+                    {student.counsellor && <>Counsellor: <span className="font-semibold text-foreground">{student.counsellor}</span></>}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -197,6 +229,47 @@ export default function AdminViewStudent() {
         </TabsContent>
 
         <TabsContent value="fees" className="mt-6 space-y-6">
+          {/* Year-wise Fee Breakdown from Excel yearFees array */}
+          {student.yearFees && student.yearFees.length > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center justify-between">
+                  <span>Year-Wise Fee Breakdown (2024-25 / 2025-26)</span>
+                  <Badge variant="outline">{student.yearFees.length} Academic Years</Badge>
+                </CardTitle>
+                <CardDescription>Tuition and combined package fees per academic year in USD ($)</CardDescription>
+              </CardHeader>
+              <CardContent className="p-0 overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Academic Year</TableHead>
+                      <TableHead className="text-right">Tuition Fixed</TableHead>
+                      <TableHead className="text-right">Tuition Received</TableHead>
+                      <TableHead className="text-right">Tuition Pending</TableHead>
+                      <TableHead className="text-right">Combined Fixed</TableHead>
+                      <TableHead className="text-right">Combined Received</TableHead>
+                      <TableHead className="text-right">Combined Pending</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {student.yearFees.map((yf: YearFeeRecord) => (
+                      <TableRow key={yf.academicYear}>
+                        <TableCell className="font-bold text-xs whitespace-nowrap">{yf.academicYear}</TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.tuitionFixed} type="fixed" /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.tuitionReceived} type="paid" /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.tuitionPending} type="pending" /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.combinedFixed} type="fixed" /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.combinedReceived} type="paid" /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.combinedPending} type="pending" /></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Fee Records Table */}
           <Card>
             <CardHeader className="pb-3">
@@ -221,7 +294,13 @@ export default function AdminViewStudent() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {student.feeRecords.map((rec) => {
+                  {student.feeRecords.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-6">
+                        No legacy fee records — see year-wise breakdown above.
+                      </TableCell>
+                    </TableRow>
+                  ) : student.feeRecords.map((rec) => {
                     const rate = rec.exchangeRate || DEFAULT_EXCHANGE_RATE
                     const usdAmount = rec.amount
                     const inrAmount = rec.inrAmount || usdAmount * rate
@@ -288,9 +367,12 @@ export default function AdminViewStudent() {
                   </TableHeader>
                   <TableBody>
                     {student.paymentHistory.map((pay, idx) => {
-                      const rate = pay.exchangeRate || DEFAULT_EXCHANGE_RATE
-                      const inrAmt = pay.inrAmount || Math.round(pay.amount * rate)
-                      const instLabel = pay.installmentNumber ? `Installment ${pay.installmentNumber}` : (pay.feeType || `Installment ${idx + 1}`)
+                      const rate = pay.exchangeRate || pay.rate || DEFAULT_EXCHANGE_RATE
+                      const usdAmt = pay.amountUsd ?? pay.amount
+                      const inrAmt = pay.inrAmount ?? (pay.rate && pay.rate > 1 ? pay.amount : Math.round(usdAmt * rate))
+                      const instLabel = pay.installmentNumber || pay.installmentNo
+                        ? `Installment ${pay.installmentNumber || pay.installmentNo}`
+                        : (pay.feeType || `Installment ${idx + 1}`)
 
                       return (
                         <TableRow key={pay.id}>
@@ -300,7 +382,7 @@ export default function AdminViewStudent() {
                             1 USD = ₹{rate.toFixed(2)}
                           </TableCell>
                           <TableCell className="text-right whitespace-nowrap">
-                            <div className="font-semibold text-sm text-emerald-600">{formatUSD(pay.amount)}</div>
+                            <div className="font-semibold text-sm text-emerald-600">{formatUSD(usdAmt)}</div>
                             <div className="text-[11px] text-emerald-600/70">{formatINR(inrAmt)}</div>
                           </TableCell>
                           <TableCell className="text-xs font-medium whitespace-nowrap">{pay.mode}</TableCell>

@@ -53,6 +53,23 @@ export interface Admin {
   joinedDate: string
 }
 
+export interface YearFeeRecord {
+  academicYear: string
+  tuitionFixed: number
+  tuitionReceived: number
+  tuitionPending: number
+  hostelFixed?: number
+  hostelReceived?: number
+  hostelPending?: number
+  messFixed?: number
+  messReceived?: number
+  messPending?: number
+  combinedFixed?: number
+  combinedReceived?: number
+  combinedPending?: number
+  refund?: number
+}
+
 export interface FeeRecord {
   id: string
   feeType: string
@@ -76,6 +93,9 @@ export interface PaymentHistoryItem {
   amount: number
   inrAmount?: number
   exchangeRate?: number
+  rate?: number          // INR exchange rate (from Excel)
+  amountUsd?: number     // USD equivalent
+  installmentNo?: number // 1-7 installment number
   installmentNumber?: number
   feeType?: string
   mode: 'Online' | 'Cash' | 'Cheque' | 'UPI' | 'Bank Transfer' | 'Online Payment' | string
@@ -87,6 +107,7 @@ export interface PaymentHistoryItem {
   verifiedBy?: string
   retainBy?: string
 }
+
 
 export interface Notification {
   id: string
@@ -165,8 +186,10 @@ export interface Student {
   contactNumber?: string
   agentName?: string
   currency?: string
-  paidInUniversity?: { sem1?: number; sem2?: number }
+  paidInUniversity?: { sem1?: number; sem2?: number; '1stSem'?: number; '2ndSem'?: number }
   remark?: string
+  srNo?: string
+  yearFees?: YearFeeRecord[]
   feeRecords: FeeRecord[]
   paymentHistory: PaymentHistoryItem[]
 }

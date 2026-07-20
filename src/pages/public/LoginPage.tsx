@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { APP_NAME, APP_DESCRIPTION } from '@/constants'
 import { useApp } from '@/context/AppContext'
+import { useStudents } from '@/context/StudentContext'
 import { students } from '@/data/mockData'
 import { apiRequest } from '@/utils/api'
 
@@ -24,6 +25,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
   const { setRole, setActiveStudent, addToast } = useApp()
+  const { refreshStudents } = useStudents()
   const { register, handleSubmit, formState: { errors } } = useForm<LoginForm>({
     defaultValues: { sdmId: '', password: '', rememberMe: false },
   })
@@ -45,6 +47,7 @@ export default function LoginPage() {
 
       localStorage.setItem('feeflow-token', res.token)
       setRole(res.user.role)
+      await refreshStudents()
 
       if (res.user.role === 'student' && res.user.studentId) {
         const studentInfo = await apiRequest<any>(`/api/students/${res.user.studentId}`)

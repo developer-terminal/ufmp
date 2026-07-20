@@ -21,6 +21,16 @@ export const sessions: Session[] = SESSIONS.map((s, i) => ({
 
 export const students: Student[] = mariStudents as unknown as Student[]
 
+/** Replace in-memory student list after a successful API fetch */
+export function setStudentsFromApi(newStudents: Student[]) {
+  students.splice(0, students.length, ...newStudents)
+}
+
+function yearLabelFromNumber(year: number): string {
+  const ordinals = ['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year', '6th Year']
+  return ordinals[year - 1] || `${year}th Year`
+}
+
 export const currentStudent: Student = {
   id: '',
   sdmId: '',
@@ -136,6 +146,10 @@ export function addStudent(newStudentData: Partial<Student> & Record<string, any
     ? (newStudentData.sdmId.startsWith('rus-sdm-') ? newStudentData.sdmId : `rus-sdm-${newStudentData.sdmId}`)
     : `rus-sdm-${Math.floor(10000 + Math.random() * 90000)}`
 
+  const enrollmentYear = Number(newStudentData.enrollmentYearOfStudy) || 1
+  const branch = newStudentData.branchName || newStudentData.branch || ''
+  const counsellor = newStudentData.agentName || newStudentData.counsellor || ''
+
   const newStudent: Student = {
     id: `student-${Date.now()}`,
     sdmId,
@@ -143,9 +157,9 @@ export function addStudent(newStudentData: Partial<Student> & Record<string, any
     email: newStudentData.email || '',
     phone: newStudentData.phone || '',
     passportNumber: newStudentData.passportNumber || '',
-    university: universityObj?.name || newStudentData.university || 'Orenburg State Medical University',
-    universityId: universityObj?.id || newStudentData.universityId || 'orenburg-state-medical-university',
-    course: newStudentData.course || 'MBBS',
+    university: universityObj?.name || newStudentData.university || 'Mari State University',
+    universityId: universityObj?.id || newStudentData.universityId || 'mari-state-university',
+    course: yearLabelFromNumber(enrollmentYear),
     session: sessionObj?.name || newStudentData.session || '2026-27',
     sessionId: sessionObj?.id || newStudentData.sessionId || '2026-27',
     admissionType: newStudentData.admissionType || 'Fresh',
@@ -155,6 +169,12 @@ export function addStudent(newStudentData: Partial<Student> & Record<string, any
     city: newStudentData.city || '',
     pinCode: newStudentData.pinCode || '',
     adminId: 'admin-1',
+    enrollmentYearOfStudy: enrollmentYear,
+    currentYearOfStudy: enrollmentYear,
+    branch,
+    branchName: branch,
+    counsellor,
+    agentName: counsellor,
     hostelFee: typeof newStudentData.hostelFee === 'number' ? newStudentData.hostelFee : 1500,
     academicFee: typeof newStudentData.academicFee === 'number' ? newStudentData.academicFee : 6500,
     otherCharges: typeof newStudentData.otherCharges === 'number' ? newStudentData.otherCharges : 1000,
@@ -195,6 +215,15 @@ export function updateStudent(id: string, updatedData: Partial<Student> & Record
     students[index] = {
       ...students[index],
       ...updatedData,
+      branch: updatedData.branchName || updatedData.branch || students[index].branch,
+      branchName: updatedData.branchName || updatedData.branch || students[index].branchName,
+      counsellor: updatedData.agentName || updatedData.counsellor || students[index].counsellor,
+      agentName: updatedData.agentName || updatedData.counsellor || students[index].agentName,
+      enrollmentYearOfStudy: updatedData.enrollmentYearOfStudy ?? students[index].enrollmentYearOfStudy,
+      currentYearOfStudy: updatedData.enrollmentYearOfStudy ?? students[index].currentYearOfStudy,
+      course: updatedData.enrollmentYearOfStudy
+        ? yearLabelFromNumber(Number(updatedData.enrollmentYearOfStudy))
+        : (updatedData.course || students[index].course),
       university: universityObj ? universityObj.name : (updatedData.university || students[index].university),
       universityId: universityObj ? universityObj.id : (updatedData.universityId || students[index].universityId),
       session: sessionObj ? sessionObj.name : (updatedData.session || students[index].session),

@@ -8,12 +8,13 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
-import { students } from '@/data/mockData'
+import { useStudents } from '@/context/StudentContext'
 import { formatCurrency, getInitials } from '@/utils/format'
 
 const PAGE_SIZE = 30
 
 export default function SuperAdminStudents() {
+  const { students } = useStudents()
   const [search, setSearch] = useState('')
   const [yearFilter, setYearFilter] = useState('all')
   const [branchFilter, setBranchFilter] = useState('all')
@@ -47,7 +48,7 @@ export default function SuperAdminStudents() {
       return sortDir === 'asc' ? cmp : -cmp
     })
     return result
-  }, [search, yearFilter, branchFilter, sortField, sortDir])
+  }, [students, search, yearFilter, branchFilter, sortField, sortDir])
 
   const toggleSort = (field: typeof sortField) => {
     if (sortField === field) setSortDir((d) => d === 'asc' ? 'desc' : 'asc')

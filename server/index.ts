@@ -11,6 +11,7 @@ import multer from 'multer'
 import nodemailer from 'nodemailer'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
+import { mapDbStudentToFrontend, mapFrontendToDb } from './studentMapper.js'
 
 const isVercel = !!process.env.VERCEL
 const env = z.object({
@@ -39,11 +40,14 @@ const userSchema = new Schema({
 }, { timestamps: true })
 
 const studentSchema = new Schema({
-  sdmId: { type: String, required: true, unique: true, trim: true },
-  name: { type: String, required: true, trim: true },
-  email: { type: String, required: true, lowercase: true, trim: true },
+  srNo: String,
+  sdmId: { type: String, trim: true },
+  name: String,
+  studentName: String,
+  email: String,
   phone: String,
-  passportNumber: { type: String, required: true, trim: true },
+  contact: String,
+  passportNumber: String,
   aadhaarNumber: { type: String, select: false },
   address: String,
   state: String,
@@ -51,13 +55,68 @@ const studentSchema = new Schema({
   pinCode: String,
   father: { name: String, phone: String, email: String },
   mother: { name: String, phone: String, email: String },
-  universityId: { type: Schema.Types.ObjectId, ref: 'University', required: true },
+  fatherName: String,
+  fatherPhone: String,
+  fatherEmail: String,
+  motherName: String,
+  motherPhone: String,
+  motherEmail: String,
+  guardianName: String,
+  guardianPhone: String,
+  guardianRelation: String,
+  university: String,
+  universityId: String,
+  universityCode: String,
   session: String,
-  admissionType: { type: String, enum: ['fresh', 'transferred', 're-admission'] },
-  packageType: { type: String, enum: ['yearly', 'one-time'] },
-  feeOverrides: { type: Schema.Types.Mixed, default: {} },
+  sessionId: String,
+  course: String,
+  yearOfStudy: String,
+  enrollmentYearOfStudy: Number,
+  currentYearOfStudy: Number,
+  branch: String,
+  branchName: String,
+  counsellor: String,
+  agentName: String,
+  admissionType: String,
+  mode: String,
+  packageType: String,
+  currency: String,
+  status: String,
+  remark: String,
+  adminId: String,
+  hostelBlock: String,
+  hostelRoom: String,
+  academicFee: Number,
+  hostelFee: Number,
+  otherCharges: Number,
+  totalFee: Number,
+  paidFee: Number,
+  pendingFee: Number,
   paymentStatus: { type: String, enum: ['paid', 'pending', 'partial', 'overdue'], default: 'pending' },
-}, { timestamps: true })
+  paidInUniv_1stSem: Number,
+  paidInUniv_2ndSem: Number,
+  paidInUniversity: Schema.Types.Mixed,
+  yearFees: [{
+    academicYear: String,
+    tuitionFixed: Number, tuitionReceived: Number, tuitionPending: Number,
+    hostelFixed: Number, hostelReceived: Number, hostelPending: Number,
+    messFixed: Number, messReceived: Number, messPending: Number,
+    combinedFixed: Number, combinedReceived: Number, combinedPending: Number,
+    refund: Number,
+  }],
+  installments: [{
+    installmentNo: Number,
+    date: Date,
+    rate: Number,
+    amount: Number,
+    amountUsd: Number,
+    mode: String,
+    retainBy: String,
+  }],
+  paymentHistory: Schema.Types.Mixed,
+  feeRecords: Schema.Types.Mixed,
+  feeOverrides: { type: Schema.Types.Mixed, default: {} },
+}, { timestamps: true, strict: false })
 
 const universitySchema = new Schema({
   name: { type: String, required: true, trim: true },
@@ -130,6 +189,13 @@ app.use(cors({ origin: env.CORS_ORIGIN.split(','), credentials: true }))
 app.use(express.json({ limit: '1mb' }))
 app.use('/uploads', express.static(path.resolve('uploads')))
 
+const studentListFilter = {
+  $or: [
+    { universityCode: 'MSU' },
+    { 'yearFees.0': { $exists: true } },
+  ],
+}
+
 const authenticate = (roles?: string[]) => (request: Request, response: Response, next: NextFunction) => {
   try {
     const token = request.headers.authorization?.replace('Bearer ', '')
@@ -165,13 +231,17 @@ app.post('/api/auth/login', async (request, response, next) => {
 
     // 1. Check if the identifier is a Student SDM ID (starts with "rus-sdm-")
     if (identifierLower.startsWith('rus-sdm-')) {
-      const student = await Student.findOne({ sdmId: new RegExp(`^${identifierLower}$`, 'i') })
+      let student = await Student.findOne({ sdmId: new RegExp(`^${identifierLower}$`, 'i'), ...studentListFilter })
+      if (!student) {
+        student = await Student.findOne({ sdmId: new RegExp(`^${identifierLower}$`, 'i') })
+      }
       if (!student) {
         return response.status(401).json({ error: 'Invalid SDM ID or Contact number' })
       }
 
       // Check password against student phone
-      const studentPhoneNormalized = student.phone ? student.phone.replace(/\s+/g, '') : ''
+      const phone = student.phone || (student as any).contact || ''
+      const studentPhoneNormalized = phone ? phone.replace(/\s+/g, '') : ''
       const inputPhoneNormalized = passwordTrim.replace(/\s+/g, '')
 
       if (!studentPhoneNormalized || studentPhoneNormalized !== inputPhoneNormalized) {
@@ -183,8 +253,8 @@ app.post('/api/auth/login', async (request, response, next) => {
       if (!user) {
         const passwordHash = await bcrypt.hash(passwordTrim, 12)
         user = await User.create({
-          name: student.name,
-          email: student.email,
+          name: (student as any).name || (student as any).studentName,
+          email: (student as any).email || `${student.sdmId}@ruseducation.in`,
           passwordHash,
           role: 'student',
           studentId: student._id
@@ -235,16 +305,41 @@ app.patch('/api/universities/:id', authenticate(['admin', 'super-admin']), async
 })
 
 app.get('/api/students', authenticate(['admin', 'super-admin']), async (_request, response, next) => {
-  try { response.json(await Student.find().populate('universityId').sort({ createdAt: -1 })) } catch (error) { next(error) }
+  try {
+    const docs = await Student.find(studentListFilter).sort({ srNo: 1, createdAt: -1 }).lean()
+    response.json(docs.map((doc) => mapDbStudentToFrontend(doc)))
+  } catch (error) { next(error) }
 })
 app.get('/api/students/:id', authenticate(), async (request, response, next) => {
-  try { response.json(await Student.findById(request.params.id).populate('universityId')) } catch (error) { next(error) }
+  try {
+    const { id } = request.params
+    let doc = await Student.findOne({ ...studentListFilter, _id: id }).lean()
+    if (!doc) doc = await Student.findOne({ ...studentListFilter, sdmId: new RegExp(`^${id}$`, 'i') }).lean()
+    if (!doc) return response.status(404).json({ error: 'Student not found' })
+    response.json(mapDbStudentToFrontend(doc))
+  } catch (error) { next(error) }
 })
 app.post('/api/students', authenticate(['admin', 'super-admin']), async (request, response, next) => {
-  try { response.status(201).json(await Student.create(request.body)) } catch (error) { next(error) }
+  try {
+    const payload = mapFrontendToDb(request.body)
+    const created = await Student.create(payload)
+    response.status(201).json(mapDbStudentToFrontend(created.toObject()))
+  } catch (error) { next(error) }
 })
 app.patch('/api/students/:id', authenticate(['admin', 'super-admin']), async (request, response, next) => {
-  try { response.json(await Student.findByIdAndUpdate(request.params.id, request.body, { new: true, runValidators: true })) } catch (error) { next(error) }
+  try {
+    const payload = mapFrontendToDb(request.body)
+    const updated = await Student.findByIdAndUpdate(request.params.id, payload, { new: true, runValidators: false }).lean()
+    if (!updated) return response.status(404).json({ error: 'Student not found' })
+    response.json(mapDbStudentToFrontend(updated))
+  } catch (error) { next(error) }
+})
+app.delete('/api/students/:id', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+  try {
+    const deleted = await Student.findByIdAndDelete(request.params.id)
+    if (!deleted) return response.status(404).json({ error: 'Student not found' })
+    response.json({ success: true })
+  } catch (error) { next(error) }
 })
 
 app.get('/api/students/:id/payments', authenticate(), async (request, response, next) => {
