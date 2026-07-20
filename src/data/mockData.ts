@@ -8,8 +8,10 @@ import type {
 } from '@/types'
 import { SESSIONS, UNIVERSITIES } from '@/constants'
 
+import mariStudents from './mari_students.json'
+
 export const admins: Admin[] = [
-  { id: 'admin-1', name: 'Dr. Rajesh Kumar', email: 'rajesh.kumar@sdm.ac.in', phone: '+91 9876543210', assignedStudents: 0, status: 'active', joinedDate: '2020-06-15' },
+  { id: 'admin-1', name: 'Dr. Rajesh Kumar', email: 'rajesh.kumar@sdm.ac.in', phone: '+91 9876543210', assignedStudents: 1115, status: 'active', joinedDate: '2020-06-15' },
 ]
 
 export const sessions: Session[] = SESSIONS.map((s, i) => ({
@@ -17,7 +19,7 @@ export const sessions: Session[] = SESSIONS.map((s, i) => ({
   status: i === 1 ? ('active' as const) : i === 2 ? ('upcoming' as const) : ('completed' as const),
 }))
 
-export const students: Student[] = []
+export const students: Student[] = mariStudents as unknown as Student[]
 
 export const currentStudent: Student = {
   id: '',
