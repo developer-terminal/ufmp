@@ -3,6 +3,7 @@ import { DashboardLayout } from '@/layouts/DashboardLayout'
 import { STUDENT_NAV, ADMIN_NAV, SUPER_ADMIN_NAV } from '@/constants'
 import { currentStudent, admins } from '@/data/mockData'
 
+import ErrorPage from '@/pages/public/ErrorPage'
 import LoginPage from '@/pages/public/LoginPage'
 import NotFoundPage from '@/pages/public/NotFoundPage'
 
@@ -30,10 +31,11 @@ import SuperAdminAnalytics from '@/pages/super-admin/SuperAdminAnalytics'
 import SuperAdminStudents from '@/pages/super-admin/SuperAdminStudents'
 import SuperAdminAdmins from '@/pages/super-admin/SuperAdminAdmins'
 import SuperAdminReports from '@/pages/super-admin/SuperAdminReports'
+import SuperAdminLogs from '@/pages/super-admin/SuperAdminLogs'
 
 export const router = createBrowserRouter([
-  { path: '/', element: <Navigate to="/login" replace /> },
-  { path: '/login', element: <LoginPage /> },
+  { path: '/', element: <Navigate to="/login" replace />, errorElement: <ErrorPage /> },
+  { path: '/login', element: <LoginPage />, errorElement: <ErrorPage /> },
 
   {
     path: '/student',
@@ -46,6 +48,7 @@ export const router = createBrowserRouter([
         notificationCount={3}
       />
     ),
+    errorElement: <ErrorPage />,
     children: [
       { index: true, element: <StudentDashboard /> },
       { path: 'profile', element: <StudentProfile /> },
@@ -66,6 +69,7 @@ export const router = createBrowserRouter([
         userRole="Administrator"
       />
     ),
+    errorElement: <ErrorPage />,
     children: [
       { index: true, element: <AdminDashboard /> },
       { path: 'students', element: <AdminStudents /> },
@@ -91,14 +95,16 @@ export const router = createBrowserRouter([
         userRole="Super Administrator"
       />
     ),
+    errorElement: <ErrorPage />,
     children: [
       { index: true, element: <SuperAdminDashboard /> },
       { path: 'analytics', element: <SuperAdminAnalytics /> },
       { path: 'students', element: <SuperAdminStudents /> },
       { path: 'admins', element: <SuperAdminAdmins /> },
       { path: 'reports', element: <SuperAdminReports /> },
+      { path: 'logs', element: <SuperAdminLogs /> },
     ],
   },
 
-  { path: '*', element: <NotFoundPage /> },
+  { path: '*', element: <NotFoundPage />, errorElement: <ErrorPage /> },
 ])

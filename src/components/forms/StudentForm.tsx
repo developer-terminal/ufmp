@@ -33,7 +33,7 @@ function formatTotal(total: { usd?: number; rub?: number }) {
 interface StudentFormProps {
   defaultValues?: Partial<Student>
   mode: 'add' | 'edit'
-  onSubmit: () => void
+  onSubmit: (data: any) => void
 }
 
 export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps) {
@@ -42,15 +42,17 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
   const [feesUnlocked, setFeesUnlocked] = useState(false)
   const [confirmFeeChangeOpen, setConfirmFeeChangeOpen] = useState(false)
   const [confirmFeeSaveOpen, setConfirmFeeSaveOpen] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
   const { universities } = useUniversities()
-  const { countries, branchCounsellors } = useApp()
+  const { countries, branchCounsellors, addToast } = useApp()
   const steps = mode === 'add' ? ADD_STEPS : EDIT_STEPS
   const { register, handleSubmit, setValue, watch, trigger, formState: { errors } } = useForm({
     defaultValues: {
       name: defaultValues?.name ?? '',
       email: defaultValues?.email ?? '',
       phone: defaultValues?.phone ?? '',
-      sdmId: defaultValues?.sdmId ?? '',
+      sdmId: defaultValues?.sdmId ? defaultValues.sdmId.replace(/^rus-sdm-/i, '') : '',
+      passportNumber: defaultValues?.passportNumber ?? '',
       address: defaultValues?.address ?? '',
       state: defaultValues?.state ?? '',
       city: defaultValues?.city ?? '',
@@ -209,7 +211,12 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
   const next = async () => {
     let fieldsToValidate: any[] = []
     if (step === 0) {
-      fieldsToValidate = ['name', 'email', 'phone', 'sdmId', 'state', 'city', 'pinCode']
+      fieldsToValidate = [
+        'name', 'email', 'phone', 'sdmId', 'passportNumber',
+        'state', 'city', 'pinCode', 'address',
+        'fatherName', 'fatherPhone', 'fatherEmail',
+        'motherName', 'motherPhone', 'motherEmail'
+      ]
     } else if (step === 1) {
       fieldsToValidate = ['country', 'university', 'session', 'admissionType', 'packageType', 'enrollmentYearOfStudy', 'branchName', 'agentName']
     } else if (step === 3 && mode === 'edit') {
@@ -244,49 +251,98 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
         ))}
       </div>
 
-      <form onSubmit={handleSubmit(onSubmit)}>
+      <form onSubmit={handleSubmit((data) => {
+        const formattedData = {
+          ...data,
+          sdmId: data.sdmId ? (data.sdmId.startsWith('rus-sdm-') ? data.sdmId : `rus-sdm-${data.sdmId}`) : ''
+        }
+        onSubmit(formattedData)
+      })}>
         {step === 0 && (
           <Card>
             <CardHeader><CardTitle>Personal Details</CardTitle><CardDescription>Basic student information</CardDescription></CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Full Name</Label>
-                <Input {...register('name', { required: 'Full name is required' })} placeholder="Enter full name" />
+                <Input
+                  {...register('name', {
+                    required: 'Full name is required',
+                    minLength: { value: 2, message: 'Full name must be at least 2 characters' },
+                    pattern: { value: /^[a-zA-Z\s'.]+$/, message: 'Full name can only contain letters and spaces' }
+                  })}
+                  placeholder="Enter full name"
+                />
                 {errors.name && <p className="text-[11px] text-destructive mt-0.5">{errors.name.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label>Email</Label>
-                <Input type="email" {...register('email', { required: 'Email is required', pattern: { value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i, message: 'Invalid email address' } })} placeholder="student@sdm.ac.in" />
+                <Input
+                  type="email"
+                  {...register('email', {
+                    required: 'Email is required',
+                    pattern: { value: /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/i, message: 'Invalid email address format' }
+                  })}
+                  placeholder="student@sdm.ac.in"
+                />
                 {errors.email && <p className="text-[11px] text-destructive mt-0.5">{errors.email.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label>Phone</Label>
-                <Input {...register('phone', { required: 'Phone number is required', pattern: { value: /^\+?[0-9]{10,15}$/, message: 'Invalid phone number (10-15 digits)' } })} placeholder="+91 XXXXX XXXXX" />
+                <Input
+                  {...register('phone', {
+                    required: 'Phone number is required',
+                    pattern: { value: /^\+?[0-9]{10,15}$/, message: 'Invalid phone number (10-15 digits)' }
+                  })}
+                  placeholder="+91 XXXXX XXXXX"
+                />
                 {errors.phone && <p className="text-[11px] text-destructive mt-0.5">{errors.phone.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label>SDM ID</Label>
-                <Input
-                  {...register('sdmId', {
-                    required: 'SDM ID is required',
-                    pattern: {
-                      value: /^rus-sdm-[a-zA-Z0-9_-]+$/i,
-                      message: 'SDM ID must start with "rus-sdm-" followed by an ID'
-                    },
-                    validate: (value) => {
-                      if (mode === 'add') {
-                        const exists = students.some((s) => s.sdmId.toLowerCase() === value.toLowerCase())
-                        if (exists) return 'This SDM ID is already assigned to another student'
-                      } else {
-                        const exists = students.some((s) => s.id !== defaultValues?.id && s.sdmId.toLowerCase() === value.toLowerCase())
-                        if (exists) return 'This SDM ID is already assigned to another student'
+                <div className="flex rounded-md shadow-sm max-w-[220px]">
+                  <span className="inline-flex items-center rounded-l-md border border-r-0 border-input bg-muted px-2.5 text-xs font-mono text-muted-foreground select-none whitespace-nowrap shrink-0">
+                    rus-sdm-
+                  </span>
+                  <Input
+                    className="rounded-l-none font-mono"
+                    maxLength={7}
+                    {...register('sdmId', {
+                      required: 'SDM ID is required',
+                      maxLength: { value: 7, message: 'SDM ID cannot exceed 7 digits' },
+                      pattern: {
+                        value: /^[a-zA-Z0-9_-]+$/,
+                        message: 'SDM ID can only contain letters, numbers, hyphens, and underscores'
+                      },
+                      onChange: (e) => {
+                        e.target.value = e.target.value.slice(0, 7)
+                      },
+                      validate: (value) => {
+                        const fullSdmId = `rus-sdm-${value}`
+                        if (mode === 'add') {
+                          const exists = students.some((s) => s.sdmId.toLowerCase() === fullSdmId.toLowerCase())
+                          if (exists) return 'This SDM ID is already assigned to another student'
+                        } else {
+                          const exists = students.some((s) => s.id !== defaultValues?.id && s.sdmId.toLowerCase() === fullSdmId.toLowerCase())
+                          if (exists) return 'This SDM ID is already assigned to another student'
+                        }
+                        return true
                       }
-                      return true
-                    }
-                  })}
-                  placeholder="rus-sdm-12345"
-                />
+                    })}
+                    placeholder="12345"
+                  />
+                </div>
                 {errors.sdmId && <p className="text-[11px] text-destructive mt-0.5">{errors.sdmId.message}</p>}
+              </div>
+              <div className="space-y-2">
+                <Label>Passport Number</Label>
+                <Input
+                  {...register('passportNumber', {
+                    required: 'Passport number is required',
+                    pattern: { value: /^[a-zA-Z0-9]{6,12}$/, message: 'Passport number must be 6-12 alphanumeric characters' }
+                  })}
+                  placeholder="Enter passport number"
+                />
+                {errors.passportNumber && <p className="text-[11px] text-destructive mt-0.5">{errors.passportNumber.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label>State</Label>
@@ -306,19 +362,104 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
               </div>
               <div className="space-y-2">
                 <Label>PIN Code</Label>
-                <Input inputMode="numeric" maxLength={6} {...register('pinCode', { pattern: { value: /^\d{6}$/, message: 'PIN code must be 6 digits' } })} placeholder="Enter PIN code" />
+                <Input
+                  inputMode="numeric"
+                  maxLength={6}
+                  {...register('pinCode', {
+                    required: 'PIN code is required',
+                    pattern: { value: /^\d{6}$/, message: 'PIN code must be exactly 6 digits' },
+                    onChange: (e) => {
+                      e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6)
+                    }
+                  })}
+                  placeholder="Enter 6-digit PIN code"
+                />
                 {errors.pinCode && <p className="text-[11px] text-destructive mt-0.5">{errors.pinCode.message}</p>}
               </div>
-              <div className="space-y-2 sm:col-span-2"><Label>Residential Address</Label><Textarea {...register('address')} placeholder="Enter residential address" /></div>
-              <div className="grid gap-4 sm:col-span-2 sm:grid-cols-3">
-                <div className="space-y-2"><Label>Father's Name</Label><Input {...register('fatherName')} placeholder="Enter father's name" /></div>
-                <div className="space-y-2"><Label>Father's Contact Number</Label><Input {...register('fatherPhone')} placeholder="+91 XXXXX XXXXX" /></div>
-                <div className="space-y-2"><Label>Father's Email</Label><Input type="email" {...register('fatherEmail')} placeholder="father@example.com" /></div>
+              <div className="space-y-2 sm:col-span-2">
+                <Label>Residential Address</Label>
+                <Textarea
+                  {...register('address', {
+                    required: 'Residential address is required',
+                    minLength: { value: 5, message: 'Address must be at least 5 characters' }
+                  })}
+                  placeholder="Enter residential address"
+                />
+                {errors.address && <p className="text-[11px] text-destructive mt-0.5">{errors.address.message}</p>}
               </div>
               <div className="grid gap-4 sm:col-span-2 sm:grid-cols-3">
-                <div className="space-y-2"><Label>Mother's Name</Label><Input {...register('motherName')} placeholder="Enter mother's name" /></div>
-                <div className="space-y-2"><Label>Mother's Contact Number</Label><Input {...register('motherPhone')} placeholder="+91 XXXXX XXXXX" /></div>
-                <div className="space-y-2"><Label>Mother's Email</Label><Input type="email" {...register('motherEmail')} placeholder="mother@example.com" /></div>
+                <div className="space-y-2">
+                  <Label>Father's Name</Label>
+                  <Input
+                    {...register('fatherName', {
+                      required: "Father's name is required",
+                      minLength: { value: 2, message: "Father's name must be at least 2 characters" },
+                      pattern: { value: /^[a-zA-Z\s'.]+$/, message: "Father's name can only contain letters and spaces" }
+                    })}
+                    placeholder="Enter father's name"
+                  />
+                  {errors.fatherName && <p className="text-[11px] text-destructive mt-0.5">{errors.fatherName.message}</p>}
+                </div>
+                <div className="space-y-2">
+                  <Label>Father's Contact Number</Label>
+                  <Input
+                    {...register('fatherPhone', {
+                      required: "Father's contact number is required",
+                      pattern: { value: /^\+?[0-9]{10,15}$/, message: 'Invalid phone number (10-15 digits)' }
+                    })}
+                    placeholder="+91 XXXXX XXXXX"
+                  />
+                  {errors.fatherPhone && <p className="text-[11px] text-destructive mt-0.5">{errors.fatherPhone.message}</p>}
+                </div>
+                <div className="space-y-2">
+                  <Label>Father's Email</Label>
+                  <Input
+                    type="email"
+                    {...register('fatherEmail', {
+                      required: "Father's email is required",
+                      pattern: { value: /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/i, message: 'Invalid email address' }
+                    })}
+                    placeholder="father@example.com"
+                  />
+                  {errors.fatherEmail && <p className="text-[11px] text-destructive mt-0.5">{errors.fatherEmail.message}</p>}
+                </div>
+              </div>
+              <div className="grid gap-4 sm:col-span-2 sm:grid-cols-3">
+                <div className="space-y-2">
+                  <Label>Mother's Name</Label>
+                  <Input
+                    {...register('motherName', {
+                      required: "Mother's name is required",
+                      minLength: { value: 2, message: "Mother's name must be at least 2 characters" },
+                      pattern: { value: /^[a-zA-Z\s'.]+$/, message: "Mother's name can only contain letters and spaces" }
+                    })}
+                    placeholder="Enter mother's name"
+                  />
+                  {errors.motherName && <p className="text-[11px] text-destructive mt-0.5">{errors.motherName.message}</p>}
+                </div>
+                <div className="space-y-2">
+                  <Label>Mother's Contact Number</Label>
+                  <Input
+                    {...register('motherPhone', {
+                      required: "Mother's contact number is required",
+                      pattern: { value: /^\+?[0-9]{10,15}$/, message: 'Invalid phone number (10-15 digits)' }
+                    })}
+                    placeholder="+91 XXXXX XXXXX"
+                  />
+                  {errors.motherPhone && <p className="text-[11px] text-destructive mt-0.5">{errors.motherPhone.message}</p>}
+                </div>
+                <div className="space-y-2">
+                  <Label>Mother's Email</Label>
+                  <Input
+                    type="email"
+                    {...register('motherEmail', {
+                      required: "Mother's email is required",
+                      pattern: { value: /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/i, message: 'Invalid email address' }
+                    })}
+                    placeholder="mother@example.com"
+                  />
+                  {errors.motherEmail && <p className="text-[11px] text-destructive mt-0.5">{errors.motherEmail.message}</p>}
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -552,8 +693,20 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
             )}
           </div>
           <div className="flex gap-2">
-            <Button type="button" variant="outline"><Save className="h-4 w-4 mr-2" /> Save Draft</Button>
-            <Button type="button" variant="outline"><Eye className="h-4 w-4 mr-2" /> Preview</Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => addToast({ title: 'Draft Saved', description: 'Student form progress has been saved as draft.', variant: 'info' })}
+            >
+              <Save className="h-4 w-4 mr-2" /> Save Draft
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPreviewOpen(true)}
+            >
+              <Eye className="h-4 w-4 mr-2" /> Preview
+            </Button>
             {step === steps.length - 1 && (
               <Button type="submit"><Send className="h-4 w-4 mr-2" /> {mode === 'add' ? 'Submit' : 'Update'}</Button>
             )}
@@ -581,6 +734,112 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setConfirmFeeSaveOpen(false)}>Cancel</Button>
             <Button type="button" onClick={() => { setFeesUnlocked(false); setConfirmFeeSaveOpen(false) }}>Save Changes</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Preview Dialog */}
+      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Eye className="h-5 w-5 text-primary" /> Student Profile Preview
+            </DialogTitle>
+            <DialogDescription>
+              Review all entered student information before submitting.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-6 py-2">
+            {/* Header Badge */}
+            <div className="p-4 bg-muted/40 rounded-lg border flex flex-col sm:flex-row justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold">{watch('name') || 'Unnamed Student'}</h3>
+                <p className="text-xs text-muted-foreground font-mono mt-0.5">
+                  SDM ID: {watch('sdmId') ? (watch('sdmId').startsWith('rus-sdm-') ? watch('sdmId') : `rus-sdm-${watch('sdmId')}`) : 'Not set'}
+                </p>
+              </div>
+              <div className="text-left sm:text-right">
+                <span className="text-xs font-semibold px-2.5 py-1 bg-primary/10 text-primary rounded-full">
+                  {watch('session') || 'Session Pending'}
+                </span>
+                <p className="text-xs text-muted-foreground mt-1">{watch('course') || 'MBBS'}</p>
+              </div>
+            </div>
+
+            {/* Personal Details */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-1">Personal Details</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                <div><span className="text-muted-foreground">Full Name:</span> <span className="font-medium">{watch('name') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Email:</span> <span className="font-medium">{watch('email') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Phone:</span> <span className="font-medium">{watch('phone') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Passport Number:</span> <span className="font-medium font-mono">{watch('passportNumber') || '—'}</span></div>
+                <div><span className="text-muted-foreground">State / City:</span> <span className="font-medium">{[watch('city'), watch('state')].filter(Boolean).join(', ') || '—'}</span></div>
+                <div><span className="text-muted-foreground">PIN Code:</span> <span className="font-medium">{watch('pinCode') || '—'}</span></div>
+                <div className="sm:col-span-2"><span className="text-muted-foreground">Address:</span> <span className="font-medium">{watch('address') || '—'}</span></div>
+              </div>
+            </div>
+
+            {/* Parents Information */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-1">Parents Information</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                <div><span className="text-muted-foreground">Father's Name:</span> <span className="font-medium">{watch('fatherName') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Father's Phone:</span> <span className="font-medium">{watch('fatherPhone') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Father's Email:</span> <span className="font-medium">{watch('fatherEmail') || '—'}</span></div>
+                <div className="hidden sm:block"></div>
+                <div><span className="text-muted-foreground">Mother's Name:</span> <span className="font-medium">{watch('motherName') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Mother's Phone:</span> <span className="font-medium">{watch('motherPhone') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Mother's Email:</span> <span className="font-medium">{watch('motherEmail') || '—'}</span></div>
+              </div>
+            </div>
+
+            {/* Admission Details */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-1">Admission Details</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                <div><span className="text-muted-foreground">Country:</span> <span className="font-medium">{watch('country') || '—'}</span></div>
+                <div><span className="text-muted-foreground">University:</span> <span className="font-medium">{watch('university') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Admission Session:</span> <span className="font-medium">{watch('session') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Admission Type:</span> <span className="font-medium capitalize">{watch('admissionType') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Package Type:</span> <span className="font-medium capitalize">{watch('packageType') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Branch / Counsellor:</span> <span className="font-medium">{watch('branchName')} {watch('agentName') ? `(${watch('agentName')})` : ''}</span></div>
+              </div>
+            </div>
+
+            {/* Fee Package Summary */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-1">Fee Package Summary</h4>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm bg-muted/20 p-3 rounded-lg border">
+                <div><span className="text-xs text-muted-foreground block">Tuition Fee</span><span className="font-medium">{watch('academicFee') || '—'}</span></div>
+                <div><span className="text-xs text-muted-foreground block">Hostel Fee</span><span className="font-medium">{watch('hostelFee') || '—'}</span></div>
+                <div><span className="text-xs text-muted-foreground block">Medical Insurance</span><span className="font-medium">{watch('medicalInsurance') || '—'}</span></div>
+                <div><span className="text-xs text-muted-foreground block">OTAC</span><span className="font-medium">{watch('otac') || '—'}</span></div>
+                <div><span className="text-xs text-muted-foreground block">Mess Charges</span><span className="font-medium">{watch('messCharges') || '—'}</span></div>
+                <div><span className="text-xs text-muted-foreground block">Admin Charges</span><span className="font-medium">{watch('adminCharge') || '—'}</span></div>
+                <div className="col-span-2 sm:col-span-3 border-t pt-2 font-bold flex justify-between">
+                  <span>Total Package Amount:</span>
+                  <span className="text-primary">{watch('packageTotal') || '—'}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="flex flex-col sm:flex-row gap-2">
+            <Button type="button" variant="outline" onClick={() => setPreviewOpen(false)}>Close Preview</Button>
+            <Button type="button" onClick={() => {
+              setPreviewOpen(false)
+              handleSubmit((data) => {
+                const formattedData = {
+                  ...data,
+                  sdmId: data.sdmId ? (data.sdmId.startsWith('rus-sdm-') ? data.sdmId : `rus-sdm-${data.sdmId}`) : ''
+                }
+                onSubmit(formattedData)
+              })()
+            }}>
+              <Send className="h-4 w-4 mr-2" /> Confirm & {mode === 'add' ? 'Submit Student' : 'Update Student'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,6 +1,4 @@
-export function formatCurrency(amount: number): string {
-  return formatUSD(amount)
-}
+export const DEFAULT_EXCHANGE_RATE = 85.50
 
 export function formatUSD(amount: number): string {
   return new Intl.NumberFormat('en-US', {
@@ -8,6 +6,24 @@ export function formatUSD(amount: number): string {
     currency: 'USD',
     maximumFractionDigits: 0,
   }).format(amount)
+}
+
+export function formatINR(amount: number): string {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(amount)
+}
+
+export function formatCurrency(amount: number): string {
+  return formatUSD(amount)
+}
+
+export function formatDualCurrency(usdAmount: number, rate = DEFAULT_EXCHANGE_RATE): string {
+  const usd = formatUSD(usdAmount)
+  const inr = formatINR(usdAmount * rate)
+  return `${usd} (${inr})`
 }
 
 export function formatDate(date: string | Date): string {

@@ -11,32 +11,83 @@ import { Badge } from '@/components/ui/badge'
 import { students } from '@/data/mockData'
 import { formatCurrency, getInitials } from '@/utils/format'
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 30
 
 export default function SuperAdminStudents() {
   const [search, setSearch] = useState('')
+  const [yearFilter, setYearFilter] = useState('all')
+  const [branchFilter, setBranchFilter] = useState('all')
   const [page, setPage] = useState(1)
   const [sortField, setSortField] = useState<'name' | 'pendingFee'>('name')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
 
+  const branches = useMemo(() => {
+    const set = new Set<string>()
+    students.forEach((s) => { if (s.branch) set.add(s.branch) })
+    return Array.from(set).sort()
+  }, [students])
+
   const filtered = useMemo(() => {
     const q = search.toLowerCase()
-    let result = students.filter((s) =>
-      s.name.toLowerCase().includes(q) || s.sdmId.toLowerCase().includes(q) || s.university.toLowerCase().includes(q)
-    )
+    let result = students.filter((s) => {
+      const matchesSearch =
+        s.name.toLowerCase().includes(q) ||
+        s.sdmId.toLowerCase().includes(q) ||
+        s.university.toLowerCase().includes(q) ||
+        (s.counsellor && s.counsellor.toLowerCase().includes(q)) ||
+        (s.branch && s.branch.toLowerCase().includes(q))
+
+      const matchesYear = yearFilter === 'all' || s.course === yearFilter
+      const matchesBranch = branchFilter === 'all' || s.branch === branchFilter
+
+      return matchesSearch && matchesYear && matchesBranch
+    })
     result.sort((a, b) => {
       const cmp = sortField === 'name' ? a.name.localeCompare(b.name) : a.pendingFee - b.pendingFee
       return sortDir === 'asc' ? cmp : -cmp
     })
     return result
-  }, [search, sortField, sortDir])
+  }, [search, yearFilter, branchFilter, sortField, sortDir])
 
-  const totalPages = Math.ceil(filtered.length / PAGE_SIZE)
+  const totalPages = Math.ceil(filtered.length / PAGE_SIZE) || 1
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
-  const toggleSort = (field: typeof sortField) => {
-    if (sortField === field) setSortDir((d) => d === 'asc' ? 'desc' : 'asc')
-    else { setSortField(field); setSortDir('asc') }
+  const exportHeaders = [
+    'S.No.', 'Session', 'Course (Year)', 'Branch', 'Counsellor', 'Contact', 'Student Name', 'Admission Type', 'SDM ID', 'Mode', 'Currency',
+    'Total Package ($)', 'Paid Collection ($)', 'Paid Collection (INR)', 'Pending Dues ($)', 'Pending Dues (INR)',
+    'Inst 1 Date', 'Inst 1 Rate', 'Inst 1 Amount ($)', 'Inst 1 Mode', 'Inst 1 Retain By',
+    'Inst 2 Date', 'Inst 2 Rate', 'Inst 2 Amount ($)', 'Inst 2 Mode', 'Inst 2 Retain By',
+    'Inst 3 Date', 'Inst 3 Rate', 'Inst 3 Amount ($)', 'Inst 3 Mode', 'Inst 3 Retain By',
+    'Status', 'Remark'
+  ]
+
+  const formatExportRow = (s: typeof students[0], idx: number) => {
+    const inst1 = s.paymentHistory?.[0] || {} as any
+    const inst2 = s.paymentHistory?.[1] || {} as any
+    const inst3 = s.paymentHistory?.[2] || {} as any
+    return [
+      idx + 1,
+      s.session || '',
+      s.course || '',
+      s.branch || s.branchName || '',
+      s.counsellor || '',
+      s.phone || '',
+      s.name || '',
+      s.admissionType || 'Fresh',
+      s.sdmId || '',
+      s.packageType || 'Per Year',
+      s.currency || 'USD',
+      s.totalFee || 0,
+      s.paidFee || 0,
+      Math.round((s.paidFee || 0) * 85.5 * 100) / 100,
+      s.pendingFee || 0,
+      Math.round((s.pendingFee || 0) * 85.5 * 100) / 100,
+      inst1.date || '', inst1.exchangeRate || '', inst1.amount || '', inst1.mode || '', inst1.retainBy || '',
+      inst2.date || '', inst2.exchangeRate || '', inst2.amount || '', inst2.mode || '', inst2.retainBy || '',
+      inst3.date || '', inst3.exchangeRate || '', inst3.amount || '', inst3.mode || '', inst3.retainBy || '',
+      s.status || 'Studying',
+      s.remark || ''
+    ]
   }
 
   return (
@@ -45,14 +96,43 @@ export default function SuperAdminStudents() {
         <div>
           <Breadcrumb items={[{ label: 'All Students' }]} />
           <h1 className="text-2xl font-bold mt-2">All Students</h1>
-          <p className="text-muted-foreground">{filtered.length.toLocaleString()} students across all universities</p>
+          <p className="text-muted-foreground">{filtered.length.toLocaleString()} real student records</p>
         </div>
-        <ExportButtons />
+        <ExportButtons
+          data={filtered}
+          allData={students}
+          filename="all-mari-state-student-records"
+          headers={exportHeaders}
+          transformRow={(s, i) => formatExportRow(s, i)}
+        />
       </div>
 
       <Card>
-        <CardContent className="p-4">
-          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1) }} placeholder="Search students..." className="max-w-md" />
+        <CardContent className="p-4 flex flex-wrap items-center gap-4">
+          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1) }} placeholder="Search name, SDM ID, branch, counsellor..." className="max-w-md" />
+          <select
+            value={yearFilter}
+            onChange={(e) => { setYearFilter(e.target.value); setPage(1) }}
+            className="h-10 rounded-md border bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+          >
+            <option value="all">All Years of Study</option>
+            <option value="2nd Year">2nd Year</option>
+            <option value="3rd Year">3rd Year</option>
+            <option value="4th Year">4th Year</option>
+            <option value="5th Year">5th Year</option>
+            <option value="6th Year">6th Year</option>
+          </select>
+
+          {branches.length > 0 && (
+            <select
+              value={branchFilter}
+              onChange={(e) => { setBranchFilter(e.target.value); setPage(1) }}
+              className="h-10 rounded-md border bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+            >
+              <option value="all">All Branches / Teams</option>
+              {branches.map(b => <option key={b} value={b}>{b}</option>)}
+            </select>
+          )}
         </CardContent>
       </Card>
 

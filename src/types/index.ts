@@ -56,21 +56,36 @@ export interface Admin {
 export interface FeeRecord {
   id: string
   feeType: string
+  yearLabel?: string
+  academicYear?: string
   amount: number
   paid: number
   pending: number
+  exchangeRate?: number
+  inrAmount?: number
+  inrPaid?: number
+  inrPending?: number
   dueDate: string
   status: PaymentStatus
 }
 
 export interface PaymentHistoryItem {
   id: string
-  receiptNo: string
+  receiptNo?: string
   date: string
   amount: number
-  mode: 'Online' | 'Cash' | 'Cheque' | 'UPI' | 'Bank Transfer'
-  status: 'success' | 'pending' | 'failed'
-  description: string
+  inrAmount?: number
+  exchangeRate?: number
+  installmentNumber?: number
+  feeType?: string
+  mode: 'Online' | 'Cash' | 'Cheque' | 'UPI' | 'Bank Transfer' | 'Online Payment' | string
+  status?: 'success' | 'pending' | 'failed'
+  description?: string
+  referenceNumber?: string
+  receiptUrl?: string
+  verified?: boolean
+  verifiedBy?: string
+  retainBy?: string
 }
 
 export interface Notification {
@@ -84,10 +99,15 @@ export interface Notification {
 
 export interface Activity {
   id: string
-  action: string
+  adminName: string
+  adminEmail: string
+  action: 'EXPORT_DATA' | 'ADD_STUDENT' | 'EDIT_STUDENT' | 'DELETE_STUDENT' | 'UPDATE_FEE' | 'LOGIN' | 'CLEARANCE_UPDATE' | string
   description: string
   timestamp: string
+  ipAddress: string
+  location: string
   user?: string
+  metadata?: Record<string, any>
 }
 
 export interface Student {
@@ -124,7 +144,7 @@ export interface Student {
   pendingFee: number
   paymentStatus: PaymentStatus
   lastPaymentDate?: string
-  nextDueDate: string
+  nextDueDate?: string
   hostelBlock?: string
   hostelRoom?: string
   guardianName: string
@@ -136,11 +156,17 @@ export interface Student {
   motherName?: string
   motherPhone?: string
   motherEmail?: string
-  status: 'active' | 'inactive'
+  status: 'active' | 'inactive' | 'Studying' | 'Rusticated' | 'Withdrawn' | 'Passed Out' | string
   enrollmentYearOfStudy?: number
   currentYearOfStudy?: number
   branchName?: string
+  branch?: string
+  counsellor?: string
+  contactNumber?: string
   agentName?: string
+  currency?: string
+  paidInUniversity?: { sem1?: number; sem2?: number }
+  remark?: string
   feeRecords: FeeRecord[]
   paymentHistory: PaymentHistoryItem[]
 }

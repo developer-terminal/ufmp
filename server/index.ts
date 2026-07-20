@@ -99,10 +99,22 @@ const paymentSchema = new Schema({
   description: String,
 }, { timestamps: true })
 
+const activitySchema = new Schema({
+  id: { type: String, required: true },
+  adminName: { type: String, required: true },
+  adminEmail: { type: String, required: true },
+  action: { type: String, required: true },
+  description: { type: String, required: true },
+  timestamp: { type: String, required: true },
+  ipAddress: { type: String, default: '103.21.124.89' },
+  location: { type: String, default: 'New Delhi, India' },
+}, { timestamps: true })
+
 const User = mongoose.model('User', userSchema)
 const Student = mongoose.model('Student', studentSchema)
 const University = mongoose.model('University', universitySchema)
 const Payment = mongoose.model('Payment', paymentSchema)
+const ActivityLog = mongoose.model('Activity', activitySchema)
 
 const app = express()
 const upload = multer({
@@ -256,6 +268,29 @@ app.post('/api/students/:id/payments', authenticate(['admin', 'super-admin']), u
       description: request.body.description,
     })
     response.status(201).json(payment)
+  } catch (error) { next(error) }
+})
+
+app.get('/api/activities', async (_request, response, next) => {
+  try {
+    const logs = await ActivityLog.find().sort({ createdAt: -1 }).limit(200)
+    response.json(logs)
+  } catch (error) { next(error) }
+})
+
+app.post('/api/activities', async (request, response, next) => {
+  try {
+    const log = await ActivityLog.create({
+      id: request.body.id || `act-${Date.now()}`,
+      adminName: request.body.adminName || 'Dr. Rajesh Kumar',
+      adminEmail: request.body.adminEmail || 'admin@ruseducation.in',
+      action: request.body.action || 'ACTIVITY',
+      description: request.body.description || '',
+      timestamp: request.body.timestamp || new Date().toISOString(),
+      ipAddress: request.body.ipAddress || '103.21.124.89',
+      location: request.body.location || 'New Delhi, India',
+    })
+    response.status(201).json(log)
   } catch (error) { next(error) }
 })
 

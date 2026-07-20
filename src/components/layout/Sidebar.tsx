@@ -18,13 +18,11 @@ export function Sidebar({ navItems, roleLabel }: SidebarProps) {
 
   const content = (
     <div className="flex h-full flex-col">
-      <div className="flex h-16 items-center gap-3 border-b px-6">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <GraduationCap className="h-5 w-5" />
-        </div>
+      <div className="flex h-16 items-center gap-3 border-b px-4">
+        <img src="/logio.png" alt="UFM Logo" className="h-9 w-auto object-contain shrink-0" />
         <div>
-          <p className="font-semibold text-sm">{APP_NAME}</p>
-          <p className="text-xs text-muted-foreground">{roleLabel}</p>
+          <p className="font-bold text-sm tracking-tight">{APP_NAME}</p>
+          <p className="text-[11px] text-muted-foreground">{roleLabel}</p>
         </div>
         <button className="ml-auto lg:hidden" onClick={() => setSidebarOpen(false)}>
           <X className="h-5 w-5" />

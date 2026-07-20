@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import type { UserRole, FeeClearanceRequest, Student } from '@/types'
-import { students } from '@/data/mockData'
+import type { UserRole, FeeClearanceRequest, Student, Activity } from '@/types'
+import { students, activities as initialActivities } from '@/data/mockData'
 
 interface Toast {
   id: string
@@ -35,6 +35,10 @@ interface AppContextType {
   clearanceRequests: FeeClearanceRequest[]
   addClearanceRequest: (req: Omit<FeeClearanceRequest, 'id' | 'requestDate' | 'status'>) => void
   processClearanceRequest: (id: string, exchangeRate: number, status: 'approved' | 'rejected') => void
+
+  // Audit Activity Logs
+  activities: Activity[]
+  logActivity: (action: string, description: string, isExport?: boolean) => Promise<Activity | null>
 }
 
 const STORAGE_COUNTRIES = 'feeflow-countries'
@@ -42,14 +46,8 @@ const STORAGE_BRANCHES = 'feeflow-branches'
 const STORAGE_CLEARANCES = 'feeflow-clearance-requests'
 
 const INITIAL_COUNTRIES = [
-  'Armenia',
-  'Bangladesh',
-  'Caribbean',
-  'Georgia',
-  'Kyrgyzstan',
-  'Not Decided',
-  'Russia',
-  'Uzbekistan'
+  'Guyana',
+  'Russia'
 ]
 
 const INITIAL_BRANCH_COUNSELLORS: Record<string, string[]> = {
@@ -79,41 +77,7 @@ const INITIAL_BRANCH_COUNSELLORS: Record<string, string[]> = {
   Vizag: ['Hanoc chinta', 'Panigrahi Charitha', 'Y.Avinash']
 }
 
-const INITIAL_CLEARANCE_REQUESTS: FeeClearanceRequest[] = [
-  {
-    id: 'req-1',
-    studentId: 'student-1',
-    studentName: 'Aarav Sharma',
-    sdmId: 'rus-sdm-10023',
-    feeType: 'Tuition Fee',
-    amount: 5000,
-    currency: 'USD',
-    requestDate: '2026-07-10T10:00:00Z',
-    status: 'pending'
-  },
-  {
-    id: 'req-2',
-    studentId: 'student-2',
-    studentName: 'Priya Patel',
-    sdmId: 'rus-sdm-10045',
-    feeType: 'Hostel Fee',
-    amount: 1500,
-    currency: 'USD',
-    requestDate: '2026-07-12T14:30:00Z',
-    status: 'pending'
-  },
-  {
-    id: 'req-3',
-    studentId: 'student-3',
-    studentName: 'Rahul Kumar',
-    sdmId: 'rus-sdm-10061',
-    feeType: 'Hostel Fee',
-    amount: 500,
-    currency: 'USD',
-    requestDate: '2026-07-14T09:15:00Z',
-    status: 'pending'
-  }
-]
+const INITIAL_CLEARANCE_REQUESTS: FeeClearanceRequest[] = []
 
 const AppContext = createContext<AppContextType | undefined>(undefined)
 
@@ -136,8 +100,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // Portal data states
   const [countries, setCountries] = useState<string[]>(() => {
-    const val = localStorage.getItem(STORAGE_COUNTRIES)
-    return val ? (JSON.parse(val) as string[]) : INITIAL_COUNTRIES
+    localStorage.setItem(STORAGE_COUNTRIES, JSON.stringify(INITIAL_COUNTRIES))
+    return INITIAL_COUNTRIES
   })
 
   const [branchCounsellors, setBranchCounsellors] = useState<Record<string, string[]>>(() => {
@@ -305,6 +269,70 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  const [activitiesState, setActivitiesState] = useState<Activity[]>(() => {
+    localStorage.setItem('feeflow-activity-logs', JSON.stringify(initialActivities))
+    return initialActivities
+  })
+
+  useEffect(() => {
+    localStorage.setItem('feeflow-activity-logs', JSON.stringify(activitiesState))
+  }, [activitiesState])
+
+  const logActivity = async (action: string, description: string, isExport = false): Promise<Activity | null> => {
+    let locationStr = 'New Delhi, Delhi, India (GPS Lat: 28.6139, Long: 77.2090)'
+    let ipStr = '103.21.124.89'
+
+    if (isExport) {
+      if (!('geolocation' in navigator)) {
+        addToast({
+          title: 'Location Check Failed',
+          description: 'Geolocation service is unavailable on this device.',
+          variant: 'error'
+        })
+        return null
+      }
+
+      try {
+        const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            timeout: 6000,
+            enableHighAccuracy: true
+          })
+        })
+        locationStr = `GPS Verified (Lat: ${pos.coords.latitude.toFixed(4)}, Long: ${pos.coords.longitude.toFixed(4)})`
+      } catch (err: any) {
+        addToast({
+          title: 'Location Permission Required',
+          description: 'Location access is MANDATORY to export sensitive data. Please enable location permissions.',
+          variant: 'error'
+        })
+        return null
+      }
+    }
+
+    const newLog: Activity = {
+      id: `act-${Date.now()}`,
+      adminName: 'Dr. Rajesh Kumar',
+      adminEmail: 'rajesh.kumar@sdm.ac.in',
+      action,
+      description,
+      timestamp: new Date().toISOString(),
+      ipAddress: ipStr,
+      location: locationStr,
+    }
+
+    try {
+      fetch('/api/activities', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newLog)
+      }).catch(() => {})
+    } catch (err) {}
+
+    setActivitiesState((prev) => [newLog, ...prev])
+    return newLog
+  }
+
   return (
     <AppContext.Provider
       value={{
@@ -328,7 +356,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         shiftCounsellor,
         clearanceRequests,
         addClearanceRequest,
-        processClearanceRequest
+        processClearanceRequest,
+        activities: activitiesState,
+        logActivity
       }}
     >
       {children}

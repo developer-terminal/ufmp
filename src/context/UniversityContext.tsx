@@ -14,15 +14,7 @@ const STORAGE_KEY = 'feeflow-universities'
 
 export function UniversityProvider({ children }: { children: ReactNode }) {
   const [universities, setUniversities] = useState<University[]>(() => {
-    const storedUniversities = localStorage.getItem(STORAGE_KEY)
-    if (storedUniversities) {
-      const parsed = JSON.parse(storedUniversities) as University[]
-      if (parsed.length < initialUniversities.length) {
-        localStorage.removeItem(STORAGE_KEY)
-        return initialUniversities
-      }
-      return parsed
-    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(initialUniversities))
     return initialUniversities
   })
 

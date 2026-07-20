@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { APP_NAME } from '@/constants'
+import { APP_NAME, APP_DESCRIPTION } from '@/constants'
 import { useApp } from '@/context/AppContext'
 import { students } from '@/data/mockData'
 import { apiRequest } from '@/utils/api'
@@ -120,19 +120,17 @@ export default function LoginPage() {
         <div className="relative z-10 flex flex-col justify-center px-16">
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
             <div className="flex items-center gap-3 mb-8">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-                <GraduationCap className="h-7 w-7" />
-              </div>
+              <img src="/logio.png" alt="UFM Logo" className="h-14 w-auto object-contain shrink-0" />
               <div>
                 <h1 className="text-2xl font-bold">{APP_NAME}</h1>
-                <p className="text-muted-foreground">Student Fee Management Portal</p>
+                <p className="text-muted-foreground">{APP_DESCRIPTION}</p>
               </div>
             </div>
             <h2 className="text-4xl font-bold tracking-tight mb-4">
               Manage fees at<br />enterprise scale
             </h2>
             <p className="text-lg text-muted-foreground mb-8 max-w-md">
-              Trusted by 200,000+ students across SDM University network. Secure, scalable, and built for the future.
+              University Fee Management Portal. Secure, scalable, and built for modern educational administration.
             </p>
             <div className="space-y-4">
               {[
@@ -156,28 +154,26 @@ export default function LoginPage() {
           <Card className="border-0 shadow-xl glass">
             <CardHeader className="text-center">
               <div className="flex justify-center mb-4 lg:hidden">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-                  <GraduationCap className="h-7 w-7" />
-                </div>
+                <img src="/logio.png" alt="UFM Logo" className="h-14 w-auto object-contain" />
               </div>
-              <CardTitle className="text-2xl">Welcome back</CardTitle>
-              <CardDescription>Sign in with your SDM ID or Email</CardDescription>
+              <CardTitle className="text-2xl">Welcome to {APP_NAME}</CardTitle>
+              <CardDescription>Sign in to your account</CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="sdmId">SDM ID or Email</Label>
-                  <Input id="sdmId" placeholder="rus-sdm-10023 or admin@ruseducation.in" {...register('sdmId', { required: 'SDM ID / Email is required' })} />
+                  <Input id="sdmId" placeholder="Enter your SDM ID or Email" {...register('sdmId', { required: 'SDM ID / Email is required' })} />
                   {errors.sdmId && <p className="text-xs text-destructive">{errors.sdmId.message}</p>}
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="password">Contact Number / Password</Label>
+                  <Label htmlFor="password">Password</Label>
                   <div className="relative">
                     <Input
                       id="password"
                       type={showPassword ? 'text' : 'password'}
-                      placeholder="Enter contact number or password"
-                      {...register('password', { required: 'Password/Contact number is required' })}
+                      placeholder="Enter password"
+                      {...register('password', { required: 'Password is required' })}
                     />
                     <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -196,17 +192,6 @@ export default function LoginPage() {
                   {loading ? 'Signing In...' : 'Sign In'}
                 </Button>
               </form>
-              <div className="mt-6 p-3 rounded-lg bg-muted/50 text-[11px] text-muted-foreground space-y-1">
-                <p className="font-medium text-foreground mb-1">Demo Credentials:</p>
-                <p><strong>Admin</strong>: <code className="bg-muted px-1 rounded">admin@ruseducation.in</code> / Pass: <code className="bg-muted px-1 rounded">admin</code></p>
-                <p><strong>Super Admin</strong>: <code className="bg-muted px-1 rounded">superadmin@ruseducation.in</code> / Pass: <code className="bg-muted px-1 rounded">superadmin</code></p>
-                <p><strong>Students</strong> (SDM ID / Phone as Password):</p>
-                <ul className="list-disc pl-4 space-y-0.5">
-                  <li><code className="bg-muted px-1 rounded">rus-sdm-10023</code> / <code className="bg-muted px-1 rounded">+91 98765 10023</code></li>
-                  <li><code className="bg-muted px-1 rounded">rus-sdm-10045</code> / <code className="bg-muted px-1 rounded">+91 98765 10045</code></li>
-                  <li><code className="bg-muted px-1 rounded">rus-sdm-10061</code> / <code className="bg-muted px-1 rounded">+91 98765 10061</code></li>
-                </ul>
-              </div>
             </CardContent>
           </Card>
         </motion.div>

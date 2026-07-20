@@ -32,13 +32,13 @@ const iconStyles = {
 
 export function StatCard({ title, value, subtitle, icon: Icon, trend, variant = 'default', className }: StatCardProps) {
   return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
-      <Card className={cn('overflow-hidden transition-shadow hover:shadow-md', variantStyles[variant], className)}>
-        <CardContent className="p-6">
-          <div className="flex items-start justify-between">
-            <div className="space-y-2">
-              <p className="text-sm font-medium text-muted-foreground">{title}</p>
-              <p className="text-2xl font-bold tracking-tight">{value}</p>
+    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className="h-full">
+      <Card className={cn('h-full overflow-hidden transition-shadow hover:shadow-md border flex flex-col justify-between', variantStyles[variant], className)}>
+        <CardContent className="p-5 h-full flex flex-col justify-between">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1.5 min-w-0 flex-1">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider leading-snug">{title}</p>
+              <div className="text-2xl font-bold tracking-tight leading-none break-words">{value}</div>
               {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
               {trend && (
                 <p className={cn('text-xs font-medium', trend.value >= 0 ? 'text-emerald-600' : 'text-red-600')}>
@@ -46,7 +46,7 @@ export function StatCard({ title, value, subtitle, icon: Icon, trend, variant = 
                 </p>
               )}
             </div>
-            <div className={cn('rounded-xl p-3', iconStyles[variant])}>
+            <div className={cn('rounded-xl p-3 shrink-0 flex items-center justify-center', iconStyles[variant])}>
               <Icon className="h-5 w-5" />
             </div>
           </div>

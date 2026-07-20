@@ -32,7 +32,7 @@ export default function AdminDashboard() {
         <p className="text-muted-foreground">Overview of your assigned students</p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard title="Total Students" value={adminStats.totalStudents} icon={Users} variant="primary" />
         <StatCard title="Pending Fees" value={formatCurrency(adminStats.pendingFees)} icon={Clock} variant="warning" />
         <StatCard title="Total Collection" value={formatCurrency(adminStats.totalCollection)} icon={Wallet} variant="success" />

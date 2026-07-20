@@ -5,7 +5,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { currentStudent } from '@/data/mockData'
-import { formatUSD, formatDate } from '@/utils/format'
+import { formatUSD, formatINR, formatDate, DEFAULT_EXCHANGE_RATE } from '@/utils/format'
 import { useApp } from '@/context/AppContext'
 
 export default function StudentFeeDetails() {
@@ -62,9 +62,27 @@ export default function StudentFeeDetails() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <Card><CardContent className="p-4"><p className="text-sm text-muted-foreground">Total Fee</p><p className="text-xl font-bold">{formatUSD(totalUsdFee)}</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-sm text-muted-foreground">Total Paid</p><p className="text-xl font-bold text-emerald-600">{formatUSD(totalUsdPaid)}</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-sm text-muted-foreground">Total Pending</p><p className="text-xl font-bold text-amber-600">{formatUSD(totalUsdPending)}</p></CardContent></Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground uppercase font-medium">Total Fee</p>
+            <p className="text-xl font-bold mt-1">{formatUSD(totalUsdFee)}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">{formatINR(totalUsdFee * DEFAULT_EXCHANGE_RATE)}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground uppercase font-medium">Total Paid</p>
+            <p className="text-xl font-bold text-emerald-600 mt-1">{formatUSD(totalUsdPaid)}</p>
+            <p className="text-xs text-emerald-600/70 mt-0.5">{formatINR(totalUsdPaid * DEFAULT_EXCHANGE_RATE)}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground uppercase font-medium">Total Pending</p>
+            <p className="text-xl font-bold text-amber-600 mt-1">{formatUSD(totalUsdPending)}</p>
+            <p className="text-xs text-amber-600/70 mt-0.5">{formatINR(totalUsdPending * DEFAULT_EXCHANGE_RATE)}</p>
+          </CardContent>
+        </Card>
       </div>
 
       {approvedRequests.length > 0 && (
@@ -87,15 +105,17 @@ export default function StudentFeeDetails() {
       )}
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Fee Breakdown</CardTitle></CardHeader>
-        <CardContent className="p-0">
+        <CardHeader><CardTitle className="text-base">Year-Wise & Package Fee Breakdown</CardTitle></CardHeader>
+        <CardContent className="p-0 overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Fee Type</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
-                <TableHead className="text-right">Paid</TableHead>
-                <TableHead className="text-right">Pending</TableHead>
+                <TableHead>Year / Session</TableHead>
+                <TableHead>Fee Component / Package</TableHead>
+                <TableHead className="text-center">Exchange Rate</TableHead>
+                <TableHead className="text-right">Total Fee ($ / ₹)</TableHead>
+                <TableHead className="text-right">Paid Amount ($ / ₹)</TableHead>
+                <TableHead className="text-right">Pending Fee ($ / ₹)</TableHead>
                 <TableHead>Due Date</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Action</TableHead>
@@ -105,26 +125,41 @@ export default function StudentFeeDetails() {
               {student.feeRecords.map((fee) => {
                 const requested = hasPendingRequest(fee.feeType)
                 const approvedReq = getApprovedRequest(fee.feeType)
+                const rate = fee.exchangeRate || DEFAULT_EXCHANGE_RATE
 
-                const displayAmount = formatUSD(fee.amount)
+                const displayUsdAmount = fee.amount
+                const displayInrAmount = fee.inrAmount || displayUsdAmount * rate
 
-                const displayPaid = approvedReq
-                  ? formatUSD(fee.amount)
-                  : formatUSD(fee.paid)
+                const displayUsdPaid = approvedReq ? fee.amount : fee.paid
+                const displayInrPaid = approvedReq ? displayInrAmount : (fee.inrPaid || displayUsdPaid * rate)
 
-                const displayPending = approvedReq
-                  ? formatUSD(0)
-                  : formatUSD(fee.pending)
+                const displayUsdPending = approvedReq ? 0 : fee.pending
+                const displayInrPending = approvedReq ? 0 : (fee.inrPending || displayUsdPending * rate)
 
                 const displayStatus = approvedReq ? 'paid' : fee.status
 
                 return (
                   <TableRow key={fee.id}>
-                    <TableCell className="font-medium">{fee.feeType}</TableCell>
-                    <TableCell className="text-right">{displayAmount}</TableCell>
-                    <TableCell className="text-right text-emerald-600">{displayPaid}</TableCell>
-                    <TableCell className="text-right text-amber-600">{displayPending}</TableCell>
-                    <TableCell>{formatDate(fee.dueDate)}</TableCell>
+                    <TableCell className="font-semibold text-xs whitespace-nowrap">
+                      {fee.yearLabel || `Year ${student.enrollmentYearOfStudy || 1} (${student.session})`}
+                    </TableCell>
+                    <TableCell className="font-medium text-sm">{fee.feeType}</TableCell>
+                    <TableCell className="text-center font-mono text-xs text-muted-foreground whitespace-nowrap">
+                      1 USD = ₹{rate.toFixed(2)}
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <div className="font-semibold text-sm">{formatUSD(displayUsdAmount)}</div>
+                      <div className="text-[11px] text-muted-foreground">{formatINR(displayInrAmount)}</div>
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <div className="font-semibold text-sm text-emerald-600">{formatUSD(displayUsdPaid)}</div>
+                      <div className="text-[11px] text-emerald-600/70">{formatINR(displayInrPaid)}</div>
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <div className="font-semibold text-sm text-amber-600">{formatUSD(displayUsdPending)}</div>
+                      <div className="text-[11px] text-amber-600/70">{formatINR(displayInrPending)}</div>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{formatDate(fee.dueDate)}</TableCell>
                     <TableCell><StatusBadge status={displayStatus} /></TableCell>
                     <TableCell className="text-right">
                       {displayStatus !== 'paid' && fee.pending > 0 ? (

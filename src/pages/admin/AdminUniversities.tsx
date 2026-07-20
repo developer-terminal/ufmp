@@ -1,8 +1,10 @@
-import { useState } from 'react'
-import { Plus, Pencil, Trash2 } from 'lucide-react'
+import { useState, useMemo } from 'react'
+import { Plus, Pencil, Trash2, Building2, Wallet, Clock } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
+import { StatCard } from '@/components/common/StatCard'
+import { ExportButtons } from '@/components/common/ExportButtons'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -11,6 +13,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useApp } from '@/context/AppContext'
 import { useUniversities } from '@/context/UniversityContext'
+import { students } from '@/data/mockData'
+import { formatUSD, formatINR, DEFAULT_EXCHANGE_RATE } from '@/utils/format'
 import type { University, UniversityYearFee } from '@/types'
 
 const emptyForm = {
@@ -101,17 +105,98 @@ export default function AdminUniversities() {
   }
 
   return (
+  const stats = useMemo(() => {
+    let totalCollected = 0
+    let totalPending = 0
+    let totalExpected = 0
+
+    const list = universities.map(u => {
+      const uStudents = students.filter(s => s.universityId === u.id || s.university.toLowerCase() === u.name.toLowerCase())
+      const paid = uStudents.reduce((sum, s) => sum + s.paidFee, 0)
+      const pending = uStudents.reduce((sum, s) => sum + s.pendingFee, 0)
+      const expected = uStudents.reduce((sum, s) => sum + s.totalFee, 0)
+
+      totalCollected += paid
+      totalPending += pending
+      totalExpected += expected
+
+      const rate = expected > 0 ? Math.round((paid / expected) * 100) : (paid > 0 ? 100 : 0)
+
+      return {
+        ...u,
+        actualStudentCount: Math.max(u.studentsCount, uStudents.length),
+        paidFee: paid,
+        pendingFee: pending,
+        expectedFee: expected,
+        collectionRate: rate
+      }
+    })
+
+    return { list, totalCollected, totalPending, totalExpected }
+  }, [universities])
+
+  return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <Breadcrumb items={[{ label: 'Universities' }]} />
-          <h1 className="text-2xl font-bold mt-2">University Management</h1>
+          <h1 className="text-2xl font-bold mt-2">University & Fee Collection Management</h1>
+          <p className="text-muted-foreground">Detailed university fee structures, package totals, and realtime collection analytics</p>
         </div>
-        <Button onClick={openAdd}><Plus className="h-4 w-4 mr-2" /> Add University</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <ExportButtons
+            data={stats.list}
+            filename="university-fee-collection-report"
+            headers={['Code', 'University Name', 'Location', 'Students Count', 'Package Total ($)', 'Paid Collection ($)', 'Paid Collection (INR)', 'Pending Amount ($)', 'Pending Amount (INR)', 'Collection Rate (%)']}
+            transformRow={(u) => [
+              u.code,
+              u.name,
+              u.location,
+              u.actualStudentCount,
+              u.grandTotal.usd ? `$${u.grandTotal.usd}` : 'N/A',
+              u.paidFee,
+              u.paidFee * DEFAULT_EXCHANGE_RATE,
+              u.pendingFee,
+              u.pendingFee * DEFAULT_EXCHANGE_RATE,
+              `${u.collectionRate}%`
+            ]}
+          />
+          <Button onClick={openAdd}><Plus className="h-4 w-4 mr-2" /> Add University</Button>
+        </div>
       </div>
 
+      {/* University Fee Collection Overview Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard title="Active Universities" value={universities.length} icon={Building2} variant="primary" />
+        <StatCard
+          title="Total Expected Fees"
+          value={formatUSD(stats.totalExpected)}
+          subtitle={formatINR(stats.totalExpected * DEFAULT_EXCHANGE_RATE)}
+          icon={Wallet}
+        />
+        <StatCard
+          title="Total Paid Collection"
+          value={formatUSD(stats.totalCollected)}
+          subtitle={formatINR(stats.totalCollected * DEFAULT_EXCHANGE_RATE)}
+          icon={Wallet}
+          variant="success"
+        />
+        <StatCard
+          title="Total Pending Fees"
+          value={formatUSD(stats.totalPending)}
+          subtitle={formatINR(stats.totalPending * DEFAULT_EXCHANGE_RATE)}
+          icon={Clock}
+          variant="warning"
+        />
+      </div>
+
+      {/* University Fee Collection Table */}
       <Card>
-        <CardContent className="p-0">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">University-Wise Fee Collection Ledger</CardTitle>
+          <CardDescription>Live tracking of student intake, fee packages, paid collection, and outstanding dues per university</CardDescription>
+        </CardHeader>
+        <CardContent className="p-0 overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
@@ -119,20 +204,41 @@ export default function AdminUniversities() {
                 <TableHead>University Name</TableHead>
                 <TableHead>Location</TableHead>
                 <TableHead className="text-right">Students</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="w-24">Actions</TableHead>
+                <TableHead className="text-right">Package Total ($)</TableHead>
+                <TableHead className="text-right">Paid Collection ($ / ₹)</TableHead>
+                <TableHead className="text-right">Pending Dues ($ / ₹)</TableHead>
+                <TableHead className="text-center">Collection Status</TableHead>
+                <TableHead className="w-24 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {universities.map((u) => (
+              {stats.list.map((u) => (
                 <TableRow key={u.id}>
-                  <TableCell className="font-mono font-medium">{u.code}</TableCell>
-                  <TableCell>{u.name}</TableCell>
-                  <TableCell className="text-muted-foreground">{u.location}</TableCell>
-                  <TableCell className="text-right">{u.studentsCount}</TableCell>
-                  <TableCell><Badge variant="success">{u.status}</Badge></TableCell>
+                  <TableCell className="font-mono font-bold text-xs">{u.code}</TableCell>
                   <TableCell>
-                    <div className="flex gap-1">
+                    <div className="font-medium text-sm">{u.name}</div>
+                    <div className="text-[11px] text-muted-foreground">{u.currencyNote}</div>
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{u.location}</TableCell>
+                  <TableCell className="text-right font-medium">{u.actualStudentCount}</TableCell>
+                  <TableCell className="text-right whitespace-nowrap font-medium text-sm">
+                    {u.grandTotal.usd ? formatUSD(u.grandTotal.usd) : 'Variable'}
+                  </TableCell>
+                  <TableCell className="text-right whitespace-nowrap">
+                    <div className="font-semibold text-sm text-emerald-600">{formatUSD(u.paidFee)}</div>
+                    <div className="text-[11px] text-emerald-600/70">{formatINR(u.paidFee * DEFAULT_EXCHANGE_RATE)}</div>
+                  </TableCell>
+                  <TableCell className="text-right whitespace-nowrap">
+                    <div className="font-semibold text-sm text-amber-600">{formatUSD(u.pendingFee)}</div>
+                    <div className="text-[11px] text-amber-600/70">{formatINR(u.pendingFee * DEFAULT_EXCHANGE_RATE)}</div>
+                  </TableCell>
+                  <TableCell className="text-center whitespace-nowrap">
+                    <Badge variant={u.collectionRate >= 80 ? 'success' : u.collectionRate >= 50 ? 'warning' : 'outline'} className="font-mono text-xs">
+                      {u.collectionRate}% Paid
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-1">
                       <Button variant="ghost" size="icon" onClick={() => openEdit(u)}><Pencil className="h-4 w-4" /></Button>
                       <Button variant="ghost" size="icon" onClick={() => { deleteUniversity(u.id); addToast({ title: 'University deleted', variant: 'success' }) }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                     </div>

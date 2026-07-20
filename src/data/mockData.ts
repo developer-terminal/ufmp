@@ -9,7 +9,7 @@ import type {
 import { SESSIONS, UNIVERSITIES } from '@/constants'
 
 export const admins: Admin[] = [
-  { id: 'admin-1', name: 'Dr. Rajesh Kumar', email: 'rajesh.kumar@sdm.ac.in', phone: '+91 9876543210', assignedStudents: 6, status: 'active', joinedDate: '2020-06-15' },
+  { id: 'admin-1', name: 'Dr. Rajesh Kumar', email: 'rajesh.kumar@sdm.ac.in', phone: '+91 9876543210', assignedStudents: 0, status: 'active', joinedDate: '2020-06-15' },
 ]
 
 export const sessions: Session[] = SESSIONS.map((s, i) => ({
@@ -17,408 +17,59 @@ export const sessions: Session[] = SESSIONS.map((s, i) => ({
   status: i === 1 ? ('active' as const) : i === 2 ? ('upcoming' as const) : ('completed' as const),
 }))
 
-export const students: Student[] = [
-  {
-    id: 'student-1',
-    sdmId: 'rus-sdm-10023',
-    name: 'Aarav Sharma',
-    email: 'aarav.sharma@sdm.ac.in',
-    phone: '+91 98765 10023',
-    passportNumber: 'A1234567',
-    university: 'Orenburg State Medical University',
-    universityId: 'orenburg-state-medical-university',
-    course: 'MBBS',
-    session: '2026-27',
-    sessionId: '2026-27',
-    address: 'Flat 401, MG Road, Mumbai, India',
-    adminId: 'admin-1',
-    academicFee: 6500,
-    hostelFee: 1500,
-    otherCharges: 16000,
-    scholarship: 500,
-    discount: 200,
-    fine: 100,
-    totalFee: 7400,
-    paidFee: 2400,
-    pendingFee: 5000,
-    paymentStatus: 'partial',
-    lastPaymentDate: '2026-05-10T10:00:00Z',
-    nextDueDate: '2026-08-15T00:00:00Z',
-    hostelBlock: 'A',
-    hostelRoom: 'A-201',
-    guardianName: 'Sanjay Sharma',
-    guardianPhone: '+91 98765 99999',
-    guardianRelation: 'Father',
-    status: 'active',
-    feeRecords: [
-      {
-        id: 'fee-1',
-        feeType: 'Tuition Fee',
-        amount: 5000,
-        paid: 0,
-        pending: 5000,
-        dueDate: '2026-08-15T00:00:00Z',
-        status: 'overdue'
-      },
-      {
-        id: 'fee-2',
-        feeType: 'Hostel Fee',
-        amount: 1500,
-        paid: 1500,
-        pending: 0,
-        dueDate: '2026-05-01T00:00:00Z',
-        status: 'paid'
-      },
-      {
-        id: 'fee-3',
-        feeType: 'Mess Charges',
-        amount: 900,
-        paid: 900,
-        pending: 0,
-        dueDate: '2026-05-01T00:00:00Z',
-        status: 'paid'
-      }
-    ],
-    paymentHistory: [
-      {
-        id: 'pay-1',
-        receiptNo: 'RCP10023',
-        date: '2026-05-10T10:00:00Z',
-        amount: 2400,
-        mode: 'Bank Transfer',
-        status: 'success',
-        description: 'First installment payment'
-      }
-    ]
-  },
-  {
-    id: 'student-2',
-    sdmId: 'rus-sdm-10045',
-    name: 'Priya Patel',
-    email: 'priya.patel@sdm.ac.in',
-    phone: '+91 98765 10045',
-    passportNumber: 'P7654321',
-    university: 'Perm State Medical University',
-    universityId: 'perm-state-medical-university',
-    course: 'MBBS',
-    session: '2026-27',
-    sessionId: '2026-27',
-    address: 'Sector 5, Gandhinagar, Gujarat, India',
-    adminId: 'admin-1',
-    academicFee: 6500,
-    hostelFee: 1500,
-    otherCharges: 15000,
-    scholarship: 0,
-    discount: 0,
-    fine: 0,
-    totalFee: 8000,
-    paidFee: 6500,
-    pendingFee: 1500,
-    paymentStatus: 'partial',
-    lastPaymentDate: '2026-06-12T14:30:00Z',
-    nextDueDate: '2026-09-01T00:00:00Z',
-    hostelBlock: 'B',
-    hostelRoom: 'B-305',
-    guardianName: 'Ramesh Patel',
-    guardianPhone: '+91 98765 88888',
-    guardianRelation: 'Father',
-    status: 'active',
-    feeRecords: [
-      {
-        id: 'fee-1',
-        feeType: 'Tuition Fee',
-        amount: 6500,
-        paid: 6500,
-        pending: 0,
-        dueDate: '2026-06-01T00:00:00Z',
-        status: 'paid'
-      },
-      {
-        id: 'fee-2',
-        feeType: 'Hostel Fee',
-        amount: 1500,
-        paid: 0,
-        pending: 1500,
-        dueDate: '2026-09-01T00:00:00Z',
-        status: 'pending'
-      }
-    ],
-    paymentHistory: [
-      {
-        id: 'pay-2',
-        receiptNo: 'RCP10045',
-        date: '2026-06-12T14:30:00Z',
-        amount: 6500,
-        mode: 'Online',
-        status: 'success',
-        description: 'Tuition fee cleared'
-      }
-    ]
-  },
-  {
-    id: 'student-3',
-    sdmId: 'rus-sdm-10061',
-    name: 'Rahul Kumar',
-    email: 'rahul.kumar@sdm.ac.in',
-    phone: '+91 98765 10061',
-    passportNumber: 'R9876543',
-    university: 'Pskov State University',
-    universityId: 'pskov-state-university',
-    course: 'MBBS',
-    session: '2026-27',
-    sessionId: '2026-27',
-    address: 'Ganga Nagar, Patna, Bihar, India',
-    adminId: 'admin-1',
-    academicFee: 4500,
-    hostelFee: 1500,
-    otherCharges: 20000,
-    scholarship: 1000,
-    discount: 500,
-    fine: 0,
-    totalFee: 5000,
-    paidFee: 4000,
-    pendingFee: 1000,
-    paymentStatus: 'partial',
-    lastPaymentDate: '2026-07-01T09:15:00Z',
-    nextDueDate: '2026-08-30T00:00:00Z',
-    hostelBlock: 'C',
-    hostelRoom: 'C-102',
-    guardianName: 'Krishna Kumar',
-    guardianPhone: '+91 98765 77777',
-    guardianRelation: 'Father',
-    status: 'active',
-    feeRecords: [
-      {
-        id: 'fee-1',
-        feeType: 'Tuition Fee',
-        amount: 4500,
-        paid: 4000,
-        pending: 500,
-        dueDate: '2026-08-30T00:00:00Z',
-        status: 'partial'
-      },
-      {
-        id: 'fee-2',
-        feeType: 'Hostel Fee',
-        amount: 500,
-        paid: 0,
-        pending: 500,
-        dueDate: '2026-08-30T00:00:00Z',
-        status: 'pending'
-      }
-    ],
-    paymentHistory: [
-      {
-        id: 'pay-3',
-        receiptNo: 'RCP10061',
-        date: '2026-07-01T09:15:00Z',
-        amount: 4000,
-        mode: 'Bank Transfer',
-        status: 'success',
-        description: 'Partial tuition payment'
-      }
-    ]
-  },
-  {
-    id: 'student-4',
-    sdmId: 'rus-sdm-10088',
-    name: 'Ananya Nair',
-    email: 'ananya.nair@sdm.ac.in',
-    phone: '+91 98765 10088',
-    passportNumber: 'A8888888',
-    university: 'Tula State University',
-    universityId: 'tula-state-university',
-    course: 'MBBS',
-    session: '2026-27',
-    sessionId: '2026-27',
-    address: 'Kochi, Kerala, India',
-    adminId: 'admin-1',
-    academicFee: 6000,
-    hostelFee: 1500,
-    otherCharges: 15000,
-    scholarship: 0,
-    discount: 0,
-    fine: 0,
-    totalFee: 7500,
-    paidFee: 6000,
-    pendingFee: 1500,
-    paymentStatus: 'partial',
-    lastPaymentDate: '2026-05-15T12:00:00Z',
-    nextDueDate: '2026-10-15T00:00:00Z',
-    hostelBlock: 'D',
-    hostelRoom: 'D-410',
-    guardianName: 'Radha Nair',
-    guardianPhone: '+91 98765 66666',
-    guardianRelation: 'Mother',
-    status: 'active',
-    feeRecords: [
-      {
-        id: 'fee-1',
-        feeType: 'Tuition Fee',
-        amount: 6000,
-        paid: 6000,
-        pending: 0,
-        dueDate: '2026-05-01T00:00:00Z',
-        status: 'paid'
-      },
-      {
-        id: 'fee-2',
-        feeType: 'Hostel Fee',
-        amount: 1500,
-        paid: 0,
-        pending: 1500,
-        dueDate: '2026-10-15T00:00:00Z',
-        status: 'pending'
-      }
-    ],
-    paymentHistory: [
-      {
-        id: 'pay-4',
-        receiptNo: 'RCP10088',
-        date: '2026-05-15T12:00:00Z',
-        amount: 6000,
-        mode: 'Bank Transfer',
-        status: 'success',
-        description: 'First semester tuition fee'
-      }
-    ]
-  },
-  {
-    id: 'student-5',
-    sdmId: 'rus-sdm-10101',
-    name: 'Vikram Kulkarni',
-    email: 'vikram.kulkarni@sdm.ac.in',
-    phone: '+91 98765 10101',
-    passportNumber: 'V1111111',
-    university: 'Tver State Medical University',
-    universityId: 'tver-state-medical-university',
-    course: 'MBBS',
-    session: '2026-27',
-    sessionId: '2026-27',
-    address: 'Deccan, Pune, Maharashtra, India',
-    adminId: 'admin-1',
-    academicFee: 3000,
-    hostelFee: 1500,
-    otherCharges: 15000,
-    scholarship: 0,
-    discount: 0,
-    fine: 0,
-    totalFee: 4500,
-    paidFee: 0,
-    pendingFee: 4500,
-    paymentStatus: 'pending',
-    lastPaymentDate: undefined,
-    nextDueDate: '2026-08-01T00:00:00Z',
-    hostelBlock: 'A',
-    hostelRoom: 'A-108',
-    guardianName: 'Vikas Kulkarni',
-    guardianPhone: '+91 98765 55555',
-    guardianRelation: 'Father',
-    status: 'active',
-    feeRecords: [
-      {
-        id: 'fee-1',
-        feeType: 'Tuition Fee',
-        amount: 3000,
-        paid: 0,
-        pending: 3000,
-        dueDate: '2026-08-01T00:00:00Z',
-        status: 'pending'
-      },
-      {
-        id: 'fee-2',
-        feeType: 'Hostel Fee',
-        amount: 1500,
-        paid: 0,
-        pending: 1500,
-        dueDate: '2026-08-01T00:00:00Z',
-        status: 'pending'
-      }
-    ],
-    paymentHistory: []
-  },
-  {
-    id: 'student-6',
-    sdmId: 'rus-sdm-10202',
-    name: 'Sneha Rao',
-    email: 'sneha.rao@sdm.ac.in',
-    phone: '+91 98765 10202',
-    passportNumber: 'S2222222',
-    university: 'Kalmyk State University',
-    universityId: 'kalmyk-state-university',
-    course: 'MBBS',
-    session: '2026-27',
-    sessionId: '2026-27',
-    address: 'Malleshwaram, Bangalore, India',
-    adminId: 'admin-1',
-    academicFee: 5000,
-    hostelFee: 1500,
-    otherCharges: 15000,
-    scholarship: 0,
-    discount: 0,
-    fine: 0,
-    totalFee: 6500,
-    paidFee: 6500,
-    pendingFee: 0,
-    paymentStatus: 'paid',
-    lastPaymentDate: '2026-04-10T11:00:00Z',
-    nextDueDate: '2027-04-01T00:00:00Z',
-    hostelBlock: 'B',
-    hostelRoom: 'B-112',
-    guardianName: 'Anantha Rao',
-    guardianPhone: '+91 98765 44444',
-    guardianRelation: 'Father',
-    status: 'active',
-    feeRecords: [
-      {
-        id: 'fee-1',
-        feeType: 'Tuition Fee',
-        amount: 5000,
-        paid: 5000,
-        pending: 0,
-        dueDate: '2026-04-10T00:00:00Z',
-        status: 'paid'
-      },
-      {
-        id: 'fee-2',
-        feeType: 'Hostel Fee',
-        amount: 1500,
-        paid: 1500,
-        pending: 0,
-        dueDate: '2026-04-10T00:00:00Z',
-        status: 'paid'
-      }
-    ],
-    paymentHistory: [
-      {
-        id: 'pay-5',
-        receiptNo: 'RCP10202',
-        date: '2026-04-10T11:00:00Z',
-        amount: 6500,
-        mode: 'Bank Transfer',
-        status: 'success',
-        description: 'Complete fee clearance'
-      }
-    ]
-  }
-]
+export const students: Student[] = []
 
-export const currentStudent = students[0]
+export const currentStudent: Student = {
+  id: '',
+  sdmId: '',
+  name: 'No Active Student',
+  email: '',
+  phone: '',
+  passportNumber: '',
+  university: 'Orenburg State Medical University',
+  universityId: 'orenburg-state-medical-university',
+  course: 'MBBS',
+  session: '2026-27',
+  sessionId: '2026-27',
+  address: '',
+  adminId: 'admin-1',
+  academicFee: 0,
+  hostelFee: 0,
+  otherCharges: 0,
+  scholarship: 0,
+  discount: 0,
+  fine: 0,
+  totalFee: 0,
+  paidFee: 0,
+  pendingFee: 0,
+  paymentStatus: 'pending',
+  status: 'active',
+  feeRecords: [],
+  paymentHistory: []
+}
 
-export const notifications: Notification[] = [
-  { id: 'n1', title: 'Fee Due Reminder', message: 'Your academic fee is due. Please pay before the deadline to avoid late fees.', type: 'warning', date: '2026-07-01T10:00:00', read: false },
-  { id: 'n2', title: 'Welcome to Portal', message: 'FeeFlow portal is set up. You can view fees and submit payments requests.', type: 'success', date: '2026-06-28T14:30:00', read: false },
-]
+export const notifications: Notification[] = []
 
-export const activities: Activity[] = [
-  { id: 'a1', action: 'System Setup', description: 'Mock database initialized with 6 active demo users', timestamp: '2026-07-15T12:00:00', user: 'Super Admin' },
-]
+export const activities: Activity[] = []
 
 export function getFeeBreakdown(): ChartDataPoint[] {
+  const totalAcademic = students.reduce((sum, s) => sum + s.academicFee, 0)
+  const totalHostel = students.reduce((sum, s) => sum + s.hostelFee, 0)
+  const totalOther = students.reduce((sum, s) => sum + s.otherCharges, 0)
+  const grand = totalAcademic + totalHostel + totalOther
+
+  if (grand === 0) {
+    return [
+      { name: 'Academic', value: 0 },
+      { name: 'Hostel', value: 0 },
+      { name: 'Other', value: 0 },
+    ]
+  }
+
   return [
-    { name: 'Academic', value: 65 },
-    { name: 'Hostel', value: 25 },
-    { name: 'Other', value: 10 },
+    { name: 'Academic', value: Math.round((totalAcademic / grand) * 100) },
+    { name: 'Hostel', value: Math.round((totalHostel / grand) * 100) },
+    { name: 'Other', value: Math.round((totalOther / grand) * 100) },
   ]
 }
 
@@ -430,6 +81,12 @@ export function getDashboardStats() {
   const paidStudents = students.filter((s) => s.paymentStatus === 'paid').length
   const pendingStudents = students.filter((s) => s.paymentStatus !== 'paid').length
 
+  const todayStr = new Date().toISOString().split('T')[0]
+  const todayCollection = students.reduce((sum, st) => {
+    const todayPayments = (st.paymentHistory || []).filter((p) => p.date && p.date.startsWith(todayStr))
+    return sum + todayPayments.reduce((pSum, p) => pSum + p.amount, 0)
+  }, 0)
+
   return {
     totalStudents,
     totalRevenue,
@@ -437,8 +94,8 @@ export function getDashboardStats() {
     totalFee,
     paidStudents,
     pendingStudents,
-    todayCollection: 150000,
-    monthlyCollection: 2500000,
+    todayCollection,
+    monthlyCollection: totalRevenue,
     activeAdmins: admins.length,
     inactiveStudents: 0,
   }
@@ -452,7 +109,7 @@ export function getStudentFeeProgress(st: Student = currentStudent): ChartDataPo
 }
 
 export function getStudentPaymentTimeline(st: Student = currentStudent): ChartDataPoint[] {
-  return st.paymentHistory.map((p) => ({
+  return (st.paymentHistory || []).map((p) => ({
     name: new Date(p.date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }),
     amount: p.amount,
   }))
@@ -464,6 +121,90 @@ export function getAdminStudents(adminId: string): Student[] {
 
 export function getStudentById(id: string): Student | undefined {
   return students.find((s) => s.id === id || s.sdmId === id)
+}
+
+export function addStudent(newStudentData: Partial<Student> & Record<string, any>): Student {
+  const universityObj = UNIVERSITIES.find(u => u.id === newStudentData.university || u.id === newStudentData.universityId || u.name === newStudentData.university)
+  const sessionObj = SESSIONS.find(s => s.id === newStudentData.session || s.id === newStudentData.sessionId || s.name === newStudentData.session)
+
+  const sdmId = newStudentData.sdmId
+    ? (newStudentData.sdmId.startsWith('rus-sdm-') ? newStudentData.sdmId : `rus-sdm-${newStudentData.sdmId}`)
+    : `rus-sdm-${Math.floor(10000 + Math.random() * 90000)}`
+
+  const newStudent: Student = {
+    id: `student-${Date.now()}`,
+    sdmId,
+    name: newStudentData.name || 'New Student',
+    email: newStudentData.email || '',
+    phone: newStudentData.phone || '',
+    passportNumber: newStudentData.passportNumber || '',
+    university: universityObj?.name || newStudentData.university || 'Orenburg State Medical University',
+    universityId: universityObj?.id || newStudentData.universityId || 'orenburg-state-medical-university',
+    course: newStudentData.course || 'MBBS',
+    session: sessionObj?.name || newStudentData.session || '2026-27',
+    sessionId: sessionObj?.id || newStudentData.sessionId || '2026-27',
+    admissionType: newStudentData.admissionType || 'Fresh',
+    packageType: newStudentData.packageType || 'Standard',
+    address: newStudentData.address || '',
+    state: newStudentData.state || '',
+    city: newStudentData.city || '',
+    pinCode: newStudentData.pinCode || '',
+    adminId: 'admin-1',
+    hostelFee: typeof newStudentData.hostelFee === 'number' ? newStudentData.hostelFee : 1500,
+    academicFee: typeof newStudentData.academicFee === 'number' ? newStudentData.academicFee : 6500,
+    otherCharges: typeof newStudentData.otherCharges === 'number' ? newStudentData.otherCharges : 1000,
+    scholarship: 0,
+    discount: 0,
+    fine: 0,
+    totalFee: 8000,
+    paidFee: 0,
+    pendingFee: 8000,
+    paymentStatus: 'pending',
+    nextDueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    hostelBlock: newStudentData.hostelBlock || 'Block A',
+    hostelRoom: newStudentData.hostelRoom || '101',
+    guardianName: newStudentData.fatherName || newStudentData.guardianName || 'Guardian',
+    guardianPhone: newStudentData.fatherPhone || newStudentData.guardianPhone || '',
+    guardianRelation: newStudentData.guardianRelation || 'Father',
+    fatherName: newStudentData.fatherName || '',
+    fatherPhone: newStudentData.fatherPhone || '',
+    fatherEmail: newStudentData.fatherEmail || '',
+    motherName: newStudentData.motherName || '',
+    motherPhone: newStudentData.motherPhone || '',
+    motherEmail: newStudentData.motherEmail || '',
+    status: 'active',
+    feeRecords: [],
+    paymentHistory: [],
+  }
+
+  students.unshift(newStudent)
+  return newStudent
+}
+
+export function updateStudent(id: string, updatedData: Partial<Student> & Record<string, any>): Student | undefined {
+  const index = students.findIndex((s) => s.id === id || s.sdmId === id)
+  if (index !== -1) {
+    const universityObj = UNIVERSITIES.find(u => u.id === updatedData.university || u.id === updatedData.universityId || u.name === updatedData.university)
+    const sessionObj = SESSIONS.find(s => s.id === updatedData.session || s.id === updatedData.sessionId || s.name === updatedData.session)
+
+    students[index] = {
+      ...students[index],
+      ...updatedData,
+      university: universityObj ? universityObj.name : (updatedData.university || students[index].university),
+      universityId: universityObj ? universityObj.id : (updatedData.universityId || students[index].universityId),
+      session: sessionObj ? sessionObj.name : (updatedData.session || students[index].session),
+      sessionId: sessionObj ? sessionObj.id : (updatedData.sessionId || students[index].sessionId),
+    }
+    return students[index]
+  }
+  return undefined
+}
+
+export function deleteStudent(id: string): void {
+  const index = students.findIndex((s) => s.id === id || s.sdmId === id)
+  if (index !== -1) {
+    students.splice(index, 1)
+  }
 }
 
 export interface UniversitySessionReportRow {
@@ -505,40 +246,63 @@ export function getUniversitySessionReport(sourceStudents: Student[] = students)
 }
 
 export function getMonthlyCollection(): ChartDataPoint[] {
-  return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((month) => ({
-    name: month,
-    collection: 250000 + Math.floor(Math.random() * 100000),
-    pending: 50000 + Math.floor(Math.random() * 20000),
-  }))
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  return months.map((month) => {
+    let collection = 0
+    let pending = 0
+    students.forEach((st) => {
+      (st.paymentHistory || []).forEach((p) => {
+        const m = new Date(p.date).toLocaleDateString('en-US', { month: 'short' })
+        if (m === month) collection += p.amount
+      })
+    })
+    return { name: month, collection, pending }
+  })
 }
 
 export function getUniversityWiseData(): ChartDataPoint[] {
-  return UNIVERSITIES.slice(0, 5).map((u) => ({
-    name: u.code,
-    students: 1,
-    collection: 5000,
-    pending: 2000,
-  }))
+  return UNIVERSITIES.map((u) => {
+    const uStudents = students.filter(s => s.universityId === u.id || s.university.toLowerCase() === u.name.toLowerCase())
+    const collection = uStudents.reduce((sum, s) => sum + s.paidFee, 0)
+    const pending = uStudents.reduce((sum, s) => sum + s.pendingFee, 0)
+    return {
+      name: u.code,
+      students: uStudents.length,
+      collection,
+      pending,
+    }
+  })
 }
 
 export function getSessionWiseData(): ChartDataPoint[] {
-  return SESSIONS.map((s) => ({
-    name: s.name,
-    students: 2,
-    collection: 10000,
-  }))
+  return SESSIONS.map((s) => {
+    const sStudents = students.filter(st => st.sessionId === s.id || st.session === s.name)
+    const collection = sStudents.reduce((sum, st) => sum + st.paidFee, 0)
+    return {
+      name: s.name,
+      students: sStudents.length,
+      collection,
+    }
+  })
 }
 
 export function getPaymentTrends(): ChartDataPoint[] {
-  return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((month) => ({
-    name: month,
-    paid: 100000 + Math.floor(Math.random() * 50000),
-    pending: 30000 + Math.floor(Math.random() * 10000),
-  }))
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  return months.map((month) => {
+    let paid = 0
+    let pending = 0
+    students.forEach((st) => {
+      (st.paymentHistory || []).forEach((p) => {
+        const m = new Date(p.date).toLocaleDateString('en-US', { month: 'short' })
+        if (m === month) paid += p.amount
+      })
+    })
+    return { name: month, paid, pending }
+  })
 }
 
 export const universities = UNIVERSITIES.map((u) => ({
   ...u,
-  studentsCount: 1,
+  studentsCount: 0,
   status: 'active' as const,
 }))

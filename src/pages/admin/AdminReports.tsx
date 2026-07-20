@@ -3,6 +3,7 @@ import { Clock, Download, Filter, RotateCcw, Users, Wallet } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { ExportButtons } from '@/components/common/ExportButtons'
 import { StatCard } from '@/components/common/StatCard'
+import { Pagination } from '@/components/common/Pagination'
 import { MultiBarChartCard, PieChartCard } from '@/components/charts/ChartComponents'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -33,9 +34,18 @@ export default function AdminReports() {
     })
   }, [filters])
 
+  const [page, setPage] = useState(1)
+  const PAGE_SIZE = 30
+
   const reportRows = useMemo(
     () => getUniversitySessionReport(filteredStudents),
     [filteredStudents]
+  )
+
+  const totalPages = Math.ceil(reportRows.length / PAGE_SIZE)
+  const paginatedRows = useMemo(
+    () => reportRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [reportRows, page]
   )
 
   const exportReportCsv = () => {
@@ -60,7 +70,13 @@ export default function AdminReports() {
           <Breadcrumb items={[{ label: 'Reports' }]} />
           <h1 className="text-2xl font-bold mt-2">Reports</h1>
         </div>
-        <ExportButtons />
+        <ExportButtons
+          data={filteredStudents}
+          allData={students}
+          filename="filtered-students-report"
+          headers={['SDM ID', 'Name', 'Email', 'Phone', 'Passport', 'University', 'Course', 'Session', 'Total Fee', 'Paid Fee', 'Pending Fee', 'Payment Status']}
+          transformRow={(s) => [s.sdmId, s.name, s.email, s.phone, s.passportNumber, s.university, s.course, s.session, s.totalFee, s.paidFee, s.pendingFee, s.paymentStatus]}
+        />
       </div>
 
       <Card>
@@ -95,12 +111,18 @@ export default function AdminReports() {
       </div>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-base">University Session Fee Report</CardTitle>
-          <Button size="sm" variant="outline" onClick={exportReportCsv}>
-            <Download className="h-4 w-4 mr-2" />
-            Export CSV
-          </Button>
+        <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-base">University Session Fee Report</CardTitle>
+            <p className="text-xs text-muted-foreground mt-0.5">Showing fee collection breakdown aggregated by university and session</p>
+          </div>
+          <ExportButtons
+            data={reportRows}
+            allData={getUniversitySessionReport(students)}
+            filename="university-session-fee-report"
+            headers={['University Name', 'Total Students', 'Session', 'Paid Fee ($)', 'Pending Amount ($)']}
+            transformRow={(row) => [row.universityName, row.totalStudents, row.session, row.paidFee, row.pendingAmount]}
+          />
         </CardHeader>
         <CardContent className="p-0">
           <Table>
@@ -114,7 +136,7 @@ export default function AdminReports() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {reportRows.map((row) => (
+              {paginatedRows.map((row) => (
                 <TableRow key={`${row.universityName}-${row.session}`}>
                   <TableCell className="font-medium">{row.universityName}</TableCell>
                   <TableCell className="text-right">{row.totalStudents.toLocaleString()}</TableCell>
@@ -125,6 +147,11 @@ export default function AdminReports() {
               ))}
             </TableBody>
           </Table>
+          {totalPages > 1 && (
+            <div className="p-4 border-t">
+              <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
