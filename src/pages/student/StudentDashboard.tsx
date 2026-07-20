@@ -85,7 +85,7 @@ export default function StudentDashboard() {
         <StatCard title="Hostel Fee" value={hostelValue} icon={Building} />
         <StatCard title="Academic Fee" value={academicValue} icon={GraduationCap} />
         <StatCard title="Last Payment" value={student.lastPaymentDate ? formatDate(student.lastPaymentDate) : 'N/A'} icon={Calendar} subtitle={student.lastPaymentDate ? formatUSD(student.paymentHistory[0]?.amount ?? 0) : undefined} />
-        <StatCard title="Next Due Date" value={formatDate(student.nextDueDate)} icon={Clock} variant="danger" />
+        <StatCard title="Next Due Date" value={formatDate(student.nextDueDate || '')} icon={Clock} variant="danger" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

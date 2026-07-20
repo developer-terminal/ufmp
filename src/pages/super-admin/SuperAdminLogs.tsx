@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import { ShieldAlert, MapPin, Globe, Filter, RotateCcw, Activity, FileSpreadsheet, User, Calendar } from 'lucide-react'
+import { ShieldAlert, MapPin, Globe, Filter, RotateCcw, Activity, FileSpreadsheet, User } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { SearchInput } from '@/components/common/SearchInput'
 import { Pagination } from '@/components/common/Pagination'
@@ -13,7 +13,6 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useApp } from '@/context/AppContext'
-import { formatDate } from '@/utils/format'
 
 const PAGE_SIZE = 30
 
@@ -267,7 +266,7 @@ export default function SuperAdminLogs() {
           </Table>
           {totalPages > 1 && (
             <div className="p-4 border-t">
-              <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+              <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />
             </div>
           )}
         </CardContent>

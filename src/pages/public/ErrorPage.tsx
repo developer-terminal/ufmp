@@ -1,5 +1,5 @@
 import { useRouteError, isRouteErrorResponse, Link } from 'react-router-dom'
-import { AlertTriangle, RefreshCw, Home, ChevronDown, ChevronUp, ShieldAlert, ArrowLeft } from 'lucide-react'
+import { AlertTriangle, RefreshCw, Home, ChevronDown, ChevronUp } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'

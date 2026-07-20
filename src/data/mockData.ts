@@ -44,6 +44,9 @@ export const currentStudent: Student = {
   pendingFee: 0,
   paymentStatus: 'pending',
   status: 'active',
+  guardianName: '',
+  guardianPhone: '',
+  guardianRelation: 'Father',
   feeRecords: [],
   paymentHistory: []
 }

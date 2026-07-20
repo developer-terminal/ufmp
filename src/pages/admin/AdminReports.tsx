@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Clock, Download, Filter, RotateCcw, Users, Wallet } from 'lucide-react'
+import { useState, useMemo } from 'react'
+import { Clock, Filter, RotateCcw, Users, Wallet } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { ExportButtons } from '@/components/common/ExportButtons'
 import { StatCard } from '@/components/common/StatCard'
@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { SESSIONS, UNIVERSITIES } from '@/constants'
 import { students, getUniversitySessionReport, getUniversityWiseData, getFeeBreakdown, getDashboardStats } from '@/data/mockData'
 import { formatCurrency } from '@/utils/format'
-import { downloadCsv } from '@/utils/csv'
+
 import { useApp } from '@/context/AppContext'
 export default function AdminReports() {
   const { addToast } = useApp()
@@ -48,20 +48,7 @@ export default function AdminReports() {
     [reportRows, page]
   )
 
-  const exportReportCsv = () => {
-    downloadCsv(
-      'university-session-fee-report.csv',
-      ['University Name', 'Total Students', 'Session', 'Paid Fee', 'Pending Amount'],
-      reportRows.map((row) => [
-        row.universityName,
-        row.totalStudents,
-        row.session,
-        row.paidFee,
-        row.pendingAmount,
-      ])
-    )
-    addToast({ title: 'CSV export complete', description: 'University session report downloaded.', variant: 'success' })
-  }
+
 
   return (
     <div className="space-y-6">
@@ -149,7 +136,7 @@ export default function AdminReports() {
           </Table>
           {totalPages > 1 && (
             <div className="p-4 border-t">
-              <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
+              <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} />
             </div>
           )}
         </CardContent>

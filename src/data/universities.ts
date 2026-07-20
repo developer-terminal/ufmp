@@ -164,7 +164,7 @@ const initialDetailedUniversities: University[] = [
   }
 ]
 
-const UNIVERSITIES_BY_COUNTRY: Record<string, string[]> = {
+export const UNIVERSITIES_BY_COUNTRY: Record<string, string[]> = {
   Guyana: [
     'Lincoln American University'
   ],

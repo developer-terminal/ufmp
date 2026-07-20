@@ -104,7 +104,6 @@ export default function AdminUniversities() {
     setDialogOpen(true)
   }
 
-  return (
   const stats = useMemo(() => {
     let totalCollected = 0
     let totalPending = 0

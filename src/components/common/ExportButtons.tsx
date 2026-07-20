@@ -16,7 +16,7 @@ interface ExportButtonsProps {
   allData?: any[]
   headers?: string[]
   filename?: string
-  transformRow?: (item: any) => Array<string | number | boolean>
+  transformRow?: (item: any, index: number) => Array<string | number | boolean>
 }
 
 export function ExportButtons({ data = [], allData, headers, filename = 'export', transformRow }: ExportButtonsProps) {
@@ -24,7 +24,7 @@ export function ExportButtons({ data = [], allData, headers, filename = 'export'
 
   const defaultTransform = (item: any): Array<string | number | boolean> => {
     if (typeof item === 'object' && item !== null) {
-      return Object.values(item).map(v => typeof v === 'object' ? JSON.stringify(v) : (v ?? ''))
+      return Object.values(item).map((v: any) => (typeof v === 'object' ? JSON.stringify(v) : ((v ?? '') as string | number | boolean)))
     }
     return [String(item)]
   }

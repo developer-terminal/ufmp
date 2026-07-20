@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, GraduationCap } from 'lucide-react'
+import { X } from 'lucide-react'
 import { cn } from '@/utils/cn'
 import { getNavIcon } from '@/utils/icons'
 import { APP_NAME } from '@/constants'
