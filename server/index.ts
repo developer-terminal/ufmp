@@ -2,6 +2,8 @@ import 'dotenv/config'
 import crypto from 'node:crypto'
 import dns from 'node:dns'
 import path from 'node:path'
+import os from 'node:os'
+import fs from 'node:fs'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
@@ -176,9 +178,14 @@ const Payment = mongoose.model('Payment', paymentSchema)
 const ActivityLog = mongoose.model('Activity', activitySchema)
 
 const app = express()
+const uploadDir = process.env.VERCEL ? path.join(os.tmpdir(), 'uploads') : path.resolve('uploads')
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true })
+}
+
 const upload = multer({
   storage: multer.diskStorage({
-    destination: path.resolve('uploads'),
+    destination: uploadDir,
     filename: (_request, file, callback) => callback(null, `${crypto.randomUUID()}${path.extname(file.originalname)}`),
   }),
   limits: { fileSize: 10 * 1024 * 1024 },
