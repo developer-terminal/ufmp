@@ -107,7 +107,7 @@ export function mapDbStudentToFrontend(doc: Record<string, any>) {
     universityId: String(doc.universityId || 'mari-state-university'),
     course,
     session: String(doc.session || ''),
-    sessionId: String(doc.sessionId || '2026-27'),
+    sessionId: String(doc.sessionId || doc.session || '2024-2030'),
     admissionType: String(doc.admissionType || 'Fresh'),
     packageType: String(doc.packageType || doc.mode || ''),
     address: String(doc.address || ''),

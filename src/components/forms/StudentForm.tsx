@@ -8,8 +8,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { SESSIONS } from '@/constants'
 import { useUniversities } from '@/context/UniversityContext'
+import { useSessions } from '@/context/SessionContext'
 import { useApp } from '@/context/AppContext'
 import { students } from '@/data/mockData'
 import { cn } from '@/utils/cn'
@@ -44,6 +44,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
   const [confirmFeeSaveOpen, setConfirmFeeSaveOpen] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
   const { universities } = useUniversities()
+  const { sessions: sessionList } = useSessions()
   const { countries, branchCounsellors, addToast } = useApp()
   const steps = mode === 'add' ? ADD_STEPS : EDIT_STEPS
   const { register, handleSubmit, setValue, watch, trigger, formState: { errors } } = useForm({
@@ -114,7 +115,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
   const calculatedCurrentYear = useMemo(() => {
     if (!selectedSessionId) return selectedEnrollmentYear
 
-    const sessionObj = SESSIONS.find((s) => s.id === selectedSessionId)
+    const sessionObj = sessionList.find((s) => s.id === selectedSessionId)
     if (!sessionObj) return selectedEnrollmentYear
 
     const startYear = sessionObj.startYear
@@ -129,7 +130,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
     
     const currentStudyYear = selectedEnrollmentYear + elapsed
     return Math.min(6, currentStudyYear)
-  }, [selectedSessionId, selectedEnrollmentYear])
+  }, [selectedSessionId, selectedEnrollmentYear, sessionList])
 
   const formatYearOfStudy = (year: number) => {
     const ordinals = ['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year', '6th Year']
@@ -497,7 +498,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                 <Label>Admission Session</Label>
                 <Select value={watch('session')} onValueChange={(v) => setValue('session', v, { shouldValidate: true })}>
                   <SelectTrigger><SelectValue placeholder="Select session" /></SelectTrigger>
-                  <SelectContent>{[...SESSIONS].sort((a, b) => b.startYear - a.startYear).map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
+                  <SelectContent>{[...sessionList].sort((a, b) => b.startYear - a.startYear).map((s) => <SelectItem key={s.id} value={s.id}>{s.name} ({s.endYear - s.startYear}-year batch)</SelectItem>)}</SelectContent>
                 </Select>
                 {errors.session && <p className="text-[11px] text-destructive mt-0.5">{errors.session.message}</p>}
               </div>

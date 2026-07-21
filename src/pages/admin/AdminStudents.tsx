@@ -17,7 +17,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { deleteStudent } from '@/data/mockData'
-import { getInitials } from '@/utils/format'
+import { getInitials, getYearLabel } from '@/utils/format'
 import { useApp } from '@/context/AppContext'
 import { useStudents } from '@/context/StudentContext'
 import { apiRequest } from '@/utils/api'
@@ -499,6 +499,7 @@ export default function AdminStudents() {
                   <TableHead className="w-12 text-center font-bold text-slate-800 dark:text-slate-200">#</TableHead>
                   <TableHead className="font-bold text-slate-800 dark:text-slate-200">Student Details</TableHead>
                   <TableHead className="hidden sm:table-cell font-bold text-slate-800 dark:text-slate-200">Session</TableHead>
+                  <TableHead className="hidden sm:table-cell font-bold text-slate-800 dark:text-slate-200">Year</TableHead>
                   <TableHead className="hidden md:table-cell font-bold text-slate-800 dark:text-slate-200">Course</TableHead>
                   <TableHead className="hidden lg:table-cell font-bold text-slate-800 dark:text-slate-200">Branch / Counselor</TableHead>
                   <TableHead className="hidden lg:table-cell font-bold text-slate-800 dark:text-slate-200">Mode</TableHead>
@@ -517,6 +518,7 @@ export default function AdminStudents() {
                 <TableRow className="bg-muted/20 text-xs text-muted-foreground hover:bg-muted/20 border-b">
                   <TableHead />
                   <TableHead />
+                  <TableHead className="hidden sm:table-cell" />
                   <TableHead className="hidden sm:table-cell" />
                   <TableHead className="hidden md:table-cell" />
                   <TableHead className="hidden lg:table-cell" />
@@ -570,6 +572,11 @@ export default function AdminStudents() {
                           </div>
                         </TableCell>
                         <TableCell className="hidden sm:table-cell text-xs text-slate-600 dark:text-slate-400 font-medium whitespace-nowrap">{s.session}</TableCell>
+                        <TableCell className="hidden sm:table-cell">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 whitespace-nowrap">
+                            {getYearLabel(s.session)}
+                          </span>
+                        </TableCell>
                         <TableCell className="hidden md:table-cell">
                           <Badge variant="secondary" className="text-xs font-semibold px-2 py-0.5 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                             {s.course}

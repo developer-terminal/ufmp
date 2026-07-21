@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { useStudents } from '@/context/StudentContext'
-import { formatCurrency, getInitials } from '@/utils/format'
+import { formatCurrency, getInitials, getYearLabel } from '@/utils/format'
 
 const PAGE_SIZE = 30
 
@@ -230,6 +230,7 @@ export default function SuperAdminStudents() {
                   <TableHead>SDM ID</TableHead>
                   <TableHead>University</TableHead>
                   <TableHead>Session</TableHead>
+                  <TableHead>Year</TableHead>
                   <TableHead className="text-right">Total Fee</TableHead>
                   <TableHead className="text-right cursor-pointer" onClick={() => toggleSort('pendingFee')}>Pending {sortField === 'pendingFee' && (sortDir === 'asc' ? '↑' : '↓')}</TableHead>
                   <TableHead>Status</TableHead>
@@ -248,6 +249,11 @@ export default function SuperAdminStudents() {
                     <TableCell className="font-mono text-sm">{s.sdmId}</TableCell>
                     <TableCell className="text-sm max-w-[140px] truncate">{s.university.split(' ').slice(-2).join(' ')}</TableCell>
                     <TableCell>{s.session}</TableCell>
+                    <TableCell>
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 whitespace-nowrap">
+                        {getYearLabel(s.session)}
+                      </span>
+                    </TableCell>
                     <TableCell className="text-right">{formatCurrency(s.totalFee)}</TableCell>
                     <TableCell className="text-right font-medium">{formatCurrency(s.pendingFee)}</TableCell>
                     <TableCell><StatusBadge status={s.paymentStatus} /></TableCell>

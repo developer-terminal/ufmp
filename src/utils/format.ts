@@ -47,3 +47,26 @@ export function getInitials(name: string): string {
     .toUpperCase()
     .slice(0, 2)
 }
+
+/**
+ * Derive the current year of study from a session string like "2024-2030".
+ * Logic: admissionYear = first 4 digits of session.
+ *        yearOfStudy   = currentYear - admissionYear + 1
+ *        Clamped to 1–6 (6-year MBBS course).
+ */
+export function getYearOfStudy(session: string | undefined | null): number | null {
+  if (!session) return null
+  const match = session.match(/^(\d{4})/)
+  if (!match) return null
+  const admissionYear = parseInt(match[1], 10)
+  const currentYear = new Date().getFullYear()
+  const year = currentYear - admissionYear + 1
+  return Math.min(Math.max(year, 1), 6)
+}
+
+export function getYearLabel(session: string | undefined | null): string {
+  const y = getYearOfStudy(session)
+  if (!y) return '—'
+  const suffixes = ['', 'st', 'nd', 'rd', 'th', 'th', 'th']
+  return `${y}${suffixes[y] ?? 'th'} Year`
+}

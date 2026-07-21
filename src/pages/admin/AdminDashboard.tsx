@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Users, Clock, Wallet, TrendingUp, CalendarDays, Globe } from 'lucide-react'
+import { Users, Clock, Wallet, BookOpen, Globe } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StatCard } from '@/components/common/StatCard'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { activities } from '@/data/mockData'
-import { formatCurrency, formatDate } from '@/utils/format'
+import { formatCurrency, formatDate, getYearLabel } from '@/utils/format'
 import { useStudents } from '@/context/StudentContext'
 
 export default function AdminDashboard() {
@@ -19,7 +19,25 @@ export default function AdminDashboard() {
 
   const adminStats = useMemo(() => {
     const totalStudents = adminStudents.length
-    const pendingFees = adminStudents.reduce((sum, st) => sum + (st.pendingFee > 0 ? st.pendingFee : 0), 0)
+
+    // Split pending fees by currency
+    const pendingUSD = adminStudents
+      .filter(st => st.pendingFee > 0 && (st.currency || 'USD').toUpperCase() === 'USD')
+      .reduce((sum, st) => sum + st.pendingFee, 0)
+    const pendingINR = adminStudents
+      .filter(st => st.pendingFee > 0 && (st.currency || '').toUpperCase() === 'INR')
+      .reduce((sum, st) => sum + st.pendingFee, 0)
+    const pendingFees = pendingUSD + pendingINR
+
+    // Total fixed fee split by currency
+    const totalFixed = adminStudents.reduce((sum, st) => sum + Math.abs(st.totalFee || 0), 0)
+    const fixedUSD = adminStudents
+      .filter(st => (st.currency || 'USD').toUpperCase() === 'USD')
+      .reduce((sum, st) => sum + Math.abs(st.totalFee || 0), 0)
+    const fixedINR = adminStudents
+      .filter(st => (st.currency || '').toUpperCase() === 'INR')
+      .reduce((sum, st) => sum + Math.abs(st.totalFee || 0), 0)
+
     const totalExcess = adminStudents.reduce((sum, st) => sum + (st.pendingFee < 0 ? Math.abs(st.pendingFee) : 0), 0)
     const totalCollection = adminStudents.reduce((sum, st) => sum + st.paidFee, 0)
 
@@ -32,10 +50,14 @@ export default function AdminDashboard() {
     return {
       totalStudents,
       pendingFees,
+      pendingUSD,
+      pendingINR,
+      totalFixed,
+      fixedUSD,
+      fixedINR,
       totalExcess,
       totalCollection,
       todayCollection,
-      monthlyCollection: totalCollection,
     }
   }, [adminStudents])
 
@@ -99,7 +121,20 @@ export default function AdminDashboard() {
           <StatCard title="Total Students" value={adminStats.totalStudents} icon={Users} variant="primary" />
         </Link>
         <Link to="/admin/students?filter=pending" className="block transition-transform hover:-translate-y-0.5">
-          <StatCard title="Pending Fees" value={formatCurrency(adminStats.pendingFees)} icon={Clock} variant="warning" />
+          <StatCard
+            title="Pending Fee (USD)"
+            value={`$${adminStats.pendingUSD.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`}
+            icon={Clock}
+            variant="warning"
+          />
+        </Link>
+        <Link to="/admin/students?filter=pending" className="block transition-transform hover:-translate-y-0.5">
+          <StatCard
+            title="Pending Fee (INR)"
+            value={adminStats.pendingINR > 0 ? `₹${adminStats.pendingINR.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}` : '—'}
+            icon={Clock}
+            variant="warning"
+          />
         </Link>
         <Link to="/admin/reports" className="block transition-transform hover:-translate-y-0.5">
           <StatCard title="Total Collection" value={formatCurrency(adminStats.totalCollection)} icon={Wallet} variant="success" />
@@ -107,8 +142,13 @@ export default function AdminDashboard() {
         <Link to="/admin/students?filter=excess" className="block transition-transform hover:-translate-y-0.5">
           <StatCard title="Excess Amount" value={formatCurrency(adminStats.totalExcess)} icon={Wallet} variant="primary" />
         </Link>
-        <StatCard title="Today's Collection" value="—" icon={CalendarDays} />
-        <StatCard title="Monthly Collection" value="—" icon={TrendingUp} variant="primary" />
+        <StatCard
+          title="Total Fixed Fee"
+          value={`$${adminStats.fixedUSD.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`}
+          subtitle={adminStats.fixedINR > 0 ? `+ ₹${adminStats.fixedINR.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} INR` : undefined}
+          icon={BookOpen}
+          variant="primary"
+        />
       </div>
 
       {/* ── University Summary Section ── */}
@@ -144,12 +184,13 @@ export default function AdminDashboard() {
                   <TableHead className="font-semibold text-slate-700 dark:text-slate-300 text-center">Total Students, Count of pending amount</TableHead>
                   <TableHead className="font-semibold text-slate-700 dark:text-slate-300 text-center">Total Students, Count of Paid Amount</TableHead>
                   <TableHead className="font-semibold text-slate-700 dark:text-slate-300">Session</TableHead>
+                  <TableHead className="font-semibold text-slate-700 dark:text-slate-300 text-center">Year of Study</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {universitySummary.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={4} className="text-center py-8 text-muted-foreground text-sm">
+                    <TableCell colSpan={5} className="text-center py-8 text-muted-foreground text-sm">
                       No records found for the selected country filter.
                     </TableCell>
                   </TableRow>
@@ -174,6 +215,11 @@ export default function AdminDashboard() {
                         </Link>
                       </TableCell>
                       <TableCell className="text-slate-600 dark:text-slate-400 font-medium">{row.session}</TableCell>
+                      <TableCell className="text-center">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 whitespace-nowrap">
+                          {getYearLabel(row.session)}
+                        </span>
+                      </TableCell>
                     </TableRow>
                   ))
                 )}

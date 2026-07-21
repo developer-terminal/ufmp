@@ -5,12 +5,16 @@ export const APP_DESCRIPTION = 'University Fee Management'
 
 export const UNIVERSITIES = REAL_UNIVERSITIES
 
+/** 6-year MBBS admission batches (not 1-year academic sessions) */
 export const SESSIONS = [
-  { id: 'ses-1', name: '2024-25', startYear: 2024, endYear: 2025 },
-  { id: 'ses-2', name: '2025-26', startYear: 2025, endYear: 2026 },
-  { id: 'ses-3', name: '2026-27', startYear: 2026, endYear: 2027 },
-  { id: 'ses-4', name: '2023-24', startYear: 2023, endYear: 2024 },
+  { id: '2024-2030', name: '2024-2030', startYear: 2024, endYear: 2030 },
+  { id: '2023-2029', name: '2023-2029', startYear: 2023, endYear: 2029 },
+  { id: '2025-2031', name: '2025-2031', startYear: 2025, endYear: 2031 },
+  { id: '2022-2028', name: '2022-2028', startYear: 2022, endYear: 2028 },
+  { id: '2026-2032', name: '2026-2032', startYear: 2026, endYear: 2032 },
 ]
+
+export const SESSION_DURATION_YEARS = 6
 
 export const COURSES = ['MBBS']
 

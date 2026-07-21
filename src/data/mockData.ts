@@ -14,9 +14,13 @@ export const admins: Admin[] = [
   { id: 'admin-1', name: 'Dr. Rajesh Kumar', email: 'rajesh.kumar@sdm.ac.in', phone: '+91 9876543210', assignedStudents: 1115, status: 'active', joinedDate: '2020-06-15' },
 ]
 
-export const sessions: Session[] = SESSIONS.map((s, i) => ({
+export const sessions: Session[] = SESSIONS.map((s) => ({
   ...s,
-  status: i === 1 ? ('active' as const) : i === 2 ? ('upcoming' as const) : ('completed' as const),
+  status: s.id === '2024-2030'
+    ? ('active' as const)
+    : s.startYear >= 2025
+      ? ('upcoming' as const)
+      : ('completed' as const),
 }))
 
 export const students: Student[] = mariStudents as unknown as Student[]
@@ -162,8 +166,8 @@ export function addStudent(newStudentData: Partial<Student> & Record<string, any
     university: universityObj?.name || newStudentData.university || 'Mari State University',
     universityId: universityObj?.id || newStudentData.universityId || 'mari-state-university',
     course: yearLabelFromNumber(enrollmentYear),
-    session: sessionObj?.name || newStudentData.session || '2026-27',
-    sessionId: sessionObj?.id || newStudentData.sessionId || '2026-27',
+    session: sessionObj?.name || newStudentData.session || '2024-2030',
+    sessionId: sessionObj?.id || newStudentData.sessionId || '2024-2030',
     admissionType: newStudentData.admissionType || 'Fresh',
     packageType: newStudentData.packageType || 'Standard',
     address: newStudentData.address || '',
