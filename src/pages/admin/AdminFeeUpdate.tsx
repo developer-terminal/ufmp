@@ -35,6 +35,7 @@ export default function AdminFeeUpdate() {
   const [instMode, setInstMode] = useState<string>('Online')
   const [instRetainBy, setInstRetainBy] = useState<string>('')
   const [instStatus, setInstStatus] = useState<'success' | 'pending' | 'failed'>('success')
+  const [instReceiptUrl, setInstReceiptUrl] = useState<string>('')
 
   // Load selected installment details when selectedInstNo changes
   useEffect(() => {
@@ -56,6 +57,7 @@ export default function AdminFeeUpdate() {
       setInstMode(inst.mode || 'Online')
       setInstRetainBy(inst.retainBy || '')
       setInstStatus(inst.status || 'success')
+      setInstReceiptUrl(inst.receiptUrl || '')
     } else {
       setInstDate('')
       setInstRate(DEFAULT_EXCHANGE_RATE)
@@ -64,6 +66,7 @@ export default function AdminFeeUpdate() {
       setInstMode('Online')
       setInstRetainBy('')
       setInstStatus('success')
+      setInstReceiptUrl('')
     }
   }, [selectedInstNo, history, student])
 
@@ -109,6 +112,7 @@ export default function AdminFeeUpdate() {
       mode: instMode,
       retainBy: instRetainBy,
       status: instStatus,
+      receiptUrl: instReceiptUrl,
     }
 
     setHistory((prev) => {
@@ -121,6 +125,32 @@ export default function AdminFeeUpdate() {
       description: `Installment ${selectedInstNo} details saved to preview.`,
       variant: 'success',
     })
+  }
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    // Limit file size to 2MB to keep base64 string manageable
+    if (file.size > 2 * 1024 * 1024) {
+      addToast({
+        title: 'File too large',
+        description: 'Please upload an image smaller than 2MB.',
+        variant: 'error',
+      })
+      return
+    }
+
+    const reader = new FileReader()
+    reader.onloadend = () => {
+      setInstReceiptUrl(reader.result as string)
+      addToast({
+        title: 'Proof uploaded',
+        description: 'Payment receipt proof saved successfully.',
+        variant: 'success',
+      })
+    }
+    reader.readAsDataURL(file)
   }
 
   const handleClearInstallment = () => {
@@ -338,6 +368,33 @@ export default function AdminFeeUpdate() {
                     </SelectContent>
                   </Select>
                 </div>
+
+                <div className="space-y-2 sm:col-span-2">
+                  <Label>Proof of Payment (Image Receipt - JPG, JPEG, PNG, WEBP)</Label>
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-3 border rounded-md bg-muted/20">
+                    <Input
+                      type="file"
+                      accept="image/jpeg,image/jpg,image/png,image/webp"
+                      onChange={handleFileChange}
+                      className="cursor-pointer max-w-xs"
+                    />
+                    {instReceiptUrl && (
+                      <div className="flex items-center gap-2">
+                        <div className="relative h-16 w-16 border rounded overflow-hidden bg-background">
+                          <img src={instReceiptUrl} alt="Receipt preview" className="h-full w-full object-cover" />
+                          <button
+                            type="button"
+                            onClick={() => setInstReceiptUrl('')}
+                            className="absolute top-0 right-0 bg-red-600 text-white rounded-full p-0.5 text-[8px] leading-none hover:bg-red-700"
+                          >
+                            ×
+                          </button>
+                        </div>
+                        <span className="text-xs text-muted-foreground">Receipt attached</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div className="flex gap-2 justify-end">
@@ -355,6 +412,7 @@ export default function AdminFeeUpdate() {
                       <TableHead className="text-right">Exchange Rate</TableHead>
                       <TableHead className="text-right">Amount ($ / ₹)</TableHead>
                       <TableHead>Mode / Retain By</TableHead>
+                      <TableHead className="text-center">Receipt</TableHead>
                       <TableHead>Status</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -380,6 +438,21 @@ export default function AdminFeeUpdate() {
                             <TableCell>
                               <div className="font-medium">{h.mode}</div>
                               <div className="text-[10px] text-muted-foreground truncate max-w-[120px]">{h.retainBy || '—'}</div>
+                            </TableCell>
+                            <TableCell className="text-center">
+                              {h.receiptUrl ? (
+                                <a
+                                  href={h.receiptUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center justify-center h-8 w-8 rounded-md border bg-muted/40 hover:bg-muted text-primary text-sm font-semibold"
+                                  title="View Proof of Payment"
+                                >
+                                  🖼️
+                                </a>
+                              ) : (
+                                <span className="text-muted-foreground text-[10px]">No proof</span>
+                              )}
                             </TableCell>
                             <TableCell>
                               <Badge variant={h.status === 'failed' ? 'destructive' : h.status === 'pending' ? 'secondary' : 'success'} className="text-[10px] px-1 py-0">

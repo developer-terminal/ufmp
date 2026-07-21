@@ -362,6 +362,7 @@ export default function AdminViewStudent() {
                       <TableHead className="text-right">Paid Amount ($ / ₹)</TableHead>
                       <TableHead>Mode</TableHead>
                       <TableHead>Retain By / Office</TableHead>
+                      <TableHead className="text-center">Proof</TableHead>
                       <TableHead>Status</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -387,6 +388,20 @@ export default function AdminViewStudent() {
                           </TableCell>
                           <TableCell className="text-xs font-medium whitespace-nowrap">{pay.mode}</TableCell>
                           <TableCell className="text-xs text-muted-foreground max-w-[150px] truncate">{pay.retainBy || 'Main Office'}</TableCell>
+                          <TableCell className="text-center whitespace-nowrap">
+                            {pay.receiptUrl ? (
+                              <a
+                                href={pay.receiptUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline bg-primary/5 px-2 py-0.5 rounded border border-primary/20"
+                              >
+                                View Proof
+                              </a>
+                            ) : (
+                              <span className="text-muted-foreground text-xs">—</span>
+                            )}
+                          </TableCell>
                           <TableCell>
                             <Badge variant={pay.status === 'failed' ? 'destructive' : 'success'}>
                               {pay.status || 'success'}
