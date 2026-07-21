@@ -1,4 +1,4 @@
-import { useParams, Link, useNavigate } from 'react-router-dom'
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Pencil, User, Building, Receipt, Calendar, CreditCard, Shield, AlertTriangle } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { Button } from '@/components/ui/button'
@@ -38,8 +38,10 @@ function YearFeeCell({ value, type }: { value?: number; type: 'paid' | 'pending'
 export default function AdminViewStudent() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { getStudentById } = useStudents()
   const student = id ? (getStudentById(id) || getLocalStudentById(id)) : undefined
+  const defaultTab = searchParams.get('tab') || 'profile'
 
   if (!student) {
     return (
@@ -151,17 +153,25 @@ export default function AdminViewStudent() {
         <Card>
           <CardContent className="p-4 flex items-center justify-between">
             <div>
-              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">Total Pending Fee</p>
-              <h3 className="text-xl font-bold text-amber-600 mt-1">{formatUSD(student.pendingFee)}</h3>
-              <p className="text-xs text-amber-600/70 mt-0.5">{formatINR(student.pendingFee * DEFAULT_EXCHANGE_RATE)}</p>
+              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">
+                {student.pendingFee < 0 ? 'Excess Amount' : 'Total Pending Fee'}
+              </p>
+              <h3 className={['text-xl font-bold mt-1', student.pendingFee < 0 ? 'text-blue-600 dark:text-blue-400' : 'text-amber-600'].join(' ')}>
+                {student.pendingFee < 0 ? `-${formatUSD(Math.abs(student.pendingFee))}` : formatUSD(student.pendingFee)}
+              </h3>
+              <p className={['text-xs mt-0.5', student.pendingFee < 0 ? 'text-blue-600/70 dark:text-blue-400/70' : 'text-amber-600/70'].join(' ')}>
+                {student.pendingFee < 0 ? `-${formatINR(Math.abs(student.pendingFee) * DEFAULT_EXCHANGE_RATE)}` : formatINR(student.pendingFee * DEFAULT_EXCHANGE_RATE)}
+              </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-50 text-amber-600"><Calendar className="h-5 w-5" /></div>
+            <div className={['flex h-10 w-10 items-center justify-center rounded-lg', student.pendingFee < 0 ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/30 dark:text-blue-400' : 'bg-amber-50 text-amber-600'].join(' ')}>
+              <Calendar className="h-5 w-5" />
+            </div>
           </CardContent>
         </Card>
       </div>
 
       {/* Tab Panels */}
-      <Tabs defaultValue="profile">
+      <Tabs key={defaultTab} defaultValue={defaultTab}>
         <TabsList>
           <TabsTrigger value="profile"><User className="h-4 w-4 mr-2" /> Profile Details</TabsTrigger>
           <TabsTrigger value="fees"><Receipt className="h-4 w-4 mr-2" /> Fee Records & History</TabsTrigger>

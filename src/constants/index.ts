@@ -47,6 +47,7 @@ export const ADMIN_NAV = [
   { title: 'Reports', href: '/admin/reports', icon: 'BarChart3' },
   { title: 'Modifications', href: '/admin/settings', icon: 'Wrench' },
   { title: 'Clearance Section', href: '/admin/clearance', icon: 'FileCheck' },
+  { title: 'Payment History', href: '/admin/payments', icon: 'History' },
 ]
 
 export const SUPER_ADMIN_NAV = [
@@ -56,4 +57,5 @@ export const SUPER_ADMIN_NAV = [
   { title: 'Admins', href: '/super-admin/admins', icon: 'Shield' },
   { title: 'Reports', href: '/super-admin/reports', icon: 'FileBarChart' },
   { title: 'Activity Audit Logs', href: '/super-admin/logs', icon: 'ShieldAlert' },
+  { title: 'Payment History', href: '/super-admin/payments', icon: 'History' },
 ]

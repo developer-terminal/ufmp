@@ -1,28 +1,90 @@
-import { useMemo } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Users, Clock, Wallet, TrendingUp, CalendarDays } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Users, Clock, Wallet, TrendingUp, CalendarDays, Globe } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StatCard } from '@/components/common/StatCard'
-import { MultiBarChartCard, LineChartCard } from '@/components/charts/ChartComponents'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { getAdminStudents, getMonthlyCollection, activities, getDashboardStats } from '@/data/mockData'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { activities } from '@/data/mockData'
 import { formatCurrency, formatDate } from '@/utils/format'
+import { useStudents } from '@/context/StudentContext'
 
 export default function AdminDashboard() {
-  const navigate = useNavigate()
-  const adminStudents = getAdminStudents('admin-1')
-  const stats = getDashboardStats()
-  const monthlyData = getMonthlyCollection()
+  const { students: liveStudents } = useStudents()
 
-  const adminStats = useMemo(() => ({
-    totalStudents: adminStudents.length,
-    pendingFees: adminStudents.reduce((s, st) => s + st.pendingFee, 0),
-    totalCollection: adminStudents.reduce((s, st) => s + st.paidFee, 0),
-    todayCollection: stats.todayCollection,
-    monthlyCollection: stats.monthlyCollection,
-  }), [adminStudents, stats])
+  const adminStudents = useMemo(() => {
+    return liveStudents.filter((s) => !s.adminId || s.adminId === 'admin-1')
+  }, [liveStudents])
 
-  const growthData = monthlyData.map((d: any, i: number) => ({ name: d.name, students: 15 + i * 2, collection: d.collection }))
+  const adminStats = useMemo(() => {
+    const totalStudents = adminStudents.length
+    const pendingFees = adminStudents.reduce((sum, st) => sum + (st.pendingFee > 0 ? st.pendingFee : 0), 0)
+    const totalExcess = adminStudents.reduce((sum, st) => sum + (st.pendingFee < 0 ? Math.abs(st.pendingFee) : 0), 0)
+    const totalCollection = adminStudents.reduce((sum, st) => sum + st.paidFee, 0)
+
+    const todayStr = new Date().toISOString().split('T')[0]
+    const todayCollection = adminStudents.reduce((sum, st) => {
+      const todayPayments = (st.paymentHistory || []).filter((p) => p.date && p.date.startsWith(todayStr))
+      return sum + todayPayments.reduce((pSum, p) => pSum + p.amount, 0)
+    }, 0)
+
+    return {
+      totalStudents,
+      pendingFees,
+      totalExcess,
+      totalCollection,
+      todayCollection,
+      monthlyCollection: totalCollection,
+    }
+  }, [adminStudents])
+
+  const [selectedCountry, setSelectedCountry] = useState<string>('Russia')
+  const [visibleCount, setVisibleCount] = useState<number>(10)
+
+  const universitySummary = useMemo(() => {
+    const groups: Record<
+      string,
+      {
+        university: string
+        session: string
+        pendingCount: number
+        pendingAmount: number
+        paidCount: number
+        paidAmount: number
+        country: string
+      }
+    > = {}
+
+    adminStudents.forEach((st) => {
+      // Attribute existing universities dynamically
+      const country = st.university === 'Lincoln American University' ? 'Guyana' : 'Russia'
+      if (selectedCountry !== 'all' && country !== selectedCountry) return
+
+      const key = `${st.university}-${st.session}`
+      if (!groups[key]) {
+        groups[key] = {
+          university: st.university,
+          session: st.session || '—',
+          pendingCount: 0,
+          pendingAmount: 0,
+          paidCount: 0,
+          paidAmount: 0,
+          country,
+        }
+      }
+
+      if (st.pendingFee > 0) {
+        groups[key].pendingCount++
+        groups[key].pendingAmount += st.pendingFee
+      } else if (st.pendingFee <= 0 && st.totalFee > 0) {
+        groups[key].paidCount++
+        groups[key].paidAmount += st.paidFee || 0
+      }
+    })
+
+    return Object.values(groups).sort((a, b) => a.university.localeCompare(b.university))
+  }, [adminStudents, selectedCountry])
 
   return (
     <div className="space-y-6">
@@ -33,22 +95,103 @@ export default function AdminDashboard() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <StatCard title="Total Students" value={adminStats.totalStudents} icon={Users} variant="primary" />
-        <StatCard title="Pending Fees" value={formatCurrency(adminStats.pendingFees)} icon={Clock} variant="warning" />
-        <StatCard title="Total Collection" value={formatCurrency(adminStats.totalCollection)} icon={Wallet} variant="success" />
-        <StatCard title="Today's Collection" value={formatCurrency(adminStats.todayCollection)} icon={CalendarDays} />
-        <StatCard title="Monthly Collection" value={formatCurrency(adminStats.monthlyCollection)} icon={TrendingUp} variant="primary" />
+        <Link to="/admin/students" className="block transition-transform hover:-translate-y-0.5">
+          <StatCard title="Total Students" value={adminStats.totalStudents} icon={Users} variant="primary" />
+        </Link>
+        <Link to="/admin/students?filter=pending" className="block transition-transform hover:-translate-y-0.5">
+          <StatCard title="Pending Fees" value={formatCurrency(adminStats.pendingFees)} icon={Clock} variant="warning" />
+        </Link>
+        <Link to="/admin/reports" className="block transition-transform hover:-translate-y-0.5">
+          <StatCard title="Total Collection" value={formatCurrency(adminStats.totalCollection)} icon={Wallet} variant="success" />
+        </Link>
+        <Link to="/admin/students?filter=excess" className="block transition-transform hover:-translate-y-0.5">
+          <StatCard title="Excess Amount" value={formatCurrency(adminStats.totalExcess)} icon={Wallet} variant="primary" />
+        </Link>
+        <StatCard title="Today's Collection" value="—" icon={CalendarDays} />
+        <StatCard title="Monthly Collection" value="—" icon={TrendingUp} variant="primary" />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <MultiBarChartCard title="Monthly Collection" description="Collection vs pending fees" data={monthlyData} bars={[
-          { key: 'collection', color: '#6366f1', name: 'Collection' },
-          { key: 'pending', color: '#f59e0b', name: 'Pending' },
-        ]} onCardClick={() => navigate('/admin/reports')} className="cursor-pointer transition-shadow hover:shadow-md" />
-        <LineChartCard title="Student Growth" description="Assigned students over time" data={growthData} lines={[
-          { key: 'students', color: '#10b981', name: 'Students' },
-        ]} onCardClick={() => navigate('/admin/students')} className="cursor-pointer transition-shadow hover:shadow-md" />
-      </div>
+      {/* ── University Summary Section ── */}
+      <Card className="border border-slate-100 dark:border-slate-800/80 shadow-sm">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b">
+          <div>
+            <CardTitle className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+              <Globe className="h-5 w-5 text-indigo-500" />
+              University Wise Overview
+            </CardTitle>
+            <CardDescription className="text-xs text-muted-foreground mt-1">
+              Live statistics grouped by university and academic session
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-muted-foreground whitespace-nowrap uppercase tracking-wider">Select Country:</span>
+            <Select value={selectedCountry} onValueChange={(v) => { setSelectedCountry(v); setVisibleCount(10); }}>
+              <SelectTrigger className="w-40 h-9 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Countries</SelectItem>
+                <SelectItem value="Russia">Russia</SelectItem>
+                <SelectItem value="Guyana">Guyana</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-slate-50/50 dark:bg-slate-900/30">
+                  <TableHead className="font-semibold text-slate-700 dark:text-slate-300">University Name</TableHead>
+                  <TableHead className="font-semibold text-slate-700 dark:text-slate-300 text-center">Total Students, Count of pending amount</TableHead>
+                  <TableHead className="font-semibold text-slate-700 dark:text-slate-300 text-center">Total Students, Count of Paid Amount</TableHead>
+                  <TableHead className="font-semibold text-slate-700 dark:text-slate-300">Session</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {universitySummary.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={4} className="text-center py-8 text-muted-foreground text-sm">
+                      No records found for the selected country filter.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  universitySummary.slice(0, visibleCount).map((row, idx) => (
+                    <TableRow key={`${row.university}-${row.session}-${idx}`} className="hover:bg-slate-50/50 dark:hover:bg-slate-900/10">
+                      <TableCell className="font-semibold text-slate-800 dark:text-slate-200">{row.university}</TableCell>
+                      <TableCell className="text-center">
+                        <Link
+                          to={`/admin/students?university=${encodeURIComponent(row.university)}&session=${encodeURIComponent(row.session)}&filter=pending`}
+                          className="inline-flex items-center justify-center px-3 py-1.5 text-xs font-semibold rounded-full bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:bg-amber-500/20 dark:text-amber-400 border border-amber-500/10 hover:border-amber-500/30 transition-all duration-200"
+                        >
+                          {row.pendingCount} | {formatCurrency(row.pendingAmount)}
+                        </Link>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <Link
+                          to={`/admin/students?university=${encodeURIComponent(row.university)}&session=${encodeURIComponent(row.session)}&filter=paid`}
+                          className="inline-flex items-center justify-center px-3 py-1.5 text-xs font-semibold rounded-full bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-500/10 hover:border-emerald-500/30 transition-all duration-200"
+                        >
+                          {row.paidCount} | {formatCurrency(row.paidAmount)}
+                        </Link>
+                      </TableCell>
+                      <TableCell className="text-slate-600 dark:text-slate-400 font-medium">{row.session}</TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          {universitySummary.length > visibleCount && (
+            <div className="p-3 border-t text-center">
+              <button
+                onClick={() => setVisibleCount((prev) => prev + 10)}
+                className="text-xs font-bold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 hover:underline cursor-pointer"
+              >
+                View More Universities
+              </button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">

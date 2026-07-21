@@ -13,13 +13,97 @@ import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { SESSIONS, UNIVERSITIES } from '@/constants'
-import { admins, getMonthlyCollection, getUniversityWiseData, getPaymentTrends, getFeeBreakdown, getSessionWiseData } from '@/data/mockData'
+import { admins } from '@/data/mockData'
 import { useApp } from '@/context/AppContext'
+import { useStudents } from '@/context/StudentContext'
+import { useMemo } from 'react'
 
 export default function SuperAdminAnalytics() {
   const navigate = useNavigate()
   const { addToast } = useApp()
   const [search, setSearch] = useState('')
+  const { students: liveStudents } = useStudents()
+
+  const monthlyCollectionData = useMemo(() => {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    return months.map((month) => {
+      let collection = 0
+      let pending = 0
+      liveStudents.forEach((st) => {
+        (st.paymentHistory || []).forEach((p: any) => {
+          const m = new Date(p.date).toLocaleDateString('en-US', { month: 'short' })
+          if (m === month) collection += (p.amountUsd ?? p.amount ?? 0)
+        })
+      })
+      return { name: month, collection, pending }
+    })
+  }, [liveStudents])
+
+  const feeBreakdownData = useMemo(() => {
+    const totalAcademic = liveStudents.reduce((sum, s) => sum + s.totalFee, 0)
+    return [
+      { name: 'Tuition Fee', value: totalAcademic },
+      {
+        name: 'Hostel Fee',
+        value: liveStudents.reduce((sum, s) => {
+          const records = s.feeRecords || []
+          const hostel = records.find((r: any) => r.feeType === 'Hostel')
+          return sum + (hostel?.amount || 0)
+        }, 0)
+      },
+      {
+        name: 'Mess Fee',
+        value: liveStudents.reduce((sum, s) => {
+          const records = s.feeRecords || []
+          const mess = records.find((r: any) => r.feeType === 'Mess')
+          return sum + (mess?.amount || 0)
+        }, 0)
+      }
+    ]
+  }, [liveStudents])
+
+  const paymentTrendsData = useMemo(() => {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    return months.map((month) => {
+      let paid = 0
+      let pending = 0
+      liveStudents.forEach((st) => {
+        (st.paymentHistory || []).forEach((p: any) => {
+          const m = new Date(p.date).toLocaleDateString('en-US', { month: 'short' })
+          if (m === month) paid += (p.amountUsd ?? p.amount ?? 0)
+        })
+      })
+      return { name: month, paid, pending }
+    })
+  }, [liveStudents])
+
+  const universityWiseData = useMemo(() => {
+    return UNIVERSITIES.map((u) => {
+      const uStudents = liveStudents.filter(s => s.universityId === u.id || s.university.toLowerCase() === u.name.toLowerCase())
+      const collection = uStudents.reduce((sum, s) => sum + s.paidFee, 0)
+      const pending = uStudents.reduce((sum, s) => sum + (s.pendingFee > 0 ? s.pendingFee : 0), 0)
+      return {
+        name: u.code,
+        students: uStudents.length,
+        collection,
+        pending,
+      }
+    })
+  }, [liveStudents])
+
+  const sessionWiseData = useMemo(() => {
+    return SESSIONS.map((s) => {
+      const sStudents = liveStudents.filter(st => st.sessionId === s.id || st.session === s.name)
+      const collection = sStudents.reduce((sum, st) => sum + st.paidFee, 0)
+      const pending = sStudents.reduce((sum, st) => sum + (st.pendingFee > 0 ? st.pendingFee : 0), 0)
+      return {
+        name: s.name,
+        students: sStudents.length,
+        collection,
+        pending,
+      }
+    })
+  }, [liveStudents])
 
   return (
     <div className="space-y-6">
@@ -58,31 +142,31 @@ export default function SuperAdminAnalytics() {
 
         <TabsContent value="overview" className="mt-6 space-y-6">
           <div className="grid gap-6 lg:grid-cols-2">
-            <AreaChartCard title="Revenue Graph" data={getMonthlyCollection()} dataKey="collection" onCardClick={() => navigate('/super-admin/reports')} className="cursor-pointer transition-shadow hover:shadow-md" />
-            <PieChartCard title="Fee Type Distribution" data={getFeeBreakdown()} onCardClick={() => navigate('/super-admin/reports')} className="cursor-pointer transition-shadow hover:shadow-md" />
+            <AreaChartCard title="Revenue Graph" data={monthlyCollectionData} dataKey="collection" onCardClick={() => navigate('/super-admin/reports')} className="cursor-pointer transition-shadow hover:shadow-md" />
+            <PieChartCard title="Fee Type Distribution" data={feeBreakdownData} onCardClick={() => navigate('/super-admin/reports')} className="cursor-pointer transition-shadow hover:shadow-md" />
           </div>
-          <LineChartCard title="Payment Trends" data={getPaymentTrends()} lines={[
+          <LineChartCard title="Payment Trends" data={paymentTrendsData} lines={[
             { key: 'paid', color: '#10b981', name: 'Paid' },
             { key: 'pending', color: '#f59e0b', name: 'Pending' },
           ]} onCardClick={() => navigate('/super-admin/reports')} className="cursor-pointer transition-shadow hover:shadow-md" />
         </TabsContent>
 
         <TabsContent value="revenue" className="mt-6">
-          <MultiBarChartCard title="Monthly Collection vs Pending" data={getMonthlyCollection()} bars={[
+          <MultiBarChartCard title="Monthly Collection vs Pending" data={monthlyCollectionData} bars={[
             { key: 'collection', color: '#6366f1', name: 'Collection' },
             { key: 'pending', color: '#f59e0b', name: 'Pending' },
           ]} onCardClick={() => navigate('/super-admin/reports')} className="cursor-pointer transition-shadow hover:shadow-md" />
         </TabsContent>
 
         <TabsContent value="university" className="mt-6">
-          <MultiBarChartCard title="University-wise Reports" data={getUniversityWiseData()} bars={[
+          <MultiBarChartCard title="University-wise Reports" data={universityWiseData} bars={[
             { key: 'collection', color: '#6366f1', name: 'Collection' },
             { key: 'pending', color: '#ef4444', name: 'Pending' },
           ]} onCardClick={() => navigate('/super-admin/reports')} className="cursor-pointer transition-shadow hover:shadow-md" />
         </TabsContent>
 
         <TabsContent value="session" className="mt-6">
-          <MultiBarChartCard title="Session-wise Reports" data={getSessionWiseData()} bars={[
+          <MultiBarChartCard title="Session-wise Reports" data={sessionWiseData} bars={[
             { key: 'collection', color: '#10b981', name: 'Collection' },
             { key: 'students', color: '#6366f1', name: 'Students' },
           ]} onCardClick={() => navigate('/super-admin/reports')} className="cursor-pointer transition-shadow hover:shadow-md" />

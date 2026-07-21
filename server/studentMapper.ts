@@ -48,28 +48,34 @@ function mapInstallments(doc: Record<string, unknown>) {
 }
 
 function deriveFeeTotals(doc: Record<string, unknown>, yearFees: Array<Record<string, unknown>>, paymentHistory: ReturnType<typeof mapInstallments>) {
-  let paidFee = Number(doc.paidFee || 0)
-  let pendingFee = Number(doc.pendingFee || 0)
   let totalFee = Number(doc.totalFee || 0)
   let academicFee = Number(doc.academicFee || 0)
 
-  if (yearFees.length > 0) {
+  if (!totalFee && yearFees.length > 0) {
     const latest = yearFees[yearFees.length - 1]
-    const fixed = Number(latest.combinedFixed || latest.tuitionFixed || 0)
-    const received = Number(latest.combinedReceived || latest.tuitionReceived || 0)
-    const pending = Number(latest.combinedPending ?? latest.tuitionPending ?? 0)
+    totalFee = Number(latest.combinedFixed || latest.tuitionFixed || 0)
+  }
+  if (!academicFee) academicFee = totalFee
 
-    if (!academicFee) academicFee = fixed
-    if (!totalFee) totalFee = fixed
-    if (!paidFee) paidFee = received
-    if (pendingFee === 0 && pending !== 0) pendingFee = pending
+  // Recalculate paidFee based on successful installments
+  let paidFee = 0
+  const successfulInstallments = paymentHistory.filter((p) => p.status === 'success' || !p.status)
+  if (successfulInstallments.length > 0) {
+    paidFee = successfulInstallments.reduce((sum, p) => sum + (p.amountUsd || 0), 0)
+  } else {
+    paidFee = Number(doc.paidFee || 0)
   }
 
-  if (!paidFee && paymentHistory.length > 0) {
-    paidFee = paymentHistory.reduce((sum, p) => sum + (p.amountUsd || 0), 0)
-  }
+  // Calculate pendingFee
+  const pendingFee = totalFee - paidFee
 
-  const paymentStatus = (doc.paymentStatus as PaymentStatus) || derivePaymentStatus(paidFee, pendingFee)
+  // Derive payment status
+  let paymentStatus: PaymentStatus = 'pending'
+  if (pendingFee <= 0 && totalFee > 0) {
+    paymentStatus = 'paid'
+  } else if (paidFee > 0) {
+    paymentStatus = 'partial'
+  }
 
   return { paidFee, pendingFee, totalFee, academicFee, paymentStatus }
 }
@@ -202,6 +208,10 @@ export function mapFrontendToDb(data: Record<string, any>) {
     yearFees: data.yearFees || [],
     installments: data.paymentHistory || [],
     paymentHistory: data.paymentHistory || [],
+    totalFee: Number(data.totalFee) || 0,
+    paidFee: Number(data.paidFee) || 0,
+    pendingFee: Number(data.pendingFee) || 0,
+    paymentStatus: data.paymentStatus || 'pending',
     remark: data.remark || data.remarks,
   }
 }

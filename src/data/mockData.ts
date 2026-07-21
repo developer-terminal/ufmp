@@ -91,7 +91,8 @@ export function getFeeBreakdown(): ChartDataPoint[] {
 export function getDashboardStats() {
   const totalStudents = students.length
   const totalRevenue = students.reduce((s, st) => s + st.paidFee, 0)
-  const pendingRevenue = students.reduce((s, st) => s + st.pendingFee, 0)
+  const pendingRevenue = students.reduce((s, st) => s + (st.pendingFee > 0 ? st.pendingFee : 0), 0)
+  const totalExcess = students.reduce((s, st) => s + (st.pendingFee < 0 ? Math.abs(st.pendingFee) : 0), 0)
   const totalFee = students.reduce((s, st) => s + st.totalFee, 0)
   const paidStudents = students.filter((s) => s.paymentStatus === 'paid').length
   const pendingStudents = students.filter((s) => s.paymentStatus !== 'paid').length
@@ -106,6 +107,7 @@ export function getDashboardStats() {
     totalStudents,
     totalRevenue,
     pendingRevenue,
+    totalExcess,
     totalFee,
     paidStudents,
     pendingStudents,

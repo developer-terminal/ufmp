@@ -25,6 +25,7 @@ import AdminSessions from '@/pages/admin/AdminSessions'
 import AdminReports from '@/pages/admin/AdminReports'
 import AdminSettingsPage from '@/pages/admin/AdminSettingsPage'
 import AdminClearancePage from '@/pages/admin/AdminClearancePage'
+import AdminPaymentHistory from '@/pages/admin/AdminPaymentHistory'
 
 import SuperAdminDashboard from '@/pages/super-admin/SuperAdminDashboard'
 import SuperAdminAnalytics from '@/pages/super-admin/SuperAdminAnalytics'
@@ -82,6 +83,7 @@ export const router = createBrowserRouter([
       { path: 'reports', element: <AdminReports /> },
       { path: 'settings', element: <AdminSettingsPage /> },
       { path: 'clearance', element: <AdminClearancePage /> },
+      { path: 'payments', element: <AdminPaymentHistory /> },
     ],
   },
 
@@ -103,6 +105,7 @@ export const router = createBrowserRouter([
       { path: 'admins', element: <SuperAdminAdmins /> },
       { path: 'reports', element: <SuperAdminReports /> },
       { path: 'logs', element: <SuperAdminLogs /> },
+      { path: 'payments', element: <AdminPaymentHistory /> },
     ],
   },
 

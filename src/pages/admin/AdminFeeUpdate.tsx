@@ -25,9 +25,24 @@ export default function AdminFeeUpdate() {
   const { getStudentById, source, refreshStudents } = useStudents()
   const student = getStudentById(id ?? '') || getLocalStudentById(id ?? '')
 
+  const firstAvailableInstNo = useMemo(() => {
+    const savedNos = (student?.paymentHistory || []).map((p: any) => p.installmentNo || p.installmentNumber)
+    for (let i = 1; i <= 7; i++) {
+      if (!savedNos.includes(i)) return i
+    }
+    return 1
+  }, [student])
+
   // ─── Local state for Installments ──────────────────────────────────────────
   const [history, setHistory] = useState<any[]>(student?.paymentHistory || [])
   const [selectedInstNo, setSelectedInstNo] = useState<number>(1)
+
+  useEffect(() => {
+    if (firstAvailableInstNo) {
+      setSelectedInstNo(firstAvailableInstNo)
+    }
+  }, [firstAvailableInstNo])
+
   const [instDate, setInstDate] = useState<string>('')
   const [instRate, setInstRate] = useState<number>(DEFAULT_EXCHANGE_RATE)
   const [instAmount, setInstAmount] = useState<number>(0)
@@ -177,7 +192,7 @@ export default function AdminFeeUpdate() {
       .reduce((sum, p) => sum + (p.amountUsd || 0), 0)
   }, [history])
 
-  const pendingFee = Math.max(0, totalUsd - paidFee)
+  const pendingFee = totalUsd - paidFee
 
   const onSubmit = async (data: any) => {
     const updatedStudent = {
@@ -301,13 +316,16 @@ export default function AdminFeeUpdate() {
                   <Select value={String(selectedInstNo)} onValueChange={(v) => setSelectedInstNo(Number(v))}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="1">Installment 1</SelectItem>
-                      <SelectItem value="2">Installment 2</SelectItem>
-                      <SelectItem value="3">Installment 3</SelectItem>
-                      <SelectItem value="4">Installment 4</SelectItem>
-                      <SelectItem value="5">Installment 5</SelectItem>
-                      <SelectItem value="6">Installment 6</SelectItem>
-                      <SelectItem value="7">Installment 7</SelectItem>
+                      {[1, 2, 3, 4, 5, 6, 7].map((num) => {
+                        const isSaved = (student?.paymentHistory || []).some(
+                          (p: any) => p.installmentNo === num || p.installmentNumber === num
+                        )
+                        return (
+                          <SelectItem key={num} value={String(num)} disabled={isSaved}>
+                            Installment {num} {isSaved ? '(Already Recorded)' : ''}
+                          </SelectItem>
+                        )
+                      })}
                     </SelectContent>
                   </Select>
                 </div>
@@ -493,10 +511,12 @@ export default function AdminFeeUpdate() {
               </div>
             </div>
             <div className="flex justify-between items-start border-b pb-2">
-              <span className="text-muted-foreground">Pending Fee</span>
-              <div className="text-right font-bold text-amber-600">
-                <div>{formatUSD(pendingFee)}</div>
-                <div className="text-xs text-amber-600/70 font-normal">{formatINR(pendingFee * rate)}</div>
+              <span className="text-muted-foreground">{pendingFee < 0 ? 'Excess Amount' : 'Pending Fee'}</span>
+              <div className={['text-right font-bold', pendingFee < 0 ? 'text-blue-600 dark:text-blue-400' : 'text-amber-600'].join(' ')}>
+                <div>{pendingFee < 0 ? `-${formatUSD(Math.abs(pendingFee))}` : formatUSD(pendingFee)}</div>
+                <div className="text-xs opacity-70 font-normal">
+                  {pendingFee < 0 ? `-${formatINR(Math.abs(pendingFee) * rate)}` : formatINR(pendingFee * rate)}
+                </div>
               </div>
             </div>
             <Button type="submit" className="w-full">Update Fee Details</Button>

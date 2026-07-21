@@ -1,4 +1,5 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { SearchInput } from '@/components/common/SearchInput'
 import { Pagination } from '@/components/common/Pagination'
@@ -18,6 +19,25 @@ export default function SuperAdminStudents() {
   const [search, setSearch] = useState('')
   const [yearFilter, setYearFilter] = useState('all')
   const [branchFilter, setBranchFilter] = useState('all')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [quickFilter, setQuickFilter] = useState<'pending' | 'excess' | 'paid' | null>(null)
+
+  const filterUniversity = searchParams.get('university')
+  const filterSession = searchParams.get('session')
+
+  useEffect(() => {
+    const filter = searchParams.get('filter')
+    if (filter === 'pending') {
+      setQuickFilter('pending')
+    } else if (filter === 'excess') {
+      setQuickFilter('excess')
+    } else if (filter === 'paid') {
+      setQuickFilter('paid')
+    } else {
+      setQuickFilter(null)
+    }
+  }, [searchParams])
+
   const [page, setPage] = useState(1)
   const [sortField, setSortField] = useState<'name' | 'pendingFee'>('name')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
@@ -40,15 +60,23 @@ export default function SuperAdminStudents() {
 
       const matchesYear = yearFilter === 'all' || s.course === yearFilter
       const matchesBranch = branchFilter === 'all' || s.branch === branchFilter
+      const matchesQuick =
+        !quickFilter ||
+        (quickFilter === 'pending' && s.pendingFee > 0) ||
+        (quickFilter === 'excess' && s.pendingFee < 0) ||
+        (quickFilter === 'paid' && s.pendingFee <= 0 && s.totalFee > 0)
 
-      return matchesSearch && matchesYear && matchesBranch
+      const matchesUni = !filterUniversity || s.university === filterUniversity
+      const matchesSes = !filterSession || s.session === filterSession
+
+      return matchesSearch && matchesYear && matchesBranch && matchesQuick && matchesUni && matchesSes
     })
     result.sort((a, b) => {
       const cmp = sortField === 'name' ? a.name.localeCompare(b.name) : a.pendingFee - b.pendingFee
       return sortDir === 'asc' ? cmp : -cmp
     })
     return result
-  }, [students, search, yearFilter, branchFilter, sortField, sortDir])
+  }, [students, search, yearFilter, branchFilter, sortField, sortDir, quickFilter, filterUniversity, filterSession])
 
   const toggleSort = (field: typeof sortField) => {
     if (sortField === field) setSortDir((d) => d === 'asc' ? 'desc' : 'asc')
@@ -112,10 +140,45 @@ export default function SuperAdminStudents() {
           transformRow={(s, i) => formatExportRow(s, i)}
         />
       </div>
-
       <Card>
         <CardContent className="p-4 flex flex-wrap items-center gap-4">
           <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1) }} placeholder="Search name, SDM ID, branch, counsellor..." className="max-w-md" />
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                const isCur = quickFilter === 'pending'
+                setSearchParams(isCur ? {} : { filter: 'pending' })
+                setPage(1)
+              }}
+              className={[
+                'inline-flex items-center gap-1.5 h-10 px-3.5 rounded-md border text-sm font-semibold transition-all duration-200 cursor-pointer shadow-sm',
+                quickFilter === 'pending'
+                  ? 'bg-amber-600 border-amber-600 text-white hover:bg-amber-700'
+                  : 'bg-background border-slate-200 dark:border-slate-800 text-muted-foreground hover:bg-amber-50 hover:border-amber-200 hover:text-amber-600 dark:hover:bg-amber-950/20',
+              ].join(' ')}
+            >
+              <span className={['h-2 w-2 rounded-full', quickFilter === 'pending' ? 'bg-white' : 'bg-amber-500'].join(' ')} />
+              Pending Fee
+            </button>
+
+            <button
+              onClick={() => {
+                const isCur = quickFilter === 'excess'
+                setSearchParams(isCur ? {} : { filter: 'excess' })
+                setPage(1)
+              }}
+              className={[
+                'inline-flex items-center gap-1.5 h-10 px-3.5 rounded-md border text-sm font-semibold transition-all duration-200 cursor-pointer shadow-sm',
+                quickFilter === 'excess'
+                  ? 'bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700'
+                  : 'bg-background border-slate-200 dark:border-slate-800 text-muted-foreground hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600 dark:hover:bg-indigo-950/20',
+              ].join(' ')}
+            >
+              <span className={['h-2 w-2 rounded-full', quickFilter === 'excess' ? 'bg-white' : 'bg-indigo-500'].join(' ')} />
+              Excess Amount
+            </button>
+          </div>
           <select
             value={yearFilter}
             onChange={(e) => { setYearFilter(e.target.value); setPage(1) }}
@@ -138,6 +201,21 @@ export default function SuperAdminStudents() {
               <option value="all">All Branches / Teams</option>
               {branches.map(b => <option key={b} value={b}>{b}</option>)}
             </select>
+          )}
+
+          {(quickFilter || search || yearFilter !== 'all' || branchFilter !== 'all' || filterUniversity || filterSession) && (
+            <button
+              onClick={() => {
+                setSearch('')
+                setYearFilter('all')
+                setBranchFilter('all')
+                setSearchParams({})
+                setPage(1)
+              }}
+              className="h-10 px-3 text-xs text-muted-foreground hover:text-rose-600 transition-colors font-medium underline underline-offset-4 cursor-pointer"
+            >
+              Clear all filters
+            </button>
           )}
         </CardContent>
       </Card>

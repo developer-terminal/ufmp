@@ -1,0 +1,19 @@
+import os
+import sys
+
+print("Python version:", sys.version)
+try:
+    import pandas as pd
+    print("pandas is installed!")
+except ImportError:
+    print("pandas is NOT installed.")
+
+try:
+    import openpyxl
+    print("openpyxl is installed!")
+except ImportError:
+    print("openpyxl is NOT installed.")
+
+# Let's inspect files in workspace
+files = os.listdir('.')
+print("Files in current directory:", files)

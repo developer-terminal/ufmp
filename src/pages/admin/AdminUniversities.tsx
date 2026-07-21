@@ -112,7 +112,7 @@ export default function AdminUniversities() {
     const list = universities.map(u => {
       const uStudents = students.filter(s => s.universityId === u.id || s.university.toLowerCase() === u.name.toLowerCase())
       const paid = uStudents.reduce((sum, s) => sum + s.paidFee, 0)
-      const pending = uStudents.reduce((sum, s) => sum + s.pendingFee, 0)
+      const pending = uStudents.reduce((sum, s) => sum + (s.pendingFee > 0 ? s.pendingFee : 0), 0)
       const expected = uStudents.reduce((sum, s) => sum + s.totalFee, 0)
 
       totalCollected += paid
