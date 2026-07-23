@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import type { UserRole, FeeClearanceRequest, Student, Activity } from '@/types'
-import { students, activities as initialActivities } from '@/data/mockData'
+import type { UserRole, FeeClearanceRequest, Student, Activity, AuthUser } from '@/types'
+import { apiRequest } from '@/utils/api'
 
 interface Toast {
   id: string
@@ -12,6 +12,9 @@ interface Toast {
 interface AppContextType {
   role: UserRole | null
   setRole: (role: UserRole | null) => void
+  currentUser: AuthUser | null
+  setCurrentUser: (user: AuthUser | null) => void
+  logout: () => void
   activeStudent: Student | null
   setActiveStudent: (student: Student | null) => void
   toasts: Toast[]
@@ -19,8 +22,8 @@ interface AppContextType {
   removeToast: (id: string) => void
   sidebarOpen: boolean
   setSidebarOpen: (open: boolean) => void
-
-  // Configurations
+  sidebarCollapsed: boolean
+  setSidebarCollapsed: (collapsed: boolean) => void
   countries: string[]
   branchCounsellors: Record<string, string[]>
   addCountry: (country: string) => void
@@ -30,25 +33,17 @@ interface AppContextType {
   addCounsellor: (branch: string, name: string) => void
   removeCounsellor: (branch: string, name: string) => void
   shiftCounsellor: (fromBranch: string, toBranch: string, name: string) => void
-
-  // Clearance section
   clearanceRequests: FeeClearanceRequest[]
   addClearanceRequest: (req: Omit<FeeClearanceRequest, 'id' | 'requestDate' | 'status'>) => void
   processClearanceRequest: (id: string, exchangeRate: number, status: 'approved' | 'rejected') => void
-
-  // Audit Activity Logs
   activities: Activity[]
   logActivity: (action: string, description: string, isExport?: boolean) => Promise<Activity | null>
+  refreshPortalData: () => Promise<void>
 }
 
-const STORAGE_COUNTRIES = 'feeflow-countries'
-const STORAGE_BRANCHES = 'feeflow-branches'
-const STORAGE_CLEARANCES = 'feeflow-clearance-requests'
+const STORAGE_USER = 'feeflow-user'
 
-const INITIAL_COUNTRIES = [
-  'Guyana',
-  'Russia'
-]
+const INITIAL_COUNTRIES = ['Guyana', 'Russia']
 
 const INITIAL_BRANCH_COUNSELLORS: Record<string, string[]> = {
   Ahmedabad: ['Hitakshi Sangani', 'Vaniya Ashok P.'],
@@ -74,99 +69,140 @@ const INITIAL_BRANCH_COUNSELLORS: Record<string, string[]> = {
   Raipur: ['Bhavna Soni', 'Kajal Shrivas', 'manveerpal'],
   'RCSC Team': ['ARPIT SONKAR', 'Anchal Batra', 'Anshul Singh', 'Anuj Sahu', 'KRISHN KUMAR PAL', 'Krishan Mohan Pandey', 'Pramita Dargan', 'Priyanka Rathod', 'Ruchi Nigam', 'Tarunesh Choudhary', 'rahul singh verma'],
   Trivandrum: ['Rasiya Yusuf', 'km midhun'],
-  Vizag: ['Hanoc chinta', 'Panigrahi Charitha', 'Y.Avinash']
+  Vizag: ['Hanoc chinta', 'Panigrahi Charitha', 'Y.Avinash'],
 }
 
-const INITIAL_CLEARANCE_REQUESTS: FeeClearanceRequest[] = []
+function mapClearance(doc: Record<string, unknown>): FeeClearanceRequest {
+  return {
+    id: String(doc._id || doc.id || ''),
+    studentId: String(doc.studentId || ''),
+    studentName: String(doc.studentName || ''),
+    sdmId: String(doc.sdmId || ''),
+    feeType: String(doc.feeType || doc.requestType || ''),
+    amount: Number(doc.amount || 0),
+    currency: (doc.currency as 'USD' | 'RUB') || 'USD',
+    requestDate: String(doc.requestDate || doc.createdAt || new Date().toISOString()),
+    status: (doc.status as FeeClearanceRequest['status']) || 'pending',
+    exchangeRate: doc.exchangeRate ? Number(doc.exchangeRate) : undefined,
+    inrAmount: doc.inrAmount ? Number(doc.inrAmount) : undefined,
+    clearedDate: doc.clearedDate ? String(doc.clearedDate) : undefined,
+  }
+}
 
 const AppContext = createContext<AppContextType | undefined>(undefined)
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [role, setRole] = useState<UserRole | null>(() => {
-    return localStorage.getItem('feeflow-role') as UserRole | null
+  const [role, setRole] = useState<UserRole | null>(() => localStorage.getItem('feeflow-role') as UserRole | null)
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => {
+    const val = localStorage.getItem(STORAGE_USER)
+    if (!val) return null
+    try { return JSON.parse(val) as AuthUser } catch { return null }
   })
   const [activeStudent, setActiveStudent] = useState<Student | null>(() => {
     const val = localStorage.getItem('feeflow-active-student')
-    if (val) {
-      const parsed = JSON.parse(val) as Student
-      // Query by sdmId in the fresh static list to resolve references correctly
-      const fresh = students.find((s) => s.sdmId === parsed.sdmId)
-      return fresh || null
-    }
-    return null
+    if (!val) return null
+    try { return JSON.parse(val) as Student } catch { return null }
   })
   const [toasts, setToasts] = useState<Toast[]>([])
   const [sidebarOpen, setSidebarOpen] = useState(false)
-
-  // Portal data states
-  const [countries, setCountries] = useState<string[]>(() => {
-    localStorage.setItem(STORAGE_COUNTRIES, JSON.stringify(INITIAL_COUNTRIES))
-    return INITIAL_COUNTRIES
-  })
-
-  const [branchCounsellors, setBranchCounsellors] = useState<Record<string, string[]>>(() => {
-    const val = localStorage.getItem(STORAGE_BRANCHES)
-    return val ? (JSON.parse(val) as Record<string, string[]>) : INITIAL_BRANCH_COUNSELLORS
-  })
-
-  const [clearanceRequests, setClearanceRequests] = useState<FeeClearanceRequest[]>(() => {
-    const val = localStorage.getItem(STORAGE_CLEARANCES)
-    if (val) {
-      const parsed = JSON.parse(val) as FeeClearanceRequest[]
-      if (parsed.some((r) => r.currency === 'RUB' || r.amount === 90000)) {
-        return INITIAL_CLEARANCE_REQUESTS
-      }
-      return parsed
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('feeflow-sidebar-collapsed') === '1'
+    } catch {
+      return false
     }
-    return INITIAL_CLEARANCE_REQUESTS
   })
 
-  // Sync with storage
   useEffect(() => {
-    if (role) {
-      localStorage.setItem('feeflow-role', role)
-    } else {
-      localStorage.removeItem('feeflow-role')
+    try {
+      localStorage.setItem('feeflow-sidebar-collapsed', sidebarCollapsed ? '1' : '0')
+    } catch {
+      /* ignore */
     }
+  }, [sidebarCollapsed])
+  const [countries, setCountries] = useState<string[]>(INITIAL_COUNTRIES)
+  const [branchCounsellors, setBranchCounsellors] = useState<Record<string, string[]>>(INITIAL_BRANCH_COUNSELLORS)
+  const [clearanceRequests, setClearanceRequests] = useState<FeeClearanceRequest[]>([])
+  const [activitiesState, setActivitiesState] = useState<Activity[]>([])
+
+  const persistSettings = async (nextCountries: string[], nextBranches: Record<string, string[]>) => {
+    const token = localStorage.getItem('feeflow-token')
+    if (!token) return
+    try {
+      await apiRequest('/api/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ countries: nextCountries, branches: nextBranches }),
+      })
+    } catch {
+      // non-blocking
+    }
+  }
+
+  const refreshPortalData = async () => {
+    const token = localStorage.getItem('feeflow-token')
+    const savedRole = role || (localStorage.getItem('feeflow-role') as UserRole | null)
+    if (!token || savedRole === 'student') return
+
+    try {
+      const [settings, clearances, activityLogs] = await Promise.all([
+        apiRequest<{ countries?: string[]; branches?: Record<string, string[]> }>('/api/settings'),
+        apiRequest<Array<Record<string, unknown>>>('/api/clearances'),
+        apiRequest<Activity[]>('/api/activities'),
+      ])
+      if (Array.isArray(settings.countries) && settings.countries.length > 0) {
+        setCountries(settings.countries)
+      }
+      if (settings.branches && typeof settings.branches === 'object') {
+        setBranchCounsellors(settings.branches as Record<string, string[]>)
+      }
+      if (Array.isArray(clearances)) {
+        setClearanceRequests(clearances.map(mapClearance))
+      }
+      if (Array.isArray(activityLogs)) {
+        setActivitiesState(activityLogs.map((log: any) => ({
+          id: log.id || log._id,
+          adminName: log.adminName,
+          adminEmail: log.adminEmail,
+          action: log.action,
+          description: log.description,
+          timestamp: log.timestamp,
+          ipAddress: log.ipAddress,
+          location: log.location,
+        })))
+      }
+    } catch {
+      // keep local defaults
+    }
+  }
+
+  useEffect(() => {
+    void refreshPortalData()
+  }, [currentUser?.id, role])
+
+  useEffect(() => {
+    if (role) localStorage.setItem('feeflow-role', role)
+    else localStorage.removeItem('feeflow-role')
   }, [role])
 
   useEffect(() => {
-    if (activeStudent) {
-      localStorage.setItem('feeflow-active-student', JSON.stringify(activeStudent))
-    } else {
-      localStorage.removeItem('feeflow-active-student')
-    }
+    if (currentUser) localStorage.setItem(STORAGE_USER, JSON.stringify(currentUser))
+    else localStorage.removeItem(STORAGE_USER)
+  }, [currentUser])
+
+  useEffect(() => {
+    if (activeStudent) localStorage.setItem('feeflow-active-student', JSON.stringify(activeStudent))
+    else localStorage.removeItem('feeflow-active-student')
   }, [activeStudent])
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_COUNTRIES, JSON.stringify(countries))
-  }, [countries])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_BRANCHES, JSON.stringify(branchCounsellors))
-  }, [branchCounsellors])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_CLEARANCES, JSON.stringify(clearanceRequests))
-  }, [clearanceRequests])
-
-  useEffect(() => {
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === STORAGE_CLEARANCES && e.newValue) {
-        setClearanceRequests(JSON.parse(e.newValue) as FeeClearanceRequest[])
-      }
-      if (e.key === 'feeflow-active-student' && e.newValue) {
-        const parsed = JSON.parse(e.newValue) as Student
-        const fresh = students.find((s) => s.sdmId === parsed.sdmId)
-        if (fresh) setActiveStudent(fresh)
-      }
-      if (e.key === 'feeflow-role' && e.newValue) {
-        setRole(e.newValue as UserRole)
-      }
-    }
-    window.addEventListener('storage', handleStorageChange)
-    return () => window.removeEventListener('storage', handleStorageChange)
-  }, [])
+  const logout = () => {
+    setRole(null)
+    setCurrentUser(null)
+    setActiveStudent(null)
+    localStorage.removeItem('feeflow-token')
+    localStorage.removeItem('feeflow-role')
+    localStorage.removeItem(STORAGE_USER)
+    localStorage.removeItem('feeflow-active-student')
+  }
 
   const addToast = (toast: Omit<Toast, 'id'>) => {
     const id = Math.random().toString(36).slice(2)
@@ -178,20 +214,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id))
   }
 
-  // Country actions
   const addCountry = (country: string) => {
-    setCountries((curr) => [...curr, country].sort())
+    setCountries((curr) => {
+      const next = [...curr, country].sort()
+      void persistSettings(next, branchCounsellors)
+      return next
+    })
     addToast({ title: 'Country Added', description: `Successfully added ${country} to registry.`, variant: 'success' })
   }
 
   const removeCountry = (country: string) => {
-    setCountries((curr) => curr.filter((c) => c !== country))
+    setCountries((curr) => {
+      const next = curr.filter((c) => c !== country)
+      void persistSettings(next, branchCounsellors)
+      return next
+    })
     addToast({ title: 'Country Removed', description: `Removed ${country} from registry.`, variant: 'success' })
   }
 
-  // Branch actions
   const addBranch = (branch: string) => {
-    setBranchCounsellors((curr) => ({ ...curr, [branch]: [] }))
+    setBranchCounsellors((curr) => {
+      const next = { ...curr, [branch]: [] }
+      void persistSettings(countries, next)
+      return next
+    })
     addToast({ title: 'Branch Created', description: `Successfully created ${branch} branch.`, variant: 'success' })
   }
 
@@ -199,121 +245,126 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setBranchCounsellors((curr) => {
       const copy = { ...curr }
       delete copy[branch]
+      void persistSettings(countries, copy)
       return copy
     })
     addToast({ title: 'Branch Removed', description: `Successfully deleted ${branch} branch.`, variant: 'success' })
   }
 
-  // Counsellor actions
   const addCounsellor = (branch: string, name: string) => {
-    setBranchCounsellors((curr) => ({
-      ...curr,
-      [branch]: [...(curr[branch] || []), name].sort()
-    }))
+    setBranchCounsellors((curr) => {
+      const next = { ...curr, [branch]: [...(curr[branch] || []), name].sort() }
+      void persistSettings(countries, next)
+      return next
+    })
     addToast({ title: 'Counsellor Added', description: `Assigned ${name} to ${branch} branch.`, variant: 'success' })
   }
 
   const removeCounsellor = (branch: string, name: string) => {
-    setBranchCounsellors((curr) => ({
-      ...curr,
-      [branch]: (curr[branch] || []).filter((c) => c !== name)
-    }))
+    setBranchCounsellors((curr) => {
+      const next = { ...curr, [branch]: (curr[branch] || []).filter((c) => c !== name) }
+      void persistSettings(countries, next)
+      return next
+    })
     addToast({ title: 'Counsellor Removed', description: `Removed ${name} from ${branch} branch.`, variant: 'success' })
   }
 
   const shiftCounsellor = (fromBranch: string, toBranch: string, name: string) => {
     setBranchCounsellors((curr) => {
-      const sourceList = (curr[fromBranch] || []).filter((c) => c !== name)
-      const targetList = [...(curr[toBranch] || []), name].sort()
-      return {
+      const next = {
         ...curr,
-        [fromBranch]: sourceList,
-        [toBranch]: targetList
+        [fromBranch]: (curr[fromBranch] || []).filter((c) => c !== name),
+        [toBranch]: [...(curr[toBranch] || []), name].sort(),
       }
+      void persistSettings(countries, next)
+      return next
     })
     addToast({ title: 'Counsellor Shifted', description: `Successfully moved ${name} to ${toBranch}.`, variant: 'success' })
   }
 
-  // Clearance Actions
-  const addClearanceRequest = (req: Omit<FeeClearanceRequest, 'id' | 'requestDate' | 'status'>) => {
+  const addClearanceRequest = async (req: Omit<FeeClearanceRequest, 'id' | 'requestDate' | 'status'>) => {
+    const token = localStorage.getItem('feeflow-token')
+    const payload = { ...req, requestDate: new Date().toISOString(), status: 'pending' as const }
+
+    if (token) {
+      try {
+        const created = await apiRequest<Record<string, unknown>>('/api/clearances', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+        setClearanceRequests((curr) => [mapClearance(created), ...curr])
+        addToast({ title: 'Clearance Request Submitted', description: 'Request is queued for admin approval.', variant: 'success' })
+        return
+      } catch {
+        // fall through
+      }
+    }
+
     const newReq: FeeClearanceRequest = {
       ...req,
       id: `req-${Math.random().toString(36).slice(2)}`,
       requestDate: new Date().toISOString(),
-      status: 'pending'
+      status: 'pending',
     }
     setClearanceRequests((curr) => [newReq, ...curr])
     addToast({ title: 'Clearance Request Submitted', description: 'Request is queued for admin approval.', variant: 'success' })
   }
 
-  const processClearanceRequest = (id: string, exchangeRate: number, status: 'approved' | 'rejected') => {
+  const processClearanceRequest = async (id: string, exchangeRate: number, status: 'approved' | 'rejected') => {
+    const inrAmount = status === 'approved'
+      ? Math.round((clearanceRequests.find((r) => r.id === id)?.amount || 0) * exchangeRate)
+      : undefined
+
+    const token = localStorage.getItem('feeflow-token')
+    if (token) {
+      try {
+        await apiRequest(`/api/clearances/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status, exchangeRate, inrAmount, clearedDate: new Date().toISOString() }),
+        })
+      } catch {
+        addToast({ title: 'Update failed', description: 'Could not update clearance on server.', variant: 'error' })
+        return
+      }
+    }
+
     setClearanceRequests((curr) =>
       curr.map((r) => {
         if (r.id !== id) return r
-        const inrAmount = status === 'approved' ? Math.round(r.amount * exchangeRate) : undefined
-        return {
-          ...r,
-          status,
-          exchangeRate,
-          inrAmount,
-          clearedDate: new Date().toISOString()
-        }
-      })
+        return { ...r, status, exchangeRate, inrAmount, clearedDate: new Date().toISOString() }
+      }),
     )
     addToast({
       title: status === 'approved' ? 'Request Approved' : 'Request Rejected',
-      description: status === 'approved'
-        ? `Fee cleared. Rate: ${exchangeRate}. INR calculated.`
-        : 'Request has been rejected.',
-      variant: status === 'approved' ? 'success' : 'info'
+      description: status === 'approved' ? `Fee cleared. Rate: ${exchangeRate}. INR calculated.` : 'Request has been rejected.',
+      variant: status === 'approved' ? 'success' : 'info',
     })
   }
 
-  const [activitiesState, setActivitiesState] = useState<Activity[]>(() => {
-    localStorage.setItem('feeflow-activity-logs', JSON.stringify(initialActivities))
-    return initialActivities
-  })
-
-  useEffect(() => {
-    localStorage.setItem('feeflow-activity-logs', JSON.stringify(activitiesState))
-  }, [activitiesState])
-
   const logActivity = async (action: string, description: string, isExport = false): Promise<Activity | null> => {
     let locationStr = 'New Delhi, Delhi, India (GPS Lat: 28.6139, Long: 77.2090)'
-    let ipStr = '103.21.124.89'
+    const ipStr = '103.21.124.89'
 
     if (isExport) {
       if (!('geolocation' in navigator)) {
-        addToast({
-          title: 'Location Check Failed',
-          description: 'Geolocation service is unavailable on this device.',
-          variant: 'error'
-        })
+        addToast({ title: 'Location Check Failed', description: 'Geolocation service is unavailable on this device.', variant: 'error' })
         return null
       }
-
       try {
         const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(resolve, reject, {
-            timeout: 6000,
-            enableHighAccuracy: true
-          })
+          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 6000, enableHighAccuracy: true })
         })
         locationStr = `GPS Verified (Lat: ${pos.coords.latitude.toFixed(4)}, Long: ${pos.coords.longitude.toFixed(4)})`
-      } catch (err: any) {
-        addToast({
-          title: 'Location Permission Required',
-          description: 'Location access is MANDATORY to export sensitive data. Please enable location permissions.',
-          variant: 'error'
-        })
+      } catch {
+        addToast({ title: 'Location Permission Required', description: 'Location access is MANDATORY to export sensitive data.', variant: 'error' })
         return null
       }
     }
 
     const newLog: Activity = {
       id: `act-${Date.now()}`,
-      adminName: 'Dr. Rajesh Kumar',
-      adminEmail: 'rajesh.kumar@sdm.ac.in',
+      adminName: currentUser?.name || 'Administrator',
+      adminEmail: currentUser?.email || 'admin@ruseducation.in',
       action,
       description,
       timestamp: new Date().toISOString(),
@@ -322,12 +373,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      fetch('/api/activities', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newLog)
-      }).catch(() => {})
-    } catch (err) {}
+      await apiRequest('/api/activities', { method: 'POST', body: JSON.stringify(newLog) })
+    } catch {
+      // non-blocking
+    }
 
     setActivitiesState((prev) => [newLog, ...prev])
     return newLog
@@ -338,6 +387,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       value={{
         role,
         setRole,
+        currentUser,
+        setCurrentUser,
+        logout,
         activeStudent,
         setActiveStudent,
         toasts,
@@ -345,6 +397,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         removeToast,
         sidebarOpen,
         setSidebarOpen,
+        sidebarCollapsed,
+        setSidebarCollapsed,
         countries,
         branchCounsellors,
         addCountry,
@@ -358,7 +412,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         addClearanceRequest,
         processClearanceRequest,
         activities: activitiesState,
-        logActivity
+        logActivity,
+        refreshPortalData,
       }}
     >
       {children}

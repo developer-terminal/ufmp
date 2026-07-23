@@ -1,7 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { DashboardLayout } from '@/layouts/DashboardLayout'
 import { STUDENT_NAV, ADMIN_NAV, SUPER_ADMIN_NAV } from '@/constants'
-import { currentStudent, admins } from '@/data/mockData'
 
 import ErrorPage from '@/pages/public/ErrorPage'
 import LoginPage from '@/pages/public/LoginPage'
@@ -44,9 +43,9 @@ export const router = createBrowserRouter([
       <DashboardLayout
         navItems={STUDENT_NAV}
         roleLabel="Student Portal"
-        userName={currentStudent.name}
+        userName="Student"
         userRole="Student"
-        notificationCount={3}
+        notificationCount={0}
       />
     ),
     errorElement: <ErrorPage />,
@@ -66,7 +65,7 @@ export const router = createBrowserRouter([
       <DashboardLayout
         navItems={ADMIN_NAV}
         roleLabel="Admin Portal"
-        userName={admins[0].name}
+        userName="Administrator"
         userRole="Administrator"
       />
     ),

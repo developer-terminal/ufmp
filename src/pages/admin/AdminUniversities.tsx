@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useApp } from '@/context/AppContext'
 import { useUniversities } from '@/context/UniversityContext'
-import { students } from '@/data/mockData'
+import { useStudents } from '@/context/StudentContext'
 import { formatUSD, formatINR, DEFAULT_EXCHANGE_RATE } from '@/utils/format'
 import type { University, UniversityYearFee } from '@/types'
 
@@ -41,6 +41,7 @@ export default function AdminUniversities() {
   const [selectedUniversity, setSelectedUniversity] = useState<University | null>(null)
   const [form, setForm] = useState<UniversityForm>(emptyForm)
   const { addToast, countries } = useApp()
+  const { students } = useStudents()
   const { universities, addUniversity, updateUniversity, deleteUniversity } = useUniversities()
 
   const handleSave = () => {

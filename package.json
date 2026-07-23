@@ -5,12 +5,20 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:full": "npm run server:dev & npm run dev",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "server:dev": "tsx watch server/index.ts",
     "server:start": "tsx server/index.ts",
-    "server:seed": "tsx server/seed.ts"
+    "start": "tsx server/index.ts",
+    "server:seed": "tsx server/seed.ts",
+    "reset:students": "tsx scripts/reset-students-72.ts",
+    "verify:students": "tsx scripts/verify-students-72.ts",
+    "import:students": "tsx scripts/import-excel.ts",
+    "dev:api": "tsx watch server/index.ts",
+    "dev:web": "vite",
+    "dev:all": "npx concurrently \"npm run dev:api\" \"npm run dev:web\""
   },
   "dependencies": {
     "@radix-ui/react-accordion": "^1.2.16",
@@ -49,6 +57,7 @@
     "react-router-dom": "^7.18.1",
     "recharts": "^3.9.2",
     "tailwind-merge": "^3.6.0",
+    "xlsx": "^0.18.5",
     "zod": "^4.4.3"
   },
   "devDependencies": {
@@ -62,6 +71,7 @@
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
+    "concurrently": "^9.2.4",
     "oxlint": "^1.71.0",
     "tailwindcss": "^4.3.2",
     "tsx": "^4.23.1",

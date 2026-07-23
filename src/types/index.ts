@@ -1,6 +1,14 @@
 export type PaymentStatus = 'paid' | 'pending' | 'partial' | 'overdue'
 export type UserRole = 'student' | 'admin' | 'super-admin'
 
+export interface AuthUser {
+  id: string
+  name: string
+  email: string
+  role: UserRole
+  studentId?: string
+}
+
 export interface University {
   id: string
   name: string
@@ -129,6 +137,47 @@ export interface Activity {
   location: string
   user?: string
   metadata?: Record<string, any>
+}
+
+export interface FeeUpdateLog {
+  id: string
+  studentId: string
+  studentName?: string
+  sdmId?: string
+  adminId?: string
+  adminEmail?: string
+  adminName?: string
+  timestamp: string
+  previousValues: {
+    totalFee: number
+    paidFee: number
+    pendingFee: number
+    academicFee: number
+    hostelFee: number
+    messCharges: number
+    paymentStatus: string
+    installmentCount: number
+  }
+  newValues: {
+    totalFee: number
+    paidFee: number
+    pendingFee: number
+    academicFee: number
+    hostelFee: number
+    messCharges: number
+    paymentStatus: string
+    installmentCount: number
+  }
+  delta: {
+    totalFee: number
+    paidFee: number
+    pendingFee: number
+  }
+  installmentChanges?: Array<{
+    installmentNo: number
+    action: 'added' | 'updated' | 'removed'
+    amountUsd: number
+  }>
 }
 
 export interface Student {

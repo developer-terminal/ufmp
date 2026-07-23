@@ -1,3 +1,8 @@
+import {
+  formatAmountInCurrency as formatFeeByCurrency,
+  normalizeCurrency as normCur,
+} from './feeCalc'
+
 export const DEFAULT_EXCHANGE_RATE = 85.50
 
 export function formatUSD(amount: number): string {
@@ -14,6 +19,14 @@ export function formatINR(amount: number): string {
     currency: 'INR',
     maximumFractionDigits: 0,
   }).format(amount)
+}
+
+export function formatStudentAmount(amount: number, currency?: string): string {
+  return formatFeeByCurrency(amount, currency || 'USD')
+}
+
+export function formatCurrencyCode(currency?: string): string {
+  return normCur(currency || 'USD')
 }
 
 export function formatCurrency(amount: number): string {

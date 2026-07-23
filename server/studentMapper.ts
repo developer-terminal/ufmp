@@ -1,4 +1,11 @@
 import type { PaymentStatus } from '../src/types/index.js'
+import {
+  calculateFees,
+  derivePaymentStatusFromFees,
+  normalizeCurrency,
+  normalizeFixed,
+  normalizeReceived,
+} from './feeCalc.js'
 
 export function formatYearLabel(year: number | string | undefined): string {
   const n = Number(year)
@@ -16,14 +23,31 @@ function derivePaymentStatus(paid: number, pending: number): PaymentStatus {
 
 function mapInstallments(doc: Record<string, unknown>) {
   const raw = (doc.installments || doc.paymentHistory || []) as Array<Record<string, unknown>>
+  const currency = normalizeCurrency(doc.currency)
   return raw.map((inst, idx) => {
-    const rate = Number(inst.rate || inst.exchangeRate || 0)
-    const inrAmount = Number(inst.amount || inst.inrAmount || 0)
-    const amountUsd = inst.amountUsd != null
-      ? Number(inst.amountUsd)
-      : rate > 1
-        ? Math.round((inrAmount / rate) * 100) / 100
-        : inrAmount
+    const rate = Number(inst.rate || inst.exchangeRate || 85.50)
+    let amountUsd = Number(inst.amountUsd)
+    let inrAmount = Number(inst.inrAmount)
+    const inputAmount = Number(inst.amount || 0)
+
+    if (currency === 'INR') {
+      if (!Number.isFinite(inrAmount) || inrAmount <= 0) {
+        inrAmount = Number.isFinite(inputAmount) ? inputAmount : 0
+      }
+      if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
+        amountUsd = rate > 1 && inrAmount > 0
+          ? Math.round((inrAmount / rate) * 100) / 100
+          : inrAmount
+      }
+    } else {
+      if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
+        // amount is student currency for USD/RUB — do not divide by rate
+        amountUsd = Number.isFinite(inputAmount) ? inputAmount : 0
+      }
+      if (!Number.isFinite(inrAmount) || inrAmount <= 0) {
+        inrAmount = rate > 1 ? Math.round(amountUsd * rate) : Math.round(amountUsd)
+      }
+    }
 
     const dateVal = inst.date
     const dateStr = dateVal instanceof Date
@@ -37,47 +61,57 @@ function mapInstallments(doc: Record<string, unknown>) {
       date: dateStr,
       rate,
       exchangeRate: rate,
-      amount: inrAmount,
+      amount: currency === 'INR' ? inrAmount : amountUsd,
       inrAmount,
       amountUsd,
       mode: String(inst.mode || 'Online'),
       retainBy: String(inst.retainBy || ''),
       status: (inst.status as 'success' | 'pending' | 'failed') || 'success',
+      receiptUrl: String(inst.receiptUrl || ''),
     }
   })
 }
 
 function deriveFeeTotals(doc: Record<string, unknown>, yearFees: Array<Record<string, unknown>>, paymentHistory: ReturnType<typeof mapInstallments>) {
-  let totalFee = Number(doc.totalFee || 0)
+  const hostelFee = Number(doc.hostelFee || 0)
+  const messCharges = Number(doc.messCharges || 0)
   let academicFee = Number(doc.academicFee || 0)
 
-  if (!totalFee && yearFees.length > 0) {
+  let fixed = normalizeFixed(doc.totalFee)
+  if (!fixed && yearFees.length > 0) {
     const latest = yearFees[yearFees.length - 1]
-    totalFee = Number(latest.combinedFixed || latest.tuitionFixed || 0)
+    fixed = normalizeFixed(latest.combinedFixed || latest.tuitionFixed || 0)
   }
-  if (!academicFee) academicFee = totalFee
+  if (!fixed && (academicFee || hostelFee || messCharges)) {
+    fixed = normalizeFixed(academicFee + hostelFee + messCharges)
+  }
+  if (!academicFee && fixed) {
+    academicFee = Math.max(0, fixed - hostelFee - messCharges)
+  }
 
-  // Recalculate paidFee based on successful installments
-  let paidFee = 0
   const successfulInstallments = paymentHistory.filter((p) => p.status === 'success' || !p.status)
-  if (successfulInstallments.length > 0) {
-    paidFee = successfulInstallments.reduce((sum, p) => sum + (p.amountUsd || 0), 0)
-  } else {
-    paidFee = Number(doc.paidFee || 0)
+  const currency = normalizeCurrency(doc.currency)
+  const paidFromInstallments = successfulInstallments.reduce((sum, p) => {
+    if (currency === 'INR') return sum + (p.inrAmount || p.amount || 0)
+    return sum + (p.amountUsd || p.amount || 0)
+  }, 0)
+  const storedPaidFee = normalizeReceived(doc.paidFee)
+
+  // Installment ledger drives Received when present (keeps Pending in sync after fee updates)
+  const received = successfulInstallments.length > 0
+    ? normalizeReceived(paidFromInstallments)
+    : storedPaidFee
+
+  const fees = calculateFees(fixed, received)
+  const paymentStatus = derivePaymentStatusFromFees(fees.fixed, fees.received, fees.pending) as PaymentStatus
+
+  return {
+    paidFee: fees.received,
+    pendingFee: fees.pending,
+    totalFee: fees.fixed,
+    academicFee,
+    paymentStatus,
   }
-
-  // Calculate pendingFee
-  const pendingFee = totalFee - paidFee
-
-  // Derive payment status
-  let paymentStatus: PaymentStatus = 'pending'
-  if (pendingFee <= 0 && totalFee > 0) {
-    paymentStatus = 'paid'
-  } else if (paidFee > 0) {
-    paymentStatus = 'partial'
-  }
-
-  return { paidFee, pendingFee, totalFee, academicFee, paymentStatus }
 }
 
 export function mapDbStudentToFrontend(doc: Record<string, any>) {
@@ -116,6 +150,7 @@ export function mapDbStudentToFrontend(doc: Record<string, any>) {
     pinCode: doc.pinCode || '',
     adminId: String(doc.adminId || 'admin-1'),
     hostelFee: Number(doc.hostelFee || 0),
+    messCharges: Number(doc.messCharges || 0),
     academicFee: feeTotals.academicFee,
     otherCharges: Number(doc.otherCharges || 0),
     scholarship: Number(doc.scholarship || 0),
@@ -146,7 +181,7 @@ export function mapDbStudentToFrontend(doc: Record<string, any>) {
     counsellor: String(doc.counsellor || doc.agentName || ''),
     contactNumber: String(doc.contactNumber || doc.contact || doc.phone || ''),
     agentName: String(doc.agentName || doc.counsellor || ''),
-    currency: String(doc.currency || 'USD'),
+    currency: normalizeCurrency(doc.currency),
     paidInUniversity: paidInUniv,
     remark: String(doc.remark || ''),
     srNo: String(doc.srNo || ''),
@@ -205,13 +240,22 @@ export function mapFrontendToDb(data: Record<string, any>) {
     guardianRelation: data.guardianRelation,
     hostelBlock: data.hostelBlock,
     hostelRoom: data.hostelRoom,
+    academicFee: Number(data.academicFee) || 0,
+    hostelFee: Number(data.hostelFee) || 0,
+    messCharges: Number(data.messCharges) || 0,
+    otherCharges: Number(data.otherCharges) || 0,
+    currency: normalizeCurrency(data.currency),
     yearFees: data.yearFees || [],
-    installments: data.paymentHistory || [],
-    paymentHistory: data.paymentHistory || [],
-    totalFee: Number(data.totalFee) || 0,
-    paidFee: Number(data.paidFee) || 0,
-    pendingFee: Number(data.pendingFee) || 0,
-    paymentStatus: data.paymentStatus || 'pending',
+    installments: data.paymentHistory || data.installments || [],
+    paymentHistory: data.paymentHistory || data.installments || [],
+    totalFee: normalizeFixed(data.totalFee),
+    paidFee: normalizeReceived(data.paidFee),
+    pendingFee: calculateFees(data.totalFee, data.paidFee).pending,
+    paymentStatus: data.paymentStatus || derivePaymentStatusFromFees(
+      normalizeFixed(data.totalFee),
+      normalizeReceived(data.paidFee),
+      calculateFees(data.totalFee, data.paidFee).pending,
+    ),
     remark: data.remark || data.remarks,
   }
 }

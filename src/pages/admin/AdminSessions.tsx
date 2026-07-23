@@ -43,7 +43,15 @@ export default function AdminSessions() {
   const openAdd = () => {
     setEditMode(false)
     setSelected(null)
-    setForm(emptyForm)
+    const existingYears = new Set(sessions.map((s) => s.startYear))
+    let nextYear = new Date().getFullYear()
+    while (existingYears.has(nextYear)) {
+      nextYear += 1
+    }
+    setForm({
+      startYear: String(nextYear),
+      status: 'upcoming',
+    })
     setDialogOpen(true)
   }
 
@@ -72,11 +80,12 @@ export default function AdminSessions() {
       addToast({ title: 'Session updated', description: `${session.name} has been updated.`, variant: 'success' })
     } else {
       if (sessions.some((s) => s.id === session.id)) {
-        addToast({ title: 'Session exists', description: `${session.name} is already in the list.`, variant: 'error' })
-        return
+        updateSession(session)
+        addToast({ title: 'Session updated', description: `${session.name} status has been updated.`, variant: 'success' })
+      } else {
+        addSession(session)
+        addToast({ title: 'Session added', description: `${session.name} (${SESSION_DURATION_YEARS}-year batch) added.`, variant: 'success' })
       }
-      addSession(session)
-      addToast({ title: 'Session added', description: `${session.name} (${SESSION_DURATION_YEARS}-year batch) added.`, variant: 'success' })
     }
 
     setDialogOpen(false)

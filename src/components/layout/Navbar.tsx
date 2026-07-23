@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { Menu, Moon, Sun, Bell, LogOut, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -19,16 +20,58 @@ interface NavbarProps {
 
 export function Navbar({ userName, userRole, notificationCount = 0 }: NavbarProps) {
   const { theme, toggleTheme } = useTheme()
-  const { setSidebarOpen } = useApp()
+  const { setSidebarOpen, logout } = useApp()
+  const navigate = useNavigate()
+  const [apiHealth, setApiHealth] = useState<'ok' | 'down' | 'checking'>('checking')
+
+  useEffect(() => {
+    let cancelled = false
+    const checkHealth = async () => {
+      try {
+        const res = await fetch('/api/health')
+        const data = await res.json()
+        if (!cancelled) {
+          setApiHealth(res.ok && data.database === 'connected' ? 'ok' : 'down')
+        }
+      } catch {
+        if (!cancelled) setApiHealth('down')
+      }
+    }
+    void checkHealth()
+    const interval = setInterval(checkHealth, 30000)
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
+  }, [])
+
+  const handleLogout = () => {
+    logout()
+    navigate('/login')
+  }
 
   return (
     <TooltipProvider>
-      <header className="sticky top-0 z-30 flex h-16 items-center gap-4 border-b bg-background/80 backdrop-blur-xl px-4 lg:px-6">
-        <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setSidebarOpen(true)}>
-          <Menu className="h-5 w-5" />
+      <header className="sticky top-0 z-30 flex h-12 items-center gap-3 border-b bg-background/80 backdrop-blur-xl px-3 lg:px-4">
+        <Button variant="ghost" size="icon" className="lg:hidden h-8 w-8" onClick={() => setSidebarOpen(true)}>
+          <Menu className="h-4 w-4" />
         </Button>
 
         <div className="flex-1" />
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span
+              className={`inline-flex h-2.5 w-2.5 rounded-full ${
+                apiHealth === 'ok' ? 'bg-emerald-500' : apiHealth === 'down' ? 'bg-destructive' : 'bg-amber-500'
+              }`}
+              aria-label="API health"
+            />
+          </TooltipTrigger>
+          <TooltipContent>
+            {apiHealth === 'ok' ? 'API connected' : apiHealth === 'down' ? 'API unavailable' : 'Checking API...'}
+          </TooltipContent>
+        </Tooltip>
 
         <Tooltip>
           <TooltipTrigger asChild>
@@ -71,10 +114,8 @@ export function Navbar({ userName, userRole, notificationCount = 0 }: NavbarProp
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel>My Account</DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <Link to="/login" className="flex items-center gap-2 text-destructive">
-                <LogOut className="h-4 w-4" /> Sign Out
-              </Link>
+            <DropdownMenuItem onClick={handleLogout} className="flex items-center gap-2 text-destructive cursor-pointer">
+              <LogOut className="h-4 w-4" /> Sign Out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

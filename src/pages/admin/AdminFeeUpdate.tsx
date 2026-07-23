@@ -8,12 +8,21 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { getStudentById as getLocalStudentById, updateStudent } from '@/data/mockData'
-import { formatUSD, formatINR, DEFAULT_EXCHANGE_RATE } from '@/utils/format'
+import { formatUSD, formatINR, DEFAULT_EXCHANGE_RATE, formatStudentAmount } from '@/utils/format'
+import {
+  calculateFees,
+  currencySymbol,
+  normalizeCurrency,
+  normalizeReceived,
+  SUPPORTED_CURRENCIES,
+  type SupportedCurrency,
+} from '@/utils/feeCalc'
 import { useApp } from '@/context/AppContext'
 import { useStudents } from '@/context/StudentContext'
 import { EmptyState } from '@/components/common/EmptyState'
 import { apiRequest } from '@/utils/api'
+import { resolveStudentApiKey } from '@/utils/studentId'
+import type { Student } from '@/types'
 import { useState, useEffect, useMemo } from 'react'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
@@ -21,9 +30,35 @@ import { Badge } from '@/components/ui/badge'
 export default function AdminFeeUpdate() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { addToast, logActivity } = useApp()
-  const { getStudentById, source, refreshStudents } = useStudents()
-  const student = getStudentById(id ?? '') || getLocalStudentById(id ?? '')
+  const { addToast, logActivity, currentUser } = useApp()
+  const { getStudentById, refreshStudents, loadError } = useStudents()
+  const contextStudent = getStudentById(id ?? '')
+  const [liveStudent, setLiveStudent] = useState<Student | null>(null)
+  const [fetchingStudent, setFetchingStudent] = useState(true)
+  const student = liveStudent || contextStudent
+
+  useEffect(() => {
+    const token = localStorage.getItem('feeflow-token')
+    if (!token || !id) {
+      setFetchingStudent(false)
+      return
+    }
+
+    const apiKey = contextStudent
+      ? resolveStudentApiKey(contextStudent, id)
+      : id.replace(/^rus-sdm-/i, '')
+
+    setFetchingStudent(true)
+    apiRequest<Student>(`/api/students/${encodeURIComponent(apiKey)}`)
+      .then((data) => {
+        setLiveStudent(data)
+        setHistory(data.paymentHistory || [])
+      })
+      .catch((err: Error) => {
+        console.error('[fee-update] failed to load student from API:', err.message)
+      })
+      .finally(() => setFetchingStudent(false))
+  }, [id, contextStudent?.sdmId, contextStudent?.id])
 
   const firstAvailableInstNo = useMemo(() => {
     const savedNos = (student?.paymentHistory || []).map((p: any) => p.installmentNo || p.installmentNumber)
@@ -44,29 +79,54 @@ export default function AdminFeeUpdate() {
   }, [firstAvailableInstNo])
 
   const [instDate, setInstDate] = useState<string>('')
-  const [instRate, setInstRate] = useState<number>(DEFAULT_EXCHANGE_RATE)
-  const [instAmount, setInstAmount] = useState<number>(0)
+  /** String inputs so typing replaces "0" instead of fighting Number(...) || 0 */
+  const [instRateStr, setInstRateStr] = useState<string>(String(DEFAULT_EXCHANGE_RATE))
+  const [instAmountStr, setInstAmountStr] = useState<string>('')
   const [instCurrency, setInstCurrency] = useState<'USD' | 'INR'>('USD')
   const [instMode, setInstMode] = useState<string>('Online')
   const [instRetainBy, setInstRetainBy] = useState<string>('')
   const [instStatus, setInstStatus] = useState<'success' | 'pending' | 'failed'>('success')
   const [instReceiptUrl, setInstReceiptUrl] = useState<string>('')
+  const [pendingStr, setPendingStr] = useState<string>('')
+  const [pendingEditing, setPendingEditing] = useState(false)
 
-  // Load selected installment details when selectedInstNo changes
+  const { register, handleSubmit, setValue, watch, reset } = useForm<{
+    totalFee: number
+    paidFee: number
+    currency: SupportedCurrency
+    exchangeRate: number
+    paymentStatus: 'paid' | 'pending' | 'partial' | 'overdue'
+    remarks: string
+  }>({
+    defaultValues: {
+      totalFee: 0,
+      paidFee: 0,
+      currency: 'USD',
+      exchangeRate: DEFAULT_EXCHANGE_RATE,
+      paymentStatus: 'pending',
+      remarks: '',
+    },
+  })
+
+  const watchedCurrency = watch('currency')
+
+  // Load selected installment — keep amount currency aligned with student fee currency
   useEffect(() => {
     if (!student) return
+    const studentCur = normalizeCurrency(watchedCurrency || student.currency)
     const inst = history.find((p) => (p.installmentNo === selectedInstNo || p.installmentNumber === selectedInstNo))
     if (inst) {
       setInstDate(inst.date ? inst.date.substring(0, 10) : '')
       const rateVal = inst.rate || inst.exchangeRate || DEFAULT_EXCHANGE_RATE
-      setInstRate(rateVal)
-      
-      const hasRate = rateVal && rateVal > 1
-      if (hasRate) {
-        setInstAmount(inst.amount || inst.inrAmount || 0)
+      setInstRateStr(String(rateVal))
+
+      if (studentCur === 'INR') {
+        const amt = Number(inst.inrAmount || inst.amount || 0)
+        setInstAmountStr(amt ? String(amt) : '')
         setInstCurrency('INR')
       } else {
-        setInstAmount(inst.amountUsd || inst.amount || 0)
+        const amt = Number(inst.amountUsd || inst.amount || 0)
+        setInstAmountStr(amt ? String(amt) : '')
         setInstCurrency('USD')
       }
       setInstMode(inst.mode || 'Online')
@@ -75,34 +135,87 @@ export default function AdminFeeUpdate() {
       setInstReceiptUrl(inst.receiptUrl || '')
     } else {
       setInstDate('')
-      setInstRate(DEFAULT_EXCHANGE_RATE)
-      setInstAmount(0)
-      setInstCurrency('USD')
+      setInstRateStr(String(DEFAULT_EXCHANGE_RATE))
+      setInstAmountStr('')
+      setInstCurrency(studentCur === 'INR' ? 'INR' : 'USD')
       setInstMode('Online')
       setInstRetainBy('')
       setInstStatus('success')
       setInstReceiptUrl('')
     }
-  }, [selectedInstNo, history, student])
+  }, [selectedInstNo, history, student, watchedCurrency])
 
-  const { register, handleSubmit, setValue, watch } = useForm({
-    defaultValues: student ? {
-      academicFee: student.academicFee || 0,
-      hostelFee: student.hostelFee || 0,
-      messCharges: student.messCharges || 0,
+  useEffect(() => {
+    if (!student) return
+    reset({
+      totalFee: student.totalFee || 0,
+      paidFee: normalizeReceived(student.paidFee),
+      currency: normalizeCurrency(student.currency),
       exchangeRate: DEFAULT_EXCHANGE_RATE,
-      paymentStatus: student.paymentStatus,
+      paymentStatus: student.paymentStatus || 'pending',
       remarks: student.remark || '',
-    } : {},
-  })
+    })
+    setPendingEditing(false)
+  }, [student, reset])
+
+  const fixedFee = Number(watch('totalFee')) || 0
+  const receivedFee = normalizeReceived(watch('paidFee'))
+  const fees = useMemo(() => calculateFees(fixedFee, receivedFee), [fixedFee, receivedFee])
+  const studentCurrency = normalizeCurrency(watch('currency') || student?.currency)
+  const curSym = currencySymbol(studentCurrency)
+
+  const installmentPaid = useMemo(() => {
+    const cur = normalizeCurrency(watch('currency') || student?.currency)
+    return history
+      .filter((p) => p.status === 'success' || !p.status)
+      .reduce((sum, p) => {
+        if (cur === 'INR') return sum + (Number(p.inrAmount || p.amount) || 0)
+        return sum + (Number(p.amountUsd || p.amount) || 0)
+      }, 0)
+  }, [history, watch('currency'), student?.currency])
+
+  // When installment ledger has entries, Received auto-syncs from their sum
+  useEffect(() => {
+    if (history.length === 0) return
+    setValue('paidFee', normalizeReceived(installmentPaid), { shouldDirty: true })
+    setPendingEditing(false)
+  }, [history, installmentPaid, setValue])
+
+  // Keep Pending field in sync unless user is actively typing in it
+  useEffect(() => {
+    if (pendingEditing) return
+    setPendingStr(String(fees.pending))
+  }, [fees.pending, pendingEditing])
+
+  const pendingFee = fees.pending
+
+  const parseInstAmount = () => {
+    const n = Number(instAmountStr)
+    return Number.isFinite(n) ? n : 0
+  }
+  const parseInstRate = () => {
+    const n = Number(instRateStr)
+    return Number.isFinite(n) && n > 0 ? n : DEFAULT_EXCHANGE_RATE
+  }
+
+  if (fetchingStudent) {
+    return <EmptyState title="Loading student..." actionLabel="Back to Students" onAction={() => navigate('/admin/students')} />
+  }
 
   if (!student) {
-    return <EmptyState title="Student not found" actionLabel="Back to Students" onAction={() => navigate('/admin/students')} />
+    return (
+      <EmptyState
+        title="Student not found"
+        description={loadError || 'This student may not exist in MongoDB. Try refreshing the student list.'}
+        actionLabel="Back to Students"
+        onAction={() => navigate('/admin/students')}
+      />
+    )
   }
 
   const handleUpdateInstallment = () => {
-    const rateVal = Number(instRate) || DEFAULT_EXCHANGE_RATE
-    const inputAmt = Number(instAmount) || 0
+    const rateVal = parseInstRate()
+    const inputAmt = parseInstAmount()
     let amountUsd = 0
     let inrAmount = 0
 
@@ -137,35 +250,42 @@ export default function AdminFeeUpdate() {
 
     addToast({
       title: 'Installment updated',
-      description: `Installment ${selectedInstNo} details saved to preview.`,
+      description: `Installment ${selectedInstNo} saved to preview. You can still edit Fixed / Received / Pending manually above.`,
       variant: 'success',
     })
   }
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
 
-    // Limit file size to 2MB to keep base64 string manageable
-    if (file.size > 2 * 1024 * 1024) {
-      addToast({
-        title: 'File too large',
-        description: 'Please upload an image smaller than 2MB.',
-        variant: 'error',
-      })
+    if (file.size > 10 * 1024 * 1024) {
+      addToast({ title: 'File too large', description: 'Please upload a file smaller than 10MB.', variant: 'error' })
       return
     }
 
-    const reader = new FileReader()
-    reader.onloadend = () => {
-      setInstReceiptUrl(reader.result as string)
-      addToast({
-        title: 'Proof uploaded',
-        description: 'Payment receipt proof saved successfully.',
-        variant: 'success',
-      })
+    const token = localStorage.getItem('feeflow-token')
+    if (!token) {
+      addToast({ title: 'Not authenticated', description: 'Please log in again.', variant: 'error' })
+      return
     }
-    reader.readAsDataURL(file)
+
+    const formData = new FormData()
+    formData.append('receipt', file)
+
+    try {
+      const res = await fetch('/api/uploads/receipt', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Upload failed')
+      setInstReceiptUrl(data.url)
+      addToast({ title: 'Proof uploaded', description: 'Payment receipt saved to server.', variant: 'success' })
+    } catch (err: any) {
+      addToast({ title: 'Upload failed', description: err.message || 'Could not upload receipt.', variant: 'error' })
+    }
   }
 
   const handleClearInstallment = () => {
@@ -179,56 +299,116 @@ export default function AdminFeeUpdate() {
     })
   }
 
-  const rate = Number(watch('exchangeRate')) || DEFAULT_EXCHANGE_RATE
-  const academicFee = Number(watch('academicFee')) || 0
-  const hostelFee = Number(watch('hostelFee')) || 0
-  const messCharges = Number(watch('messCharges')) || 0
-  const totalUsd = academicFee + hostelFee + messCharges
-  const totalInr = totalUsd * rate
-
-  const paidFee = useMemo(() => {
-    return history
-      .filter((p) => p.status === 'success' || !p.status)
-      .reduce((sum, p) => sum + (p.amountUsd || 0), 0)
-  }, [history])
-
-  const pendingFee = totalUsd - paidFee
-
   const onSubmit = async (data: any) => {
-    const updatedStudent = {
-      ...student,
-      academicFee: Number(data.academicFee) || 0,
-      hostelFee: Number(data.hostelFee) || 0,
-      messCharges: Number(data.messCharges) || 0,
-      paymentStatus: data.paymentStatus,
+    let finalHistory = [...history]
+
+    const inputAmt = parseInstAmount()
+    if (inputAmt > 0) {
+      const rateVal = parseInstRate()
+      let amountUsd = 0
+      let inrAmount = 0
+
+      if (instCurrency === 'INR') {
+        inrAmount = inputAmt
+        amountUsd = rateVal > 0 ? Math.round((inrAmount / rateVal) * 100) / 100 : 0
+      } else {
+        amountUsd = inputAmt
+        inrAmount = Math.round(amountUsd * rateVal)
+      }
+
+      const activeInst = {
+        id: `inst-${selectedInstNo}-${Date.now()}`,
+        installmentNo: selectedInstNo,
+        installmentNumber: selectedInstNo,
+        date: instDate || new Date().toISOString().split('T')[0],
+        rate: rateVal,
+        exchangeRate: rateVal,
+        amount: instCurrency === 'INR' ? inrAmount : amountUsd,
+        amountUsd: amountUsd,
+        inrAmount: inrAmount,
+        mode: instMode,
+        retainBy: instRetainBy,
+        status: instStatus,
+        receiptUrl: instReceiptUrl,
+      }
+
+      const filtered = finalHistory.filter((p) => p.installmentNo !== selectedInstNo && p.installmentNumber !== selectedInstNo)
+      finalHistory = [...filtered, activeInst].sort((a, b) => (a.installmentNo || 0) - (b.installmentNo || 0))
+    }
+
+    const calcTotalFee = Number(data.totalFee) || 0
+    // Installment ledger drives Received when present
+    const fromInstallments = finalHistory
+      .filter((p) => p.status === 'success' || !p.status)
+      .reduce((sum, p) => {
+        const cur = normalizeCurrency(data.currency || student.currency)
+        if (cur === 'INR') return sum + (Number(p.inrAmount || p.amount) || 0)
+        return sum + (Number(p.amountUsd || p.amount) || 0)
+      }, 0)
+    const calcPaidFee = finalHistory.length > 0
+      ? normalizeReceived(fromInstallments)
+      : normalizeReceived(data.paidFee)
+    const feeMath = calculateFees(calcTotalFee, calcPaidFee)
+    const calcPendingFee = feeMath.pending
+
+    let derivedStatus = data.paymentStatus
+    if (calcPendingFee <= 0 && calcTotalFee > 0) {
+      derivedStatus = 'paid'
+    } else if (calcPaidFee > 0 && calcPendingFee > 0) {
+      derivedStatus = 'partial'
+    } else if (calcPaidFee <= 0 && calcPendingFee > 0) {
+      derivedStatus = 'pending'
+    }
+
+    const apiStudentKey = resolveStudentApiKey(student, id)
+    const feePayload = {
+      sdmId: student.sdmId,
+      totalFee: feeMath.fixed,
+      paidFee: feeMath.received,
+      currency: normalizeCurrency(data.currency || student.currency),
+      academicFee: student.academicFee ?? feeMath.fixed,
+      hostelFee: student.hostelFee || 0,
+      messCharges: student.messCharges || 0,
+      paymentStatus: derivedStatus,
       remark: data.remarks,
-      totalFee: totalUsd,
-      paidFee: paidFee,
-      pendingFee: pendingFee,
-      paymentHistory: history,
-      installments: history,
+      exchangeRate: parseInstRate(),
+      paymentHistory: finalHistory,
+      installments: finalHistory,
+      adminName: currentUser?.name,
+      adminEmail: currentUser?.email,
+    }
+
+    const token = localStorage.getItem('feeflow-token')
+    if (!token) {
+      addToast({
+        title: 'Not authenticated',
+        description: 'Please log in again before updating fees.',
+        variant: 'error',
+      })
+      return
     }
 
     try {
-      if (source === 'api' && localStorage.getItem('feeflow-token')) {
-        await apiRequest(`/api/students/${student.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify(updatedStudent),
-        })
-        await refreshStudents()
-        await logActivity('UPDATE_FEE', `Updated fee structure & installments for ${student.name} (${student.sdmId})`)
-        addToast({ title: 'Fee updated', description: `Fee details for ${student.name} have been updated in MongoDB.`, variant: 'success' })
-        navigate('/admin/students')
-        return
-      }
+      await apiRequest(`/api/students/${encodeURIComponent(apiStudentKey)}/fees`, {
+        method: 'PATCH',
+        body: JSON.stringify(feePayload),
+      })
+      await refreshStudents()
+      await logActivity('UPDATE_FEE', `Updated fee structure & installments for ${student.name} (${student.sdmId})`)
+      addToast({
+        title: 'Fee updated',
+        description: `Fee details for ${student.name} have been saved to MongoDB.`,
+        variant: 'success',
+      })
+      navigate('/admin/students')
     } catch (err: any) {
-      console.error('API update failed, falling back to local:', err.message)
+      console.error('[fee-update] API update failed:', err.message)
+      addToast({
+        title: 'Fee update failed',
+        description: err.message || 'Could not save fee update. No changes were applied.',
+        variant: 'error',
+      })
     }
-
-    updateStudent(student.id, updatedStudent)
-    await logActivity('UPDATE_FEE', `Updated fee structure & installments for ${student.name} (${student.sdmId})`)
-    addToast({ title: 'Fee updated', description: `Fee details for ${student.name} have been updated locally.`, variant: 'success' })
-    navigate('/admin/students')
   }
 
   const generateReceipt = () => {
@@ -248,19 +428,45 @@ export default function AdminFeeUpdate() {
         <div>
           <h1 className="text-2xl font-bold">Fee Update</h1>
           <p className="text-muted-foreground">{student.name} · {student.sdmId}</p>
+          {liveStudent && (
+            <p className="text-xs text-emerald-600 mt-1">Loaded from MongoDB</p>
+          )}
+          {!liveStudent && contextStudent && (
+            <p className="text-xs text-amber-600 mt-1">Using cached data — save will resolve by SDM ID ({student.sdmId})</p>
+          )}
         </div>
         <Button onClick={generateReceipt}><Receipt className="h-4 w-4 mr-2" /> Generate Receipt</Button>
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-6">
-          {/* Card 1: Main Fee & Status */}
+          {/* Card 1: Fixed / Received / Pending */}
           <Card>
-            <CardHeader><CardTitle className="text-base">Fee Details & Conversion Rate</CardTitle></CardHeader>
+            <CardHeader>
+              <CardTitle className="text-base">Fee Details (Fixed / Received / Pending)</CardTitle>
+              <CardDescription>
+                Pending is always Fixed − Received. Overpayment yields a negative Pending (credit).
+              </CardDescription>
+            </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>Exchange Rate (1 USD to INR)</Label>
-                <Input type="number" step="0.01" {...register('exchangeRate')} placeholder="85.50" />
+                <Label>Currency</Label>
+                <Select
+                  value={studentCurrency}
+                  onValueChange={(v) => {
+                    const c = normalizeCurrency(v)
+                    setValue('currency', c)
+                    setInstCurrency(c === 'INR' ? 'INR' : 'USD')
+                  }}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {SUPPORTED_CURRENCIES.map((c) => (
+                      <SelectItem key={c} value={c}>{c}{c === 'RUB' ? ' (Rubles)' : ''}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-muted-foreground">Changing currency is a data correction — amounts are not converted.</p>
               </div>
               <div className="space-y-2">
                 <Label>Payment Status</Label>
@@ -274,9 +480,69 @@ export default function AdminFeeUpdate() {
                   </SelectContent>
                 </Select>
               </div>
+              <div className="space-y-2">
+                <Label>Fixed ({curSym})</Label>
+                <Input
+                  type="number"
+                  step="1"
+                  {...register('totalFee', {
+                    valueAsNumber: true,
+                    onChange: () => setPendingEditing(false),
+                  })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Received ({curSym})</Label>
+                <Input
+                  type="number"
+                  step="1"
+                  min={0}
+                  readOnly={history.length > 0}
+                  className={history.length > 0 ? 'bg-muted' : undefined}
+                  {...register('paidFee', {
+                    valueAsNumber: true,
+                    onChange: (e) => {
+                      if (history.length > 0) return
+                      const v = normalizeReceived(e.target.value)
+                      setValue('paidFee', v)
+                      setPendingEditing(false)
+                    },
+                  })}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  {history.length > 0
+                    ? 'Auto-calculated from successful installments below (Pending updates with it).'
+                    : 'Edit freely, or add installments to auto-sync Received.'}
+                </p>
+              </div>
               <div className="space-y-2 sm:col-span-2">
-                <Label>Academic Fee ($)</Label>
-                <Input type="number" {...register('academicFee')} />
+                <Label>Pending ({curSym})</Label>
+                <Input
+                  type="number"
+                  step="1"
+                  readOnly={history.length > 0}
+                  value={pendingStr}
+                  onChange={(e) => {
+                    if (history.length > 0) return
+                    const raw = e.target.value
+                    setPendingEditing(true)
+                    setPendingStr(raw)
+                    if (raw === '' || raw === '-') return
+                    const pendingVal = Number(raw)
+                    if (!Number.isFinite(pendingVal)) return
+                    setValue('paidFee', normalizeReceived(fixedFee - pendingVal), { shouldDirty: true })
+                  }}
+                  onBlur={() => {
+                    setPendingEditing(false)
+                    setPendingStr(String(calculateFees(fixedFee, normalizeReceived(watch('paidFee'))).pending))
+                  }}
+                  className={`font-semibold ${history.length > 0 ? 'bg-muted' : ''}`}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  {history.length > 0
+                    ? 'Pending = Fixed − Received (from installments).'
+                    : 'Changing Pending updates Received (Received = Fixed − Pending).'}
+                </p>
               </div>
               <div className="space-y-2 sm:col-span-2">
                 <Label>Remarks</Label>
@@ -285,25 +551,7 @@ export default function AdminFeeUpdate() {
             </CardContent>
           </Card>
 
-          {/* Card 2: Hostel & Mess Fee Section */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base text-emerald-600 dark:text-emerald-400">Hostel & Mess Fee Section</CardTitle>
-              <CardDescription>Configure hostel accommodation and mess dining charges</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label>Hostel Fee ($)</Label>
-                <Input type="number" {...register('hostelFee')} />
-              </div>
-              <div className="space-y-2">
-                <Label>Mess Fee ($)</Label>
-                <Input type="number" {...register('messCharges')} />
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Card 3: Installment Details Form */}
+          {/* Installment Details Form */}
           <Card>
             <CardHeader>
               <CardTitle className="text-base text-violet-600 dark:text-violet-400">Installment Details</CardTitle>
@@ -321,8 +569,8 @@ export default function AdminFeeUpdate() {
                           (p: any) => p.installmentNo === num || p.installmentNumber === num
                         )
                         return (
-                          <SelectItem key={num} value={String(num)} disabled={isSaved}>
-                            Installment {num} {isSaved ? '(Already Recorded)' : ''}
+                          <SelectItem key={num} value={String(num)}>
+                            Installment {num} {isSaved ? '(Recorded)' : ''}
                           </SelectItem>
                         )
                       })}
@@ -337,21 +585,58 @@ export default function AdminFeeUpdate() {
 
                 <div className="space-y-2">
                   <Label>Exchange Rate (₹ per $)</Label>
-                  <Input type="number" step="0.01" value={instRate} onChange={(e) => setInstRate(Number(e.target.value) || 1)} />
+                  <Input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder={String(DEFAULT_EXCHANGE_RATE)}
+                    value={instRateStr}
+                    onChange={(e) => {
+                      const v = e.target.value
+                      if (v === '' || /^\d*\.?\d*$/.test(v)) setInstRateStr(v)
+                    }}
+                    onFocus={(e) => {
+                      if (e.target.value === '0' || e.target.value === '0.0') {
+                        setInstRateStr('')
+                        e.target.select()
+                      } else {
+                        e.target.select()
+                      }
+                    }}
+                  />
                 </div>
 
                 <div className="space-y-2">
-                  <Label>Paid Amount</Label>
+                  <Label>Paid Amount ({studentCurrency === 'INR' ? '₹' : studentCurrency === 'RUB' ? '₽' : '$'})</Label>
                   <div className="flex gap-2">
-                    <Input type="number" value={instAmount} onChange={(e) => setInstAmount(Number(e.target.value) || 0)} className="flex-1" />
-                    <Select value={instCurrency} onValueChange={(v: any) => setInstCurrency(v)}>
-                      <SelectTrigger className="w-24"><SelectValue /></SelectTrigger>
+                    <Input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="Enter amount"
+                      value={instAmountStr}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        if (v === '' || /^\d*\.?\d*$/.test(v)) setInstAmountStr(v)
+                      }}
+                      onFocus={(e) => {
+                        if (e.target.value === '0') setInstAmountStr('')
+                        e.target.select()
+                      }}
+                      className="flex-1"
+                    />
+                    <Select
+                      value={instCurrency}
+                      onValueChange={(v: 'USD' | 'INR') => setInstCurrency(v)}
+                    >
+                      <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="USD">USD ($)</SelectItem>
                         <SelectItem value="INR">INR (₹)</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Type to replace the value. Student currency is <strong>{studentCurrency}</strong>.
+                  </p>
                 </div>
 
                 <div className="space-y-2">
@@ -428,7 +713,7 @@ export default function AdminFeeUpdate() {
                       <TableHead>Installment</TableHead>
                       <TableHead>Date</TableHead>
                       <TableHead className="text-right">Exchange Rate</TableHead>
-                      <TableHead className="text-right">Amount ($ / ₹)</TableHead>
+                      <TableHead className="text-right">Amount ({studentCurrency})</TableHead>
                       <TableHead>Mode / Retain By</TableHead>
                       <TableHead className="text-center">Receipt</TableHead>
                       <TableHead>Status</TableHead>
@@ -442,16 +727,22 @@ export default function AdminFeeUpdate() {
                     ) : (
                       history.map((h, i) => {
                         const rateVal = h.rate || h.exchangeRate || DEFAULT_EXCHANGE_RATE
-                        const usd = h.amountUsd ?? h.amount
-                        const inr = h.inrAmount ?? (h.rate && h.rate > 1 ? h.amount : Math.round(usd * rateVal))
+                        const usd = Number(h.amountUsd ?? (studentCurrency !== 'INR' ? h.amount : 0) ?? 0)
+                        const inr = Number(h.inrAmount ?? (studentCurrency === 'INR' ? h.amount : Math.round(usd * rateVal)) ?? 0)
+                        const primary = studentCurrency === 'INR' ? inr : usd
                         return (
                           <TableRow key={h.id || i} className="text-xs">
                             <TableCell className="font-semibold text-primary">Installment {h.installmentNo || h.installmentNumber}</TableCell>
                             <TableCell>{h.date || '—'}</TableCell>
                             <TableCell className="text-right font-mono">1 USD = ₹{rateVal.toFixed(2)}</TableCell>
                             <TableCell className="text-right font-semibold">
-                              <div>{formatUSD(usd)}</div>
-                              <div className="text-[10px] text-muted-foreground">{formatINR(inr)}</div>
+                              <div>{formatStudentAmount(primary, studentCurrency)}</div>
+                              {studentCurrency !== 'INR' && (
+                                <div className="text-[10px] text-muted-foreground">{formatINR(inr)}</div>
+                              )}
+                              {studentCurrency === 'INR' && usd > 0 && (
+                                <div className="text-[10px] text-muted-foreground">{formatUSD(usd)}</div>
+                              )}
                             </TableCell>
                             <TableCell>
                               <div className="font-medium">{h.mode}</div>
@@ -490,35 +781,31 @@ export default function AdminFeeUpdate() {
 
         {/* Right Sidebar Card: Summary */}
         <Card className="h-fit">
-          <CardHeader><CardTitle className="text-base">Summary (USD & INR)</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">Summary ({studentCurrency})</CardTitle></CardHeader>
           <CardContent className="space-y-4 text-sm">
             <div className="flex justify-between items-start border-b pb-2">
-              <span className="text-muted-foreground">Exchange Rate</span>
-              <span className="font-mono font-bold text-xs">1 USD = ₹{rate.toFixed(2)}</span>
+              <span className="text-muted-foreground">Currency</span>
+              <span className="font-mono font-bold text-xs">{studentCurrency}</span>
             </div>
             <div className="flex justify-between items-start border-b pb-2">
-              <span className="text-muted-foreground">Calculated Total</span>
-              <div className="text-right font-bold">
-                <div>{formatUSD(totalUsd)}</div>
-                <div className="text-xs text-muted-foreground font-normal">{formatINR(totalInr)}</div>
-              </div>
+              <span className="text-muted-foreground">Fixed</span>
+              <div className="text-right font-bold">{formatStudentAmount(fees.fixed, studentCurrency)}</div>
             </div>
             <div className="flex justify-between items-start border-b pb-2">
-              <span className="text-muted-foreground">Paid Amount</span>
-              <div className="text-right font-bold text-emerald-600">
-                <div>{formatUSD(paidFee)}</div>
-                <div className="text-xs text-emerald-600/70 font-normal">{formatINR(paidFee * rate)}</div>
-              </div>
+              <span className="text-muted-foreground">Received</span>
+              <div className="text-right font-bold text-emerald-600">{formatStudentAmount(fees.received, studentCurrency)}</div>
             </div>
             <div className="flex justify-between items-start border-b pb-2">
-              <span className="text-muted-foreground">{pendingFee < 0 ? 'Excess Amount' : 'Pending Fee'}</span>
+              <span className="text-muted-foreground">{pendingFee < 0 ? 'Credit (overpaid)' : 'Pending'}</span>
               <div className={['text-right font-bold', pendingFee < 0 ? 'text-blue-600 dark:text-blue-400' : 'text-amber-600'].join(' ')}>
-                <div>{pendingFee < 0 ? `-${formatUSD(Math.abs(pendingFee))}` : formatUSD(pendingFee)}</div>
-                <div className="text-xs opacity-70 font-normal">
-                  {pendingFee < 0 ? `-${formatINR(Math.abs(pendingFee) * rate)}` : formatINR(pendingFee * rate)}
-                </div>
+                {formatStudentAmount(pendingFee, studentCurrency)}
               </div>
             </div>
+            {history.length > 0 && (
+              <p className="text-[11px] text-muted-foreground">
+                Received synced from {history.length} installment(s): {formatStudentAmount(installmentPaid, studentCurrency)}
+              </p>
+            )}
             <Button type="submit" className="w-full">Update Fee Details</Button>
           </CardContent>
         </Card>

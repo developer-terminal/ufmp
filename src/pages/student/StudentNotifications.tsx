@@ -1,29 +1,15 @@
 import { Breadcrumb } from '@/components/common/Breadcrumb'
-import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { currentStudent, notifications } from '@/data/mockData'
-import { formatDate } from '@/utils/format'
-import { useApp } from '@/context/AppContext'
-import { Info, AlertTriangle, CheckCircle, AlertCircle } from 'lucide-react'
-
-const typeIcons = { info: Info, warning: AlertTriangle, success: CheckCircle, error: AlertCircle }
-const typeColors = { info: 'info', warning: 'warning', success: 'success', error: 'destructive' } as const
+import { EmptyState } from '@/components/common/EmptyState'
+import { useStudentSelf } from '@/hooks/useStudentSelf'
 
 export default function StudentNotifications() {
-  const { activeStudent, clearanceRequests } = useApp()
-  const student = activeStudent || currentStudent
+  const { student, loading, error } = useStudentSelf()
 
-  const hasApprovedTuition = clearanceRequests.some(
-    (r) => r.studentId === student.id && r.feeType === 'Tuition Fee' && r.status === 'approved'
-  )
-
-  const filteredNotifications = notifications.filter((n) => {
-    if (hasApprovedTuition && n.id === 'n1') {
-      return false
-    }
-    return true
-  })
+  if (loading) return <div className="text-muted-foreground">Loading notifications...</div>
+  if (!student || error) {
+    return <EmptyState title="Notifications unavailable" description={error || 'Please log in again.'} />
+  }
 
   return (
     <div className="space-y-6">
@@ -31,39 +17,15 @@ export default function StudentNotifications() {
         <div>
           <Breadcrumb items={[{ label: 'Notifications' }]} />
           <h1 className="text-2xl font-bold mt-2">Notifications</h1>
+          <p className="text-muted-foreground">Updates related to your fee account</p>
         </div>
-        <Button variant="outline" size="sm">Mark all as read</Button>
       </div>
 
-      <div className="space-y-3">
-        {filteredNotifications.length === 0 ? (
-          <div className="p-8 text-center text-muted-foreground text-sm">No notifications.</div>
-        ) : (
-          filteredNotifications.map((n) => {
-            const Icon = typeIcons[n.type]
-            return (
-              <Card key={n.id} className={!n.read ? 'border-primary/30 bg-primary/5' : ''}>
-                <CardContent className="p-4">
-                  <div className="flex gap-4">
-                    <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-${n.type === 'info' ? 'blue' : n.type === 'warning' ? 'amber' : n.type === 'success' ? 'emerald' : 'red'}-500/10`}>
-                      <Icon className="h-5 w-5" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <p className="font-medium">{n.title}</p>
-                        <Badge variant={typeColors[n.type]}>{n.type}</Badge>
-                        {!n.read && <span className="h-2 w-2 rounded-full bg-primary" />}
-                      </div>
-                      <p className="text-sm text-muted-foreground">{n.message}</p>
-                      <p className="text-xs text-muted-foreground mt-2">{formatDate(n.date)}</p>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )
-          })
-        )}
-      </div>
+      <Card>
+        <CardContent className="p-8 text-center text-muted-foreground">
+          No notifications yet. Fee updates and clearance decisions will appear here.
+        </CardContent>
+      </Card>
     </div>
   )
 }

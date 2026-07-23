@@ -1,7 +1,9 @@
 import { useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Eye, Pencil, Trash2, IndianRupee, Plus, Filter, Users, CheckCircle2, Clock, AlertOctagon, MoreHorizontal } from 'lucide-react'
-import { Breadcrumb } from '@/components/common/Breadcrumb'
+import {
+  Eye, Pencil, Trash2, IndianRupee, Plus, Filter, Users, CheckCircle2, Clock, AlertOctagon,
+  MoreHorizontal, MoveHorizontal, ChevronDown, ChevronUp,
+} from 'lucide-react'
 import { SearchInput } from '@/components/common/SearchInput'
 import { Pagination } from '@/components/common/Pagination'
 import { ExportButtons } from '@/components/common/ExportButtons'
@@ -16,11 +18,12 @@ import {
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { deleteStudent } from '@/data/mockData'
-import { getInitials, getYearLabel } from '@/utils/format'
-import { useApp } from '@/context/AppContext'
 import { useStudents } from '@/context/StudentContext'
+import { useApp } from '@/context/AppContext'
 import { apiRequest } from '@/utils/api'
+import { getInitials, getYearLabel, formatStudentAmount } from '@/utils/format'
+import { calculateFees, normalizeCurrency, SUPPORTED_CURRENCIES } from '@/utils/feeCalc'
+import { resolveStudentApiKey, studentRouteId } from '@/utils/studentId'
 import type { Student, YearFeeRecord } from '@/types'
 
 const PAGE_SIZE = 30
@@ -36,16 +39,27 @@ function fmtNum(v: number | undefined | null): string | number {
   return v
 }
 
+/** Always derive Pending = Fixed − Received; prefer installment sum when ledger exists */
+function listFees(s: Student) {
+  const cur = normalizeCurrency(s.currency)
+  const hist = (s.paymentHistory || []).filter((p: any) => !p.status || p.status === 'success')
+  const fromInst = hist.reduce((sum: number, p: any) => {
+    if (cur === 'INR') return sum + Number(p.inrAmount || p.amount || 0)
+    return sum + Number(p.amountUsd || p.amount || 0)
+  }, 0)
+  const received = hist.length > 0 ? fromInst : (s.paidFee || 0)
+  const fees = calculateFees(s.totalFee, received)
+  return { ...fees, currency: cur }
+}
 
-/** Last installment exchange rate (₹ per $) */
+/** Last installment exchange rate (₹ per $) — used for export only */
 function getRate(s: Student): number | null {
   const insts = (s.paymentHistory || []).filter((p: any) => p.rate && p.rate > 1)
   if (insts.length === 0) return null
-  // Return the rate from the most recent (last) installment that has one
   return (insts[insts.length - 1] as any).rate
 }
 
-/** Total collected in INR across all installments */
+/** Total collected in INR across all installments — export only */
 function getTotalINR(s: Student): number {
   return (s.paymentHistory || []).reduce((sum, p: any) => {
     const amt = p.inrAmount ?? p.amount ?? 0
@@ -154,6 +168,7 @@ export default function AdminStudents() {
   const [yearFilter, setYearFilter] = useState('all')
   const [branchFilter, setBranchFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [currencyFilter, setCurrencyFilter] = useState('all')
   const [searchParams, setSearchParams] = useSearchParams()
   const [quickFilter, setQuickFilter] = useState<'rusticated' | 'pending' | 'excess' | 'paid' | null>(null)
   
@@ -178,7 +193,7 @@ export default function AdminStudents() {
   const [page, setPage] = useState(1)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const { addToast, logActivity } = useApp()
-  const { students, source, refreshStudents } = useStudents()
+  const { students, refreshStudents, loadError, loading } = useStudents()
 
   const branches = useMemo(() => {
     const set = new Set<string>()
@@ -200,93 +215,139 @@ export default function AdminStudents() {
       const matchesYear   = yearFilter   === 'all' || s.course   === yearFilter
       const matchesBranch = branchFilter === 'all' || s.branch   === branchFilter
       const matchesStatus = statusFilter === 'all' || s.status   === statusFilter
+      const matchesCurrency = currencyFilter === 'all' || normalizeCurrency(s.currency) === currencyFilter
       const matchesQuick  =
         !quickFilter ||
         (quickFilter === 'rusticated' && s.status === 'Rusticated') ||
-        (quickFilter === 'pending'    && s.pendingFee > 0) ||
-        (quickFilter === 'excess'     && s.pendingFee < 0) ||
-        (quickFilter === 'paid'       && s.pendingFee <= 0 && s.totalFee > 0)
+        (quickFilter === 'pending'    && listFees(s).pending > 0) ||
+        (quickFilter === 'excess'     && listFees(s).pending < 0) ||
+        (quickFilter === 'paid'       && listFees(s).pending <= 0 && listFees(s).fixed > 0)
 
       const matchesUni = !filterUniversity || s.university === filterUniversity
       const matchesSes = !filterSession || s.session === filterSession
 
-      return matchesSearch && matchesYear && matchesBranch && matchesStatus && matchesQuick && matchesUni && matchesSes
+      return matchesSearch && matchesYear && matchesBranch && matchesStatus && matchesCurrency && matchesQuick && matchesUni && matchesSes
     })
-  }, [students, search, yearFilter, branchFilter, statusFilter, quickFilter, filterUniversity, filterSession])
+  }, [students, search, yearFilter, branchFilter, statusFilter, currencyFilter, quickFilter, filterUniversity, filterSession])
 
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE) || 1
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
   const stats = useMemo(() => {
     const total = filtered.length
-    const paid = filtered.filter(s => s.pendingFee <= 0 && s.totalFee > 0).length
-    const pending = filtered.filter(s => s.pendingFee > 0).length
+    const paid = filtered.filter(s => listFees(s).pending <= 0 && listFees(s).fixed > 0).length
+    const pending = filtered.filter(s => listFees(s).pending > 0).length
     const rusticated = filtered.filter(s => s.status === 'Rusticated').length
     return { total, paid, pending, rusticated }
   }, [filtered])
 
   const handleDelete = async () => {
-    if (deleteId) {
-      const target = students.find(s => s.id === deleteId)
-      try {
-        if (source === 'api' && localStorage.getItem('feeflow-token')) {
-          await apiRequest(`/api/students/${deleteId}`, { method: 'DELETE' })
-        }
-        deleteStudent(deleteId)
-        await refreshStudents()
-        await logActivity('DELETE_STUDENT', `Deleted student: ${target?.name || deleteId} (${target?.sdmId || ''})`)
-        addToast({ title: 'Student deleted', description: 'Student record removed.', variant: 'success' })
-      } catch {
-        addToast({ title: 'Delete failed', description: 'Could not delete student from server.', variant: 'error' })
-      }
-      setDeleteId(null)
+    if (!deleteId) return
+    const target = students.find((s) => s.id === deleteId)
+    const apiKey = target ? resolveStudentApiKey(target, deleteId) : deleteId
+    try {
+      await apiRequest(`/api/students/${encodeURIComponent(apiKey)}`, { method: 'DELETE' })
+      await refreshStudents()
+      await logActivity('DELETE_STUDENT', `Deleted student: ${target?.name || deleteId} (${target?.sdmId || ''})`)
+      addToast({ title: 'Student deleted', description: 'Student record removed.', variant: 'success' })
+    } catch {
+      addToast({ title: 'Delete failed', description: 'Could not delete student from server.', variant: 'error' })
     }
+    setDeleteId(null)
   }
 
-  // ── Drag-to-scroll ────────────────────────────────────────────────────────
+  const [filtersOpen, setFiltersOpen] = useState(false)
+
+  // ── Drag-to-scroll (hold mouse and slide left/right) ──────────────────────
   const tableRef = useRef<HTMLDivElement>(null)
-  const dragState = useRef({ active: false, startX: 0, scrollLeft: 0 })
+  const dragState = useRef({ active: false, startX: 0, scrollLeft: 0, moved: false })
 
   const onMouseDown = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    // Don't hijack clicks on interactive elements
-    const tag = (e.target as HTMLElement).closest('button, a, select, input, [role="menuitem"]')
+    if (e.button !== 0) return
+    const tag = (e.target as HTMLElement).closest('button, a, select, input, [role="menuitem"], [data-no-drag]')
     if (tag) return
     const el = tableRef.current
     if (!el) return
-    dragState.current = { active: true, startX: e.pageX - el.offsetLeft, scrollLeft: el.scrollLeft }
+    dragState.current = {
+      active: true,
+      startX: e.clientX,
+      scrollLeft: el.scrollLeft,
+      moved: false,
+    }
     el.style.cursor = 'grabbing'
     el.style.userSelect = 'none'
   }, [])
 
-  const onMouseMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    if (!dragState.current.active) return
-    const el = tableRef.current
-    if (!el) return
-    const x = e.pageX - el.offsetLeft
-    const walk = (x - dragState.current.startX) * 1.2
-    el.scrollLeft = dragState.current.scrollLeft - walk
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      if (!dragState.current.active) return
+      const el = tableRef.current
+      if (!el) return
+      const dx = e.clientX - dragState.current.startX
+      if (Math.abs(dx) > 3) dragState.current.moved = true
+      el.scrollLeft = dragState.current.scrollLeft - dx
+    }
+    const onUp = () => {
+      if (!dragState.current.active) return
+      dragState.current.active = false
+      const el = tableRef.current
+      if (el) {
+        el.style.cursor = ''
+        el.style.userSelect = ''
+      }
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
   }, [])
 
-  const onMouseUp = useCallback(() => {
-    dragState.current.active = false
-    const el = tableRef.current
-    if (!el) return
-    el.style.cursor = ''
-    el.style.userSelect = ''
-  }, [])
+  const hasActiveFilters =
+    !!quickFilter ||
+    !!search ||
+    yearFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    branchFilter !== 'all' ||
+    currencyFilter !== 'all' ||
+    !!filterUniversity ||
+    !!filterSession
+
+  const clearFilters = () => {
+    setSearch('')
+    setYearFilter('all')
+    setStatusFilter('all')
+    setBranchFilter('all')
+    setCurrencyFilter('all')
+    setSearchParams({})
+    setPage(1)
+  }
 
   return (
-    <div className="space-y-6">
-      {/* ── Header ── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-5">
-        <div>
-          <Breadcrumb items={[{ label: 'Students' }]} />
-          <h1 className="text-3xl font-black mt-2 tracking-tight text-slate-900 dark:text-white">Student Management</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Mari State University roster · Manage billing, fixed packages, and installment receipts
-          </p>
+    <div className="flex flex-col gap-2.5 -mt-1">
+      {/* Compact toolbar */}
+      <div className="flex flex-wrap items-center gap-2 justify-between">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+          <h1 className="text-lg font-bold tracking-tight shrink-0">Students</h1>
+          <div className="flex items-center gap-1.5 text-[11px]">
+            <span className="inline-flex items-center gap-1 rounded-md bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 font-semibold">
+              <Users className="h-3 w-3" /> {stats.total}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 font-semibold">
+              <CheckCircle2 className="h-3 w-3" /> {stats.paid} paid
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 px-2 py-0.5 font-semibold">
+              <Clock className="h-3 w-3" /> {stats.pending} due
+            </span>
+            {stats.rusticated > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 px-2 py-0.5 font-semibold">
+                <AlertOctagon className="h-3 w-3" /> {stats.rusticated}
+              </span>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2">
           <ExportButtons
             data={filtered}
             allData={students}
@@ -294,248 +355,202 @@ export default function AdminStudents() {
             headers={EXPORT_HEADERS}
             transformRow={buildExportRow}
           />
-          <Button asChild className="shadow-md bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition-all duration-200">
-            <Link to="/admin/students/add"><Plus className="h-4.5 w-4.5 mr-2 stroke-[2.5]" /> Add Student</Link>
+          <Button asChild size="sm" className="h-8">
+            <Link to="/admin/students/add"><Plus className="h-3.5 w-3.5 mr-1" /> Add</Link>
           </Button>
         </div>
       </div>
 
-      {/* ── Stats Overview Banner ── */}
-      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-        <Card className="bg-gradient-to-br from-indigo-500/5 to-indigo-500/10 border-indigo-500/10 dark:border-indigo-500/20 shadow-sm relative overflow-hidden group">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider"> Roster Size</p>
-              <h3 className="text-2xl font-black mt-1 text-slate-800 dark:text-slate-150">{stats.total}</h3>
-            </div>
-            <div className="h-10 w-10 rounded-lg bg-indigo-500/10 dark:bg-indigo-400/10 flex items-center justify-center text-indigo-600 dark:text-indigo-400 group-hover:scale-110 transition-transform duration-200"><Users className="h-5 w-5" /></div>
-          </CardContent>
-        </Card>
-        
-        <Card className="bg-gradient-to-br from-emerald-500/5 to-emerald-500/10 border-emerald-500/10 dark:border-emerald-500/20 shadow-sm relative overflow-hidden group">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Fully Paid</p>
-              <h3 className="text-2xl font-black mt-1 text-slate-800 dark:text-slate-150">{stats.paid}</h3>
-            </div>
-            <div className="h-10 w-10 rounded-lg bg-emerald-500/10 dark:bg-emerald-400/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition-transform duration-200"><CheckCircle2 className="h-5 w-5" /></div>
-          </CardContent>
-        </Card>
+      {loadError && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 px-3 py-2 text-xs flex items-center justify-between gap-2">
+          <span className="text-amber-900 dark:text-amber-200">{loadError}</span>
+          <Button variant="outline" size="sm" className="h-7" onClick={() => void refreshStudents()} disabled={loading}>
+            Retry
+          </Button>
+        </div>
+      )}
 
-        <Card className="bg-gradient-to-br from-amber-500/5 to-amber-500/10 border-amber-500/10 dark:border-amber-500/20 shadow-sm relative overflow-hidden group">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Dues Pending</p>
-              <h3 className="text-2xl font-black mt-1 text-slate-800 dark:text-slate-150">{stats.pending}</h3>
-            </div>
-            <div className="h-10 w-10 rounded-lg bg-amber-500/10 dark:bg-amber-400/10 flex items-center justify-center text-amber-600 dark:text-amber-400 group-hover:scale-110 transition-transform duration-200"><Clock className="h-5 w-5" /></div>
-          </CardContent>
-        </Card>
+      {/* Search + quick filters + toggle */}
+      <div className="flex flex-col gap-2 rounded-lg border bg-card px-2.5 py-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[180px] max-w-sm">
+            <Filter className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <SearchInput
+              value={search}
+              onChange={(v) => { setSearch(v); setPage(1) }}
+              placeholder="Search name, SDM, branch…"
+              className="w-full pl-8 h-8 text-sm"
+            />
+          </div>
 
-        <Card className="bg-gradient-to-br from-rose-500/5 to-rose-500/10 border-rose-500/10 dark:border-rose-500/20 shadow-sm relative overflow-hidden group">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider">Rusticated</p>
-              <h3 className="text-2xl font-black mt-1 text-slate-800 dark:text-slate-150">{stats.rusticated}</h3>
-            </div>
-            <div className="h-10 w-10 rounded-lg bg-rose-500/10 dark:bg-rose-400/10 flex items-center justify-center text-rose-600 dark:text-rose-400 group-hover:scale-110 transition-transform duration-200"><AlertOctagon className="h-5 w-5" /></div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* ── Filters Card ── */}
-      <Card className="border border-slate-100 dark:border-slate-800/80 shadow-sm">
-        <CardContent className="p-5 space-y-4">
-          {/* Row 1: Search + Quick filter pills */}
-          <div className="flex flex-col md:flex-row gap-4 justify-between items-start md:items-center">
-            <div className="relative flex-1 w-full max-w-md">
-              <Filter className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <SearchInput
-                value={search}
-                onChange={(v) => { setSearch(v); setPage(1) }}
-                placeholder="Search by name, SDM ID, branch, counselor..."
-                className="w-full pl-9 h-10 bg-muted/30 focus:bg-background transition-all duration-200 border-slate-200 dark:border-slate-800"
-              />
-            </div>
-
-            {/* Quick-filter pills */}
-            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-              <button
-                id="quick-filter-rusticated"
-                onClick={() => {
-                  const isCur = quickFilter === 'rusticated'
-                  setSearchParams(isCur ? {} : { filter: 'rusticated' })
-                  setPage(1)
-                }}
-                className={[
-                  'inline-flex items-center gap-1.5 h-10 px-4 rounded-md border text-sm font-semibold transition-all duration-200 cursor-pointer shadow-sm',
-                  quickFilter === 'rusticated'
-                    ? 'bg-rose-600 border-rose-600 text-white hover:bg-rose-700'
-                    : 'bg-background border-slate-200 dark:border-slate-800 text-muted-foreground hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 dark:hover:bg-rose-950/20',
-                ].join(' ')}
-              >
-                <span className={['h-2 w-2 rounded-full', quickFilter === 'rusticated' ? 'bg-white' : 'bg-rose-500'].join(' ')} />
-                Rusticated
-              </button>
-
-              <button
-                id="quick-filter-pending-fee"
-                onClick={() => {
-                  const isCur = quickFilter === 'pending'
-                  setSearchParams(isCur ? {} : { filter: 'pending' })
-                  setPage(1)
-                }}
-                className={[
-                  'inline-flex items-center gap-1.5 h-10 px-4 rounded-md border text-sm font-semibold transition-all duration-200 cursor-pointer shadow-sm',
-                  quickFilter === 'pending'
-                    ? 'bg-amber-600 border-amber-600 text-white hover:bg-amber-700'
-                    : 'bg-background border-slate-200 dark:border-slate-800 text-muted-foreground hover:bg-amber-50 hover:border-amber-200 hover:text-amber-600 dark:hover:bg-amber-950/20',
-                ].join(' ')}
-              >
-                <span className={['h-2 w-2 rounded-full', quickFilter === 'pending' ? 'bg-white' : 'bg-amber-500'].join(' ')} />
-                Pending Fee
-              </button>
-
-              <button
-                id="quick-filter-excess-amount"
-                onClick={() => {
-                  const isCur = quickFilter === 'excess'
-                  setSearchParams(isCur ? {} : { filter: 'excess' })
-                  setPage(1)
-                }}
-                className={[
-                  'inline-flex items-center gap-1.5 h-10 px-4 rounded-md border text-sm font-semibold transition-all duration-200 cursor-pointer shadow-sm',
-                  quickFilter === 'excess'
-                    ? 'bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700'
-                    : 'bg-background border-slate-200 dark:border-slate-800 text-muted-foreground hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600 dark:hover:bg-indigo-950/20',
-                ].join(' ')}
-              >
-                <span className={['h-2 w-2 rounded-full', quickFilter === 'excess' ? 'bg-white' : 'bg-indigo-500'].join(' ')} />
-                Excess Amount
-              </button>
-
-              {(quickFilter || search || yearFilter !== 'all' || statusFilter !== 'all' || branchFilter !== 'all' || filterUniversity || filterSession) && (
+          <div className="flex flex-wrap items-center gap-1">
+            {([
+              { key: 'pending' as const, label: 'Pending', active: 'bg-amber-600 border-amber-600 text-white', idle: 'hover:bg-amber-50 hover:text-amber-700' },
+              { key: 'excess' as const, label: 'Excess', active: 'bg-indigo-600 border-indigo-600 text-white', idle: 'hover:bg-indigo-50 hover:text-indigo-700' },
+              { key: 'rusticated' as const, label: 'Rusticated', active: 'bg-rose-600 border-rose-600 text-white', idle: 'hover:bg-rose-50 hover:text-rose-700' },
+              { key: 'paid' as const, label: 'Paid', active: 'bg-emerald-600 border-emerald-600 text-white', idle: 'hover:bg-emerald-50 hover:text-emerald-700' },
+            ]).map((pill) => {
+              const active = quickFilter === pill.key
+              return (
                 <button
+                  key={pill.key}
+                  type="button"
                   onClick={() => {
-                    setSearch('')
-                    setYearFilter('all')
-                    setStatusFilter('all')
-                    setBranchFilter('all')
-                    setSearchParams({})
+                    const isCur = quickFilter === pill.key
+                    setSearchParams(isCur ? {} : { filter: pill.key })
                     setPage(1)
                   }}
-                  className="h-10 px-3 text-xs text-muted-foreground hover:text-rose-600 transition-colors font-medium underline underline-offset-4 cursor-pointer"
+                  className={[
+                    'h-7 px-2.5 rounded-md border text-[11px] font-semibold transition-colors',
+                    active ? pill.active : `bg-background text-muted-foreground ${pill.idle}`,
+                  ].join(' ')}
                 >
-                  Clear all filters
+                  {pill.label}
                 </button>
-              )}
-            </div>
+              )
+            })}
           </div>
 
-          {/* Row 2: Dropdown filters */}
-          <div className="flex flex-wrap items-center gap-3 border-t pt-4 border-slate-100 dark:border-slate-800/60">
-            <div className="flex flex-wrap gap-2.5 items-center w-full md:w-auto">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1"
+            onClick={() => setFiltersOpen((v) => !v)}
+          >
+            Filters
+            {filtersOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </Button>
+
+          {hasActiveFilters && (
+            <button type="button" onClick={clearFilters} className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-rose-600">
+              Clear
+            </button>
+          )}
+
+          <span className="text-[11px] text-muted-foreground ml-auto tabular-nums">
+            {filtered.length} results
+          </span>
+        </div>
+
+        {filtersOpen && (
+          <div className="flex flex-wrap gap-2 border-t pt-2">
+            <select
+              value={yearFilter}
+              onChange={(e) => { setYearFilter(e.target.value); setPage(1) }}
+              className="h-8 rounded-md border bg-background px-2 text-xs"
+            >
+              <option value="all">All Years</option>
+              <option value="2nd Year">2nd Year</option>
+              <option value="3rd Year">3rd Year</option>
+              <option value="4th Year">4th Year</option>
+              <option value="5th Year">5th Year</option>
+              <option value="6th Year">6th Year</option>
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
+              className="h-8 rounded-md border bg-background px-2 text-xs"
+            >
+              <option value="all">All Status</option>
+              <option value="Studying">Studying</option>
+              <option value="Rusticated">Rusticated</option>
+              <option value="Withdrawn">Withdrawn</option>
+              <option value="Passed Out">Passed Out</option>
+            </select>
+            <select
+              value={currencyFilter}
+              onChange={(e) => { setCurrencyFilter(e.target.value); setPage(1) }}
+              className="h-8 rounded-md border bg-background px-2 text-xs"
+            >
+              <option value="all">All Currencies</option>
+              {SUPPORTED_CURRENCIES.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+            {branches.length > 0 && (
               <select
-                value={yearFilter}
-                onChange={(e) => { setYearFilter(e.target.value); setPage(1) }}
-                className="h-10 rounded-md border border-slate-200 dark:border-slate-800 bg-background px-3 text-sm font-medium shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all duration-200 w-full sm:w-40 cursor-pointer"
+                value={branchFilter}
+                onChange={(e) => { setBranchFilter(e.target.value); setPage(1) }}
+                className="h-8 rounded-md border bg-background px-2 text-xs max-w-[200px]"
               >
-                <option value="all">All Years</option>
-                <option value="2nd Year">2nd Year</option>
-                <option value="3rd Year">3rd Year</option>
-                <option value="4th Year">4th Year</option>
-                <option value="5th Year">5th Year</option>
-                <option value="6th Year">6th Year</option>
+                <option value="all">All Branches</option>
+                {branches.map((b) => <option key={b} value={b}>{b}</option>)}
               </select>
-
-              <select
-                value={statusFilter}
-                onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-                className="h-10 rounded-md border border-slate-200 dark:border-slate-800 bg-background px-3 text-sm font-medium shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all duration-200 w-full sm:w-40 cursor-pointer"
-              >
-                <option value="all">All Status</option>
-                <option value="Studying">Studying</option>
-                <option value="Rusticated">Rusticated</option>
-                <option value="Withdrawn">Withdrawn</option>
-                <option value="Passed Out">Passed Out</option>
-              </select>
-
-              {branches.length > 0 && (
-                <select
-                  value={branchFilter}
-                  onChange={(e) => { setBranchFilter(e.target.value); setPage(1) }}
-                  className="h-10 rounded-md border border-slate-200 dark:border-slate-800 bg-background px-3 text-sm font-medium shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all duration-200 w-full sm:w-56 cursor-pointer"
-                >
-                  <option value="all">All Branches / Teams</option>
-                  {branches.map(b => <option key={b} value={b}>{b}</option>)}
-                </select>
-              )}
-            </div>
-
-            {/* Live result count */}
-            <span className="text-xs font-semibold text-muted-foreground ml-auto bg-muted/65 px-2.5 py-1 rounded-md border">
-              {filtered.length.toLocaleString()} result{filtered.length !== 1 ? 's' : ''}
-            </span>
+            )}
           </div>
-        </CardContent>
-      </Card>
+        )}
+      </div>
 
-      {/* ── Table ── */}
-      <Card>
-        <CardContent className="p-0">
-          {/* Bounded-height container: scrollbar always in viewport, drag to scroll horizontally */}
+      {/* Mobile cards */}
+      <div className="md:hidden space-y-2">
+        {paginated.length === 0 ? (
+          <Card><CardContent className="p-6 text-center text-sm text-muted-foreground">No students found.</CardContent></Card>
+        ) : paginated.map((s) => {
+          const sdmDisplay = s.sdmId.replace('rus-sdm-', '')
+          const { fixed, received, pending, currency: cur } = listFees(s)
+          return (
+            <Card key={s.id}>
+              <CardContent className="p-3 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <Link to={`/admin/students/${studentRouteId(s)}`} className="font-semibold text-sm truncate block">{s.name}</Link>
+                    <div className="text-[10px] font-mono text-muted-foreground">ID: {sdmDisplay} · {cur}</div>
+                  </div>
+                  <Badge className="text-[10px] shrink-0">{s.status || 'Studying'}</Badge>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
+                  <div className="rounded bg-muted/40 p-1.5"><div className="text-muted-foreground">Fixed</div><div className="font-bold">{formatStudentAmount(fixed, cur)}</div></div>
+                  <div className="rounded bg-emerald-500/5 p-1.5"><div className="text-muted-foreground">Recv</div><div className="font-bold text-emerald-600">{formatStudentAmount(received, cur)}</div></div>
+                  <div className="rounded bg-amber-500/5 p-1.5"><div className="text-muted-foreground">Pend</div><div className={`font-bold ${pending < 0 ? 'text-blue-600' : 'text-amber-600'}`}>{formatStudentAmount(pending, cur)}</div></div>
+                </div>
+                <div className="flex gap-2">
+                  <Button asChild variant="outline" size="sm" className="flex-1 h-9"><Link to={`/admin/students/${studentRouteId(s)}`}>View</Link></Button>
+                  <Button asChild size="sm" className="flex-1 h-9"><Link to={`/admin/students/${studentRouteId(s)}/fees`}>Fees</Link></Button>
+                </div>
+              </CardContent>
+            </Card>
+          )
+        })}
+      </div>
+
+      {/* Desktop table — drag horizontally */}
+      <Card className="hidden md:flex md:flex-col overflow-hidden flex-1 min-h-0">
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b bg-muted/30 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <MoveHorizontal className="h-3.5 w-3.5" />
+            Hold left mouse button and drag to scroll the list left / right
+          </span>
+          <span className="tabular-nums">{filtered.length} students</span>
+        </div>
+        <CardContent className="p-0 flex-1 min-h-0">
           <div
             ref={tableRef}
-            className="overflow-x-auto overflow-y-auto cursor-grab active:cursor-grabbing"
-            style={{ maxHeight: 'calc(100vh - 220px)', minHeight: '300px' }}
+            className="overflow-x-auto overflow-y-auto cursor-grab select-none"
+            style={{ height: 'calc(100vh - 210px)', minHeight: '320px' }}
             onMouseDown={onMouseDown}
-            onMouseMove={onMouseMove}
-            onMouseUp={onMouseUp}
-            onMouseLeave={onMouseUp}
           >
             <Table>
-              <TableHeader className="sticky top-0 z-10 bg-background/95 backdrop-blur-sm border-b">
-                <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead className="w-12 text-center font-bold text-slate-800 dark:text-slate-200">#</TableHead>
-                  <TableHead className="font-bold text-slate-800 dark:text-slate-200">Student Details</TableHead>
-                  <TableHead className="hidden sm:table-cell font-bold text-slate-800 dark:text-slate-200">Session</TableHead>
-                  <TableHead className="hidden sm:table-cell font-bold text-slate-800 dark:text-slate-200">Year</TableHead>
-                  <TableHead className="hidden md:table-cell font-bold text-slate-800 dark:text-slate-200">Course</TableHead>
-                  <TableHead className="hidden lg:table-cell font-bold text-slate-800 dark:text-slate-200">Branch / Counselor</TableHead>
-                  <TableHead className="hidden lg:table-cell font-bold text-slate-800 dark:text-slate-200">Mode</TableHead>
-                  {/* USD Fees */}
-                  <TableHead className="text-center hidden xl:table-cell font-bold" colSpan={3}>
-                    <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">Fee Details (USD)</span>
-                  </TableHead>
-                  {/* Rate + INR */}
-                  <TableHead className="text-center hidden xl:table-cell font-bold" colSpan={2}>
-                    <span className="text-xs font-bold text-violet-600 dark:text-violet-400">INR Rates</span>
-                  </TableHead>
-                  <TableHead className="font-bold text-slate-800 dark:text-slate-200">Status</TableHead>
-                  <TableHead className="w-12" />
-                </TableRow>
-                {/* Sub-header for fee columns */}
-                <TableRow className="bg-muted/20 text-xs text-muted-foreground hover:bg-muted/20 border-b">
-                  <TableHead />
-                  <TableHead />
-                  <TableHead className="hidden sm:table-cell" />
-                  <TableHead className="hidden sm:table-cell" />
-                  <TableHead className="hidden md:table-cell" />
-                  <TableHead className="hidden lg:table-cell" />
-                  <TableHead className="hidden lg:table-cell" />
-                  <TableHead className="hidden xl:table-cell text-right font-semibold text-indigo-600/70">Fixed Package</TableHead>
-                  <TableHead className="hidden xl:table-cell text-right font-semibold text-indigo-600/70">Total Received</TableHead>
-                  <TableHead className="hidden xl:table-cell text-right font-semibold text-indigo-600/70">Dues Pending</TableHead>
-                  <TableHead className="hidden xl:table-cell text-right font-semibold text-violet-600/70">Rate (₹/$)</TableHead>
-                  <TableHead className="hidden xl:table-cell text-right font-semibold text-violet-600/70">Total INR</TableHead>
-                  <TableHead />
-                  <TableHead />
+              <TableHeader className="sticky top-0 z-10 bg-background/95 backdrop-blur-sm border-b shadow-sm">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-10 text-center text-xs h-9">#</TableHead>
+                  <TableHead className="text-xs h-9 sticky left-0 z-[2] bg-background/95 min-w-[180px]">Student</TableHead>
+                  <TableHead className="text-xs h-9 whitespace-nowrap">Session</TableHead>
+                  <TableHead className="text-xs h-9 whitespace-nowrap">Year</TableHead>
+                  <TableHead className="text-xs h-9 whitespace-nowrap">Course</TableHead>
+                  <TableHead className="text-xs h-9 whitespace-nowrap">Branch / Counselor</TableHead>
+                  <TableHead className="text-xs h-9">Mode</TableHead>
+                  <TableHead className="text-xs h-9 text-right text-indigo-600">Fixed</TableHead>
+                  <TableHead className="text-xs h-9 text-right text-indigo-600">Received</TableHead>
+                  <TableHead className="text-xs h-9 text-right text-indigo-600">Pending</TableHead>
+                  <TableHead className="text-xs h-9">Status</TableHead>
+                  <TableHead className="w-10 h-9" />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {paginated.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={13} className="h-36 text-center text-muted-foreground font-medium">
+                    <TableCell colSpan={12} className="h-28 text-center text-muted-foreground text-sm">
                       No students found matching your filters.
                     </TableCell>
                   </TableRow>
@@ -543,128 +558,97 @@ export default function AdminStudents() {
                   paginated.map((s, i) => {
                     const globalIdx = (page - 1) * PAGE_SIZE + i
                     const sdmDisplay = s.sdmId.replace('rus-sdm-', '')
-                    const rate      = getRate(s)
-                    const totalINR  = getTotalINR(s)
+                    const { fixed, received, pending, currency: cur } = listFees(s)
 
                     return (
-                      <TableRow key={s.id} className="hover:bg-indigo-50/15 dark:hover:bg-slate-800/10 transition-colors duration-150 border-b border-slate-100 dark:border-slate-800/50">
-                        <TableCell className="text-center text-xs text-muted-foreground/80 font-mono font-semibold">
+                      <TableRow key={s.id} className="h-11 hover:bg-muted/40">
+                        <TableCell className="text-center text-[11px] text-muted-foreground font-mono py-1.5">
                           {globalIdx + 1}
                         </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-3">
-                            <Avatar className="h-9 w-9 shrink-0 shadow-sm border border-slate-200 dark:border-slate-800">
-                              <AvatarFallback className="text-xs bg-indigo-50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-400 font-bold">
+                        <TableCell className="py-1.5 sticky left-0 z-[1] bg-background/95 group-hover:bg-muted/40 min-w-[180px]">
+                          <div className="flex items-center gap-2">
+                            <Avatar className="h-7 w-7 shrink-0">
+                              <AvatarFallback className="text-[10px] bg-indigo-50 text-indigo-600 font-bold">
                                 {getInitials(s.name)}
                               </AvatarFallback>
                             </Avatar>
-                            <div>
+                            <div className="min-w-0">
                               <Link
-                                to={`/admin/students/${s.id}`}
-                                className="font-bold text-sm text-slate-800 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors whitespace-nowrap block"
+                                to={`/admin/students/${studentRouteId(s)}`}
+                                className="font-semibold text-xs hover:text-primary truncate block"
+                                data-no-drag
                               >
                                 {s.name}
                               </Link>
-                              <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground mt-0.5 bg-muted/60 px-1.5 py-0.5 rounded border border-border/60">
-                                ID: {sdmDisplay}
-                              </span>
+                              <span className="font-mono text-[10px] text-muted-foreground">{sdmDisplay}</span>
                             </div>
                           </div>
                         </TableCell>
-                        <TableCell className="hidden sm:table-cell text-xs text-slate-600 dark:text-slate-400 font-medium whitespace-nowrap">{s.session}</TableCell>
-                        <TableCell className="hidden sm:table-cell">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 whitespace-nowrap">
+                        <TableCell className="text-xs whitespace-nowrap py-1.5 text-muted-foreground">{s.session}</TableCell>
+                        <TableCell className="py-1.5">
+                          <span className="text-[10px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 px-1.5 py-0.5 rounded">
                             {getYearLabel(s.session)}
                           </span>
                         </TableCell>
-                        <TableCell className="hidden md:table-cell">
-                          <Badge variant="secondary" className="text-xs font-semibold px-2 py-0.5 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                            {s.course}
-                          </Badge>
+                        <TableCell className="py-1.5">
+                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0">{s.course}</Badge>
                         </TableCell>
-                        <TableCell className="hidden lg:table-cell">
-                          <div className="text-xs">
-                            <div className="font-bold text-slate-700 dark:text-slate-300 truncate max-w-[160px]">{s.branch || '—'}</div>
-                            {s.counsellor && (
-                              <div className="text-muted-foreground truncate max-w-[160px] mt-0.5">{s.counsellor}</div>
-                            )}
-                          </div>
+                        <TableCell className="py-1.5 text-xs max-w-[140px]">
+                          <div className="font-medium truncate">{s.branch || '—'}</div>
+                          {s.counsellor && <div className="text-[10px] text-muted-foreground truncate">{s.counsellor}</div>}
                         </TableCell>
-                        <TableCell className="hidden lg:table-cell">
-                          <Badge variant="outline" className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0">
+                        <TableCell className="py-1.5">
+                          <span className="text-[10px] uppercase font-bold tracking-wide text-muted-foreground">
                             {s.packageType === 'one-time' ? 'Package' : 'Yearly'}
-                          </Badge>
+                          </span>
                         </TableCell>
-
-                        {/* Simple Fee Details (USD) */}
-                        <TableCell className="hidden xl:table-cell text-right text-xs font-bold font-mono text-slate-800 dark:text-slate-100">
-                          {s.totalFee ? `$${s.totalFee.toLocaleString()}` : '—'}
+                        <TableCell className="text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap">
+                          {formatStudentAmount(fixed, cur)}
                         </TableCell>
-                        <TableCell className="hidden xl:table-cell text-right text-xs font-bold font-mono text-emerald-600 dark:text-emerald-400">
-                          {s.paidFee ? (
-                            <span className="bg-emerald-500/5 dark:bg-emerald-400/10 px-2 py-1 rounded border border-emerald-500/10">
-                              {`$${s.paidFee.toLocaleString()}`}
-                            </span>
+                        <TableCell className="text-right text-xs font-mono font-semibold text-emerald-600 py-1.5 whitespace-nowrap">
+                          {formatStudentAmount(received, cur)}
+                        </TableCell>
+                        <TableCell className="text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap">
+                          {pending > 0 ? (
+                            <span className="text-amber-600">{formatStudentAmount(pending, cur)}</span>
+                          ) : pending < 0 ? (
+                            <span className="text-blue-600">{formatStudentAmount(pending, cur)}</span>
+                          ) : fixed ? (
+                            <span className="text-emerald-600" title="Fully paid">✓</span>
                           ) : '—'}
                         </TableCell>
-                        <TableCell className="hidden xl:table-cell text-right text-xs font-bold font-mono">
-                          {s.pendingFee > 0 ? (
-                            <span className="bg-amber-500/5 dark:bg-amber-400/10 text-amber-600 dark:text-amber-400 px-2 py-1 rounded border border-amber-500/10">
-                              {`$${s.pendingFee.toLocaleString()}`}
-                            </span>
-                          ) : s.pendingFee < 0 ? (
-                            <span className="bg-indigo-500/5 dark:bg-indigo-400/10 text-indigo-600 dark:text-indigo-400 px-2 py-1 rounded border border-indigo-500/10">
-                              {`-$${Math.abs(s.pendingFee).toLocaleString()}`}
-                            </span>
-                          ) : s.totalFee ? (
-                            <span className="inline-flex items-center justify-center h-5 w-5 bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 rounded-full font-bold text-[10px]" title="Fully Cleared">
-                              ✓
-                            </span>
-                          ) : '—'}
-                        </TableCell>
-
-                        {/* Rate & INR */}
-                        <TableCell className="hidden xl:table-cell text-right text-xs font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                          {rate ? `₹${rate.toFixed(2)}` : '—'}
-                        </TableCell>
-                        <TableCell className="hidden xl:table-cell text-right text-xs font-bold font-mono text-violet-600 dark:text-violet-400">
-                          {totalINR > 0 ? (
-                            <span className="bg-violet-500/5 dark:bg-violet-400/10 px-2 py-1 rounded border border-violet-500/10">
-                              {`₹${totalINR.toLocaleString('en-IN')}`}
-                            </span>
-                          ) : '—'}
-                        </TableCell>
-
-                        <TableCell>
+                        <TableCell className="py-1.5">
                           <Badge
                             className={[
-                              'text-xs font-bold px-2.5 py-0.5 rounded-full border-0',
-                              s.status === 'Rusticated' ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400' :
-                              s.status === 'Withdrawn' ? 'bg-slate-500/10 text-slate-600 dark:text-slate-400' :
-                              s.status === 'Passed Out' ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400' :
-                              'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                              'text-[10px] font-bold px-2 py-0 border-0',
+                              s.status === 'Rusticated' ? 'bg-rose-500/10 text-rose-600' :
+                              s.status === 'Withdrawn' ? 'bg-slate-500/10 text-slate-600' :
+                              s.status === 'Passed Out' ? 'bg-blue-500/10 text-blue-600' :
+                              'bg-emerald-500/10 text-emerald-600',
                             ].join(' ')}
                           >
                             {s.status || 'Studying'}
                           </Badge>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="py-1.5" data-no-drag>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-slate-100 dark:hover:bg-slate-800"><MoreHorizontal className="h-4 w-4 text-muted-foreground" /></Button>
+                              <Button variant="ghost" size="icon" className="h-8 w-8">
+                                <MoreHorizontal className="h-4 w-4" />
+                              </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-40 border border-slate-100 dark:border-slate-800/80 shadow-md">
-                              <DropdownMenuItem asChild className="cursor-pointer">
-                                <Link to={`/admin/students/${s.id}`}><Eye className="h-4 w-4 mr-2" /> View Details</Link>
+                            <DropdownMenuContent align="end" className="w-40">
+                              <DropdownMenuItem asChild>
+                                <Link to={`/admin/students/${studentRouteId(s)}`}><Eye className="h-4 w-4 mr-2" /> View</Link>
                               </DropdownMenuItem>
-                              <DropdownMenuItem asChild className="cursor-pointer">
-                                <Link to={`/admin/students/${s.id}/edit`}><Pencil className="h-4 w-4 mr-2" /> Edit Details</Link>
+                              <DropdownMenuItem asChild>
+                                <Link to={`/admin/students/${studentRouteId(s)}/edit`}><Pencil className="h-4 w-4 mr-2" /> Edit</Link>
                               </DropdownMenuItem>
-                              <DropdownMenuItem asChild className="cursor-pointer">
-                                <Link to={`/admin/students/${s.id}/fees`}><IndianRupee className="h-4 w-4 mr-2" /> Update Fee</Link>
+                              <DropdownMenuItem asChild>
+                                <Link to={`/admin/students/${studentRouteId(s)}/fees`}><IndianRupee className="h-4 w-4 mr-2" /> Fees</Link>
                               </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => setDeleteId(s.id)} className="text-destructive cursor-pointer">
-                                <Trash2 className="h-4 w-4 mr-2" /> Delete Record
+                              <DropdownMenuItem onClick={() => setDeleteId(s.id)} className="text-destructive">
+                                <Trash2 className="h-4 w-4 mr-2" /> Delete
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -679,9 +663,10 @@ export default function AdminStudents() {
         </CardContent>
       </Card>
 
-      <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} totalItems={filtered.length} pageSize={PAGE_SIZE} />
+      <div className="py-1">
+        <Pagination currentPage={page} totalPages={totalPages} onPageChange={setPage} totalItems={filtered.length} pageSize={PAGE_SIZE} />
+      </div>
 
-      {/* ── Delete Dialog ── */}
       <Dialog open={!!deleteId} onOpenChange={() => setDeleteId(null)}>
         <DialogContent>
           <DialogHeader>

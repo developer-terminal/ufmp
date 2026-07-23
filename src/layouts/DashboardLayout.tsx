@@ -1,9 +1,8 @@
-import { Outlet } from 'react-router-dom'
+import { Outlet, Navigate } from 'react-router-dom'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { Navbar } from '@/components/layout/Navbar'
 import { ToastContainer } from '@/components/common/ToastContainer'
 import { useApp } from '@/context/AppContext'
-import { notifications } from '@/data/mockData'
 
 interface DashboardLayoutProps {
   navItems: { title: string; href: string; icon: string; badge?: number }[]
@@ -14,30 +13,50 @@ interface DashboardLayoutProps {
 }
 
 export function DashboardLayout({ navItems, roleLabel, userName, userRole, notificationCount }: DashboardLayoutProps) {
-  const { activeStudent, role, clearanceRequests } = useApp()
-  const displayUserName = (role === 'student' && activeStudent) ? activeStudent.name : userName
+  const { activeStudent, role, clearanceRequests, currentUser, logout, sidebarCollapsed } = useApp()
+
+  const savedRole = role || (localStorage.getItem('feeflow-role') as any)
+  const token = localStorage.getItem('feeflow-token')
+  const isValidJwt = token && token.split('.').length === 3
+
+  if (token && !isValidJwt) {
+    logout()
+    return <Navigate to="/login" replace />
+  }
+
+  if (!savedRole && !token && !currentUser) {
+    return <Navigate to="/login" replace />
+  }
+
+  const roleLabels: Record<string, string> = {
+    admin: 'Administrator',
+    'super-admin': 'Super Administrator',
+    student: 'Student',
+  }
+
+  const displayUserName =
+    role === 'student' && activeStudent
+      ? activeStudent.name
+      : currentUser?.name || userName
+
+  const displayUserRole = currentUser?.role
+    ? roleLabels[currentUser.role] || userRole
+    : userRole
 
   // Calculate dynamic notifications count if role is student
   let displayNotificationCount = notificationCount
   let dynamicNavItems = navItems
 
   if (role === 'student') {
-    const student = activeStudent || { id: 'student-1' }
+    const student = activeStudent
     const hasApprovedTuition = clearanceRequests.some(
-      (r) => r.studentId === student.id && r.feeType === 'Tuition Fee' && r.status === 'approved'
+      (r) => r.studentId === student?.id && r.feeType === 'Tuition Fee' && r.status === 'approved'
     )
-    const filtered = notifications.filter((n) => {
-      if (hasApprovedTuition && n.id === 'n1') return false
-      return true
-    })
-    
-    const unreadCount = filtered.filter(n => !n.read).length
-    displayNotificationCount = unreadCount
-    
-    // Override badge count of Notifications item in nav menu
+    displayNotificationCount = hasApprovedTuition ? 0 : 0
+
     dynamicNavItems = navItems.map((item) => {
       if (item.title === 'Notifications') {
-        return { ...item, badge: unreadCount }
+        return { ...item, badge: displayNotificationCount }
       }
       return item
     })
@@ -46,9 +65,9 @@ export function DashboardLayout({ navItems, roleLabel, userName, userRole, notif
   return (
     <div className="min-h-screen bg-background">
       <Sidebar navItems={dynamicNavItems} roleLabel={roleLabel} />
-      <div className="lg:pl-64">
-        <Navbar userName={displayUserName} userRole={userRole} notificationCount={displayNotificationCount} />
-        <main className="p-4 lg:p-6">
+      <div className={sidebarCollapsed ? 'lg:pl-14' : 'lg:pl-56'} style={{ transition: 'padding-left 200ms' }}>
+        <Navbar userName={displayUserName} userRole={displayUserRole} notificationCount={displayNotificationCount} />
+        <main className="p-3 lg:p-4">
           <Outlet />
         </main>
       </div>

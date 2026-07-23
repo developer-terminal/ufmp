@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { motion } from 'framer-motion'
@@ -11,7 +11,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { APP_NAME, APP_DESCRIPTION } from '@/constants'
 import { useApp } from '@/context/AppContext'
 import { useStudents } from '@/context/StudentContext'
-import { students } from '@/data/mockData'
 import { apiRequest } from '@/utils/api'
 
 interface LoginForm {
@@ -24,11 +23,24 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
-  const { setRole, setActiveStudent, addToast } = useApp()
+  const { role, setRole, setActiveStudent, setCurrentUser, addToast } = useApp()
   const { refreshStudents } = useStudents()
   const { register, handleSubmit, formState: { errors } } = useForm<LoginForm>({
     defaultValues: { sdmId: '', password: '', rememberMe: false },
   })
+
+  useEffect(() => {
+    const token = localStorage.getItem('feeflow-token')
+    const savedRole = localStorage.getItem('feeflow-role') || role
+    const isValidJwt = token && token.split('.').length === 3
+    if (isValidJwt && savedRole) {
+      navigate(savedRole === 'super-admin' ? '/super-admin' : savedRole === 'admin' ? '/admin' : '/student', { replace: true })
+    } else if (token && !isValidJwt) {
+      localStorage.removeItem('feeflow-token')
+      localStorage.removeItem('feeflow-role')
+      localStorage.removeItem('feeflow-user')
+    }
+  }, [navigate, role])
 
   const onSubmit = async (data: LoginForm) => {
     setLoading(true)
@@ -36,17 +48,23 @@ export default function LoginPage() {
     const passwordTrim = data.password.trim()
 
     try {
-      // 1. Try backend authentication
       const res = await apiRequest<{ token: string; user: any }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({
           identifier: sdmIdLower,
-          password: passwordTrim
-        })
+          password: passwordTrim,
+        }),
       })
 
       localStorage.setItem('feeflow-token', res.token)
       setRole(res.user.role)
+      setCurrentUser({
+        id: res.user.id,
+        name: res.user.name,
+        email: res.user.email,
+        role: res.user.role,
+        studentId: res.user.studentId,
+      })
       await refreshStudents()
 
       if (res.user.role === 'student' && res.user.studentId) {
@@ -58,58 +76,11 @@ export default function LoginPage() {
         addToast({ title: 'Welcome back!', description: `Logged in as ${res.user.name}`, variant: 'success' })
         navigate(res.user.role === 'super-admin' ? '/super-admin' : '/admin')
       }
-      return
     } catch (err: any) {
-      console.warn('Backend login failed, checking mock credentials fallback:', err.message)
-
-      // 2. Mock Fallback: Admins
-      if (sdmIdLower === 'admin@ruseducation.in' && passwordTrim === 'admin') {
-        setRole('admin')
-        addToast({ title: 'Welcome back!', description: 'Logged in as Administrator (Mock)', variant: 'success' })
-        navigate('/admin')
-        return
-      }
-
-      if (sdmIdLower === 'superadmin@ruseducation.in' && passwordTrim === 'superadmin') {
-        setRole('super-admin')
-        addToast({ title: 'Welcome back!', description: 'Logged in as Super Admin (Mock)', variant: 'success' })
-        navigate('/super-admin')
-        return
-      }
-
-      // Legacy credentials alias for testing
-      if (sdmIdLower === 'admin' && passwordTrim === 'admin123') {
-        setRole('admin')
-        addToast({ title: 'Welcome back!', description: 'Logged in as Administrator (Mock)', variant: 'success' })
-        navigate('/admin')
-        return
-      }
-
-      if (sdmIdLower === 'superadmin' && passwordTrim === 'super123') {
-        setRole('super-admin')
-        addToast({ title: 'Welcome back!', description: 'Logged in as Super Admin (Mock)', variant: 'success' })
-        navigate('/super-admin')
-        return
-      }
-
-      // 3. Mock Fallback: Students (SDM ID and Contact Number)
-      const foundStudent = students.find(
-        (s) => s.sdmId.toLowerCase() === sdmIdLower && s.phone.replace(/\s+/g, '') === passwordTrim.replace(/\s+/g, '')
-      )
-
-      if (foundStudent) {
-        setRole('student')
-        setActiveStudent(foundStudent)
-        addToast({ title: 'Welcome back!', description: `Logged in as ${foundStudent.name} (Mock)`, variant: 'success' })
-        navigate('/student')
-        return
-      }
-
-      // 4. Trigger alert error
       addToast({
         title: 'Login Failed',
         description: err.message || 'Invalid credentials. Please verify your SDM ID and Password.',
-        variant: 'error'
+        variant: 'error',
       })
     } finally {
       setLoading(false)

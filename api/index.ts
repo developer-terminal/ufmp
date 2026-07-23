@@ -1,31 +1,23 @@
 import type { Request, Response } from 'express'
-import mongoose from 'mongoose'
 import app, { seedDefaultAdmins } from '../server/index.js'
-
-let cachedConnection: typeof mongoose | null = null
-
-async function connectToDatabase() {
-  if (cachedConnection && mongoose.connection.readyState === 1) {
-    return cachedConnection
-  }
-
-  const uri = process.env.MONGODB_URI
-  if (!uri) {
-    throw new Error('MONGODB_URI environment variable is missing')
-  }
-
-  cachedConnection = await mongoose.connect(uri)
-  if (typeof seedDefaultAdmins === 'function') {
-    await seedDefaultAdmins()
-  }
-  return cachedConnection
-}
+import { connectDatabase, ensureIndexes, isDbConnected } from '../server/db.js'
 
 export default async function handler(req: Request, res: Response) {
   try {
-    await connectToDatabase()
+    if (!isDbConnected()) {
+      await connectDatabase()
+      await ensureIndexes()
+      if (typeof seedDefaultAdmins === 'function') {
+        await seedDefaultAdmins()
+      }
+    }
   } catch (err: any) {
-    return res.status(500).json({ error: `Database connection failed: ${err.message}` })
+    console.error('[vercel] database connection failed:', err.message)
+    return res.status(503).json({
+      error: 'Database connection failed',
+      code: 'DB_UNAVAILABLE',
+      detail: err.message,
+    })
   }
 
   return app(req, res)

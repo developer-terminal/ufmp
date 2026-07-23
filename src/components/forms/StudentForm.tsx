@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useUniversities } from '@/context/UniversityContext'
 import { useSessions } from '@/context/SessionContext'
 import { useApp } from '@/context/AppContext'
-import { students } from '@/data/mockData'
+import { useStudents } from '@/context/StudentContext'
 import { cn } from '@/utils/cn'
 import type { Student, University } from '@/types'
 import type { ICity } from 'country-state-city'
@@ -45,6 +45,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
   const [previewOpen, setPreviewOpen] = useState(false)
   const { universities } = useUniversities()
   const { sessions: sessionList } = useSessions()
+  const { students } = useStudents()
   const { countries, branchCounsellors, addToast } = useApp()
   const steps = mode === 'add' ? ADD_STEPS : EDIT_STEPS
   const { register, handleSubmit, setValue, watch, trigger, formState: { errors } } = useForm({

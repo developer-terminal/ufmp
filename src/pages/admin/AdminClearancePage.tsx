@@ -1,5 +1,19 @@
-import { useState } from 'react'
-import { Check, X, ShieldAlert, BadgeIndianRupee, Calendar, History, ClipboardList } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  Check,
+  X,
+  ShieldAlert,
+  BadgeIndianRupee,
+  Calendar,
+  History,
+  ClipboardList,
+  Search,
+  FileImage,
+  ExternalLink,
+  Receipt,
+  Eye,
+} from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -8,32 +22,33 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
 import { useApp } from '@/context/AppContext'
+import { useStudents } from '@/context/StudentContext'
+import { studentRouteId } from '@/utils/studentId'
+import { formatDate, formatINR, formatStudentAmount, DEFAULT_EXCHANGE_RATE } from '@/utils/format'
+import { normalizeCurrency } from '@/utils/feeCalc'
+import type { Student } from '@/types'
 
 export default function AdminClearancePage() {
   const { clearanceRequests, processClearanceRequest, addToast } = useApp()
-  const [activeTab, setActiveTab] = useState('pending')
-
-  // Dynamic rates dictionary keying request ID to typed exchange rate
+  const { students } = useStudents()
+  const [activeTab, setActiveTab] = useState('ledger')
   const [rates, setRates] = useState<Record<string, string>>({})
+  const [ledgerSearch, setLedgerSearch] = useState('')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const handleRateChange = (reqId: string, value: string) => {
-    // Only allow positive numbers or decimal values
     if (value === '' || /^\d*\.?\d*$/.test(value)) {
       setRates((prev) => ({ ...prev, [reqId]: value }))
     }
   }
 
   const handleApprove = (reqId: string) => {
-    const rateStr = rates[reqId]
-    const rate = Number(rateStr)
-
+    const rate = Number(rates[reqId])
     if (!rate || rate <= 0) {
       addToast({ title: 'Invalid Rate', description: 'Please enter a valid exchange rate for this transaction.', variant: 'error' })
       return
     }
-
     processClearanceRequest(reqId, rate, 'approved')
-    // Clear state
     setRates((prev) => {
       const copy = { ...prev }
       delete copy[reqId]
@@ -53,28 +68,45 @@ export default function AdminClearancePage() {
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR',
-      maximumFractionDigits: 0
+      maximumFractionDigits: 0,
     }).format(amount)
   }
 
   const pendingRequests = clearanceRequests.filter((r) => r.status === 'pending')
   const processedRequests = clearanceRequests.filter((r) => r.status !== 'pending')
-
-  // Calculations for summary stats
   const totalPendingCount = pendingRequests.length
   const totalInrCleared = processedRequests
     .filter((r) => r.status === 'approved' && r.inrAmount)
     .reduce((sum, r) => sum + (r.inrAmount || 0), 0)
 
+  const filteredStudents = useMemo(() => {
+    const q = ledgerSearch.trim().toLowerCase()
+    if (!q) return students.slice(0, 40)
+    return students.filter((s) => {
+      const sdm = (s.sdmId || '').replace(/^rus-sdm-/i, '').toLowerCase()
+      return (
+        s.name.toLowerCase().includes(q) ||
+        sdm.includes(q) ||
+        (s.sdmId || '').toLowerCase().includes(q) ||
+        (s.branch || '').toLowerCase().includes(q)
+      )
+    }).slice(0, 60)
+  }, [students, ledgerSearch])
+
+  const selected: Student | undefined =
+    (selectedId && students.find((s) => s.id === selectedId || studentRouteId(s) === selectedId)) ||
+    filteredStudents[0]
+
   return (
     <div className="space-y-6">
       <div>
         <Breadcrumb items={[{ label: 'Clearance Section' }]} />
-        <h1 className="text-2xl font-bold mt-2">Clearance Section</h1>
-        <p className="text-muted-foreground">Approve student fee clearance requests and calculate equivalent INR values</p>
+        <h1 className="text-2xl font-bold mt-2">Clearance & Fee Ledger</h1>
+        <p className="text-muted-foreground">
+          Review full fee structure history, payment proofs, and process clearance requests
+        </p>
       </div>
 
-      {/* Summary Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -83,10 +115,9 @@ export default function AdminClearancePage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{totalPendingCount}</div>
-            <p className="text-xs text-muted-foreground">Requests waiting for currency exchange rates</p>
+            <p className="text-xs text-muted-foreground">Waiting for exchange rate approval</p>
           </CardContent>
         </Card>
-
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">INR Total Cleared</CardTitle>
@@ -94,18 +125,225 @@ export default function AdminClearancePage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{formatInr(totalInrCleared)}</div>
-            <p className="text-xs text-muted-foreground">Cumulative volume cleared in Indian Rupees</p>
+            <p className="text-xs text-muted-foreground">Approved clearance volume</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-sm font-medium">Students in Ledger</CardTitle>
+            <Receipt className="h-4 w-4 text-primary" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{students.length}</div>
+            <p className="text-xs text-muted-foreground">Search any student for fee + proof history</p>
           </CardContent>
         </Card>
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList>
+        <TabsList className="flex flex-wrap h-auto gap-1">
+          <TabsTrigger value="ledger"><Receipt className="h-4 w-4 mr-2" /> Fee Ledger & Proofs</TabsTrigger>
           <TabsTrigger value="pending"><ClipboardList className="h-4 w-4 mr-2" /> Pending Approvals ({pendingRequests.length})</TabsTrigger>
           <TabsTrigger value="processed"><History className="h-4 w-4 mr-2" /> Clearance History ({processedRequests.length})</TabsTrigger>
         </TabsList>
 
-        {/* Tab 1: Pending Requests */}
+        {/* Fee Ledger */}
+        <TabsContent value="ledger" className="mt-6">
+          <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+            <Card className="h-fit">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Find Student</CardTitle>
+                <CardDescription>Search by name, SDM ID, or branch</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    className="pl-9"
+                    placeholder="e.g. PRITY or 13200"
+                    value={ledgerSearch}
+                    onChange={(e) => {
+                      setLedgerSearch(e.target.value)
+                      setSelectedId(null)
+                    }}
+                  />
+                </div>
+                <div className="max-h-[520px] overflow-y-auto space-y-1 pr-1">
+                  {filteredStudents.length === 0 ? (
+                    <p className="text-sm text-muted-foreground p-3 text-center">No students match.</p>
+                  ) : (
+                    filteredStudents.map((s) => {
+                      const active = selected?.id === s.id
+                      const cur = normalizeCurrency(s.currency)
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => setSelectedId(s.id)}
+                          className={`w-full text-left rounded-md border px-3 py-2 transition-colors ${
+                            active ? 'border-primary bg-primary/5' : 'hover:bg-secondary/50'
+                          }`}
+                        >
+                          <div className="font-semibold text-sm truncate">{s.name}</div>
+                          <div className="text-[11px] font-mono text-muted-foreground">
+                            {(s.sdmId || '').replace(/^rus-sdm-/i, '')}
+                          </div>
+                          <div className="flex justify-between text-[11px] mt-1">
+                            <span className="text-emerald-600">Recv {formatStudentAmount(s.paidFee, cur)}</span>
+                            <span className={s.pendingFee < 0 ? 'text-blue-600' : 'text-amber-600'}>
+                              Pend {formatStudentAmount(s.pendingFee, cur)}
+                            </span>
+                          </div>
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            <div className="space-y-4">
+              {!selected ? (
+                <Card className="p-12 text-center text-muted-foreground text-sm">
+                  Select a student to view complete fee structure and proofs.
+                </Card>
+              ) : (
+                <>
+                  <Card>
+                    <CardContent className="p-5">
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                        <div>
+                          <h2 className="text-xl font-bold">{selected.name}</h2>
+                          <p className="text-sm font-mono text-muted-foreground mt-0.5">{selected.sdmId}</p>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            {selected.course} · {selected.session} · {normalizeCurrency(selected.currency)}
+                          </p>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button variant="outline" size="sm" asChild>
+                            <Link to={`/admin/students/${studentRouteId(selected)}?tab=fees`}>
+                              <Eye className="h-4 w-4 mr-1.5" /> Full Profile
+                            </Link>
+                          </Button>
+                          <Button size="sm" asChild>
+                            <Link to={`/admin/students/${studentRouteId(selected)}/fees`}>
+                              Update Fee
+                            </Link>
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-3 gap-3 mt-4">
+                        <div className="rounded-lg bg-secondary/50 p-3">
+                          <div className="text-[10px] uppercase text-muted-foreground">Fixed</div>
+                          <div className="font-bold">{formatStudentAmount(selected.totalFee, selected.currency)}</div>
+                        </div>
+                        <div className="rounded-lg bg-emerald-500/10 p-3">
+                          <div className="text-[10px] uppercase text-emerald-700">Received</div>
+                          <div className="font-bold text-emerald-700">{formatStudentAmount(selected.paidFee, selected.currency)}</div>
+                        </div>
+                        <div className="rounded-lg bg-amber-500/10 p-3">
+                          <div className="text-[10px] uppercase text-amber-700">Pending</div>
+                          <div className={`font-bold ${selected.pendingFee < 0 ? 'text-blue-600' : 'text-amber-700'}`}>
+                            {formatStudentAmount(selected.pendingFee, selected.currency)}
+                          </div>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div>
+                          <CardTitle className="text-base">Installment History & Proofs</CardTitle>
+                          <CardDescription>All recorded payments for this student</CardDescription>
+                        </div>
+                        <Badge variant="outline">{selected.paymentHistory?.length || 0} entries</Badge>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="p-0 overflow-x-auto">
+                      {!selected.paymentHistory?.length ? (
+                        <div className="p-8 text-center text-sm text-muted-foreground">
+                          No installment history for this student yet.
+                        </div>
+                      ) : (
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>#</TableHead>
+                              <TableHead>Date</TableHead>
+                              <TableHead className="text-right">Amount</TableHead>
+                              <TableHead className="text-right">INR</TableHead>
+                              <TableHead>Mode</TableHead>
+                              <TableHead>Retain By</TableHead>
+                              <TableHead className="text-center">Proof</TableHead>
+                              <TableHead>Status</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {selected.paymentHistory.map((pay, idx) => {
+                              const cur = normalizeCurrency(selected.currency)
+                              const rate = pay.exchangeRate || pay.rate || DEFAULT_EXCHANGE_RATE
+                              const amt = cur === 'INR'
+                                ? Number(pay.inrAmount ?? pay.amount ?? 0)
+                                : Number(pay.amountUsd ?? pay.amount ?? 0)
+                              const inr = Number(pay.inrAmount ?? Math.round(amt * rate))
+                              return (
+                                <TableRow key={pay.id || idx}>
+                                  <TableCell className="font-bold text-xs text-primary whitespace-nowrap">
+                                    Inst. {pay.installmentNumber || pay.installmentNo || idx + 1}
+                                  </TableCell>
+                                  <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                    <span className="inline-flex items-center gap-1">
+                                      <Calendar className="h-3 w-3" />
+                                      {formatDate(pay.date)}
+                                    </span>
+                                  </TableCell>
+                                  <TableCell className="text-right font-semibold text-emerald-600 whitespace-nowrap">
+                                    {formatStudentAmount(amt, cur)}
+                                  </TableCell>
+                                  <TableCell className="text-right text-xs text-muted-foreground whitespace-nowrap">
+                                    {formatINR(inr)}
+                                  </TableCell>
+                                  <TableCell className="text-xs">{pay.mode}</TableCell>
+                                  <TableCell className="text-xs text-muted-foreground max-w-[120px] truncate">
+                                    {pay.retainBy || '—'}
+                                  </TableCell>
+                                  <TableCell className="text-center">
+                                    {pay.receiptUrl ? (
+                                      <a
+                                        href={pay.receiptUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline bg-primary/5 px-2 py-1 rounded border border-primary/20"
+                                      >
+                                        <FileImage className="h-3 w-3" />
+                                        View
+                                        <ExternalLink className="h-3 w-3" />
+                                      </a>
+                                    ) : (
+                                      <span className="text-xs text-muted-foreground">No proof</span>
+                                    )}
+                                  </TableCell>
+                                  <TableCell>
+                                    <Badge variant={pay.status === 'failed' ? 'destructive' : 'success'}>
+                                      {pay.status || 'success'}
+                                    </Badge>
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            })}
+                          </TableBody>
+                        </Table>
+                      )}
+                    </CardContent>
+                  </Card>
+                </>
+              )}
+            </div>
+          </div>
+        </TabsContent>
+
         <TabsContent value="pending" className="mt-6">
           <Card>
             <CardHeader>
@@ -186,7 +424,6 @@ export default function AdminClearancePage() {
           </Card>
         </TabsContent>
 
-        {/* Tab 2: Clearance History */}
         <TabsContent value="processed" className="mt-6">
           <Card>
             <CardHeader>
@@ -223,10 +460,7 @@ export default function AdminClearancePage() {
                           {formatCurrency(req.amount, req.currency)}
                         </TableCell>
                         <TableCell>
-                          {req.status === 'approved' 
-                            ? `${req.currency === 'USD' ? '₹ ' : '₹ '}${req.exchangeRate}` 
-                            : '—'
-                          }
+                          {req.status === 'approved' ? `₹ ${req.exchangeRate}` : '—'}
                         </TableCell>
                         <TableCell className="font-bold text-success">
                           {req.inrAmount ? formatInr(req.inrAmount) : '—'}

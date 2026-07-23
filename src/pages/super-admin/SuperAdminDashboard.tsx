@@ -9,11 +9,14 @@ import {
   MultiBarChartCard, PieChartCard, AreaChartCard, LineChartCard,
 } from '@/components/charts/ChartComponents'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  universities, sessions,
-} from '@/data/mockData'
-import { formatCurrency } from '@/utils/format'
 import { useStudents } from '@/context/StudentContext'
+import {
+  getMonthlyCollection,
+  getPaymentTrends,
+  getSessionWiseData,
+  getUniversityWiseData,
+} from '@/utils/stats'
+import { formatCurrency } from '@/utils/format'
 import { useMemo } from 'react'
 
 export default function SuperAdminDashboard() {
@@ -45,65 +48,10 @@ export default function SuperAdminDashboard() {
     }
   }, [liveStudents])
 
-  const monthlyData = useMemo(() => {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-    return months.map((month) => {
-      let collection = 0
-      let pending = 0
-      liveStudents.forEach((st) => {
-        (st.paymentHistory || []).forEach((p: any) => {
-          const m = new Date(p.date).toLocaleDateString('en-US', { month: 'short' })
-          if (m === month) {
-            collection += (p.amountUsd ?? p.amount ?? 0)
-          }
-        });
-      })
-      return { name: month, collection, pending }
-    })
-  }, [liveStudents])
-
-  const uniData = useMemo(() => {
-    return universities.map((u: any) => {
-      const uStudents = liveStudents.filter(s => s.universityId === u.id || s.university.toLowerCase() === u.name.toLowerCase())
-      const collection = uStudents.reduce((sum, s) => sum + s.paidFee, 0)
-      const pending = uStudents.reduce((sum, s) => sum + (s.pendingFee > 0 ? s.pendingFee : 0), 0)
-      return {
-        name: u.code,
-        students: uStudents.length,
-        collection,
-        pending,
-      }
-    })
-  }, [liveStudents])
-
-  const sessionData = useMemo(() => {
-    return sessions.map((s: any) => {
-      const sStudents = liveStudents.filter(st => st.sessionId === s.id || st.session === s.name)
-      const collection = sStudents.reduce((sum, st) => sum + st.paidFee, 0)
-      const pending = sStudents.reduce((sum, st) => sum + (st.pendingFee > 0 ? st.pendingFee : 0), 0)
-      return {
-        name: s.name,
-        students: sStudents.length,
-        collection,
-        pending,
-      }
-    })
-  }, [liveStudents])
-
-  const paymentTrends = useMemo(() => {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-    return months.map((month) => {
-      let paid = 0
-      let pending = 0
-      liveStudents.forEach((st) => {
-        (st.paymentHistory || []).forEach((p: any) => {
-          const m = new Date(p.date).toLocaleDateString('en-US', { month: 'short' })
-          if (m === month) paid += (p.amountUsd ?? p.amount ?? 0)
-        })
-      })
-      return { name: month, paid, pending }
-    })
-  }, [liveStudents])
+  const monthlyData = useMemo(() => getMonthlyCollection(liveStudents), [liveStudents])
+  const uniData = useMemo(() => getUniversityWiseData(liveStudents), [liveStudents])
+  const sessionData = useMemo(() => getSessionWiseData(liveStudents), [liveStudents])
+  const paymentTrends = useMemo(() => getPaymentTrends(liveStudents), [liveStudents])
 
   const feeBreakdown = useMemo(() => {
     const totalAcademic = liveStudents.reduce((sum, s) => sum + s.totalFee, 0)

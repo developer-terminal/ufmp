@@ -2,15 +2,20 @@ import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { currentStudent } from '@/data/mockData'
+import { EmptyState } from '@/components/common/EmptyState'
 import { formatUSD, formatDate } from '@/utils/format'
 import { CheckCircle, Clock } from 'lucide-react'
-import { useApp } from '@/context/AppContext'
+import { useStudentSelf } from '@/hooks/useStudentSelf'
 
 export default function StudentPaymentHistory() {
-  const { activeStudent } = useApp()
-  const student = activeStudent || currentStudent
-  const payments = student.paymentHistory
+  const { student, loading, error } = useStudentSelf()
+
+  if (loading) return <div className="text-muted-foreground">Loading payment history...</div>
+  if (!student || error) {
+    return <EmptyState title="Payment history unavailable" description={error || 'Please log in again.'} />
+  }
+
+  const payments = student.paymentHistory || []
 
   return (
     <div className="space-y-6">

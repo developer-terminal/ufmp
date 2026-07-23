@@ -7,14 +7,20 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Separator } from '@/components/ui/separator'
+import { EmptyState } from '@/components/common/EmptyState'
 import { useApp } from '@/context/AppContext'
-import { currentStudent } from '@/data/mockData'
+import { useStudentSelf } from '@/hooks/useStudentSelf'
 
 export default function StudentSettings() {
-  const { addToast, activeStudent } = useApp()
-  const student = activeStudent || currentStudent
-  const profileForm = useForm({ defaultValues: { name: student.name, email: student.email, phone: student.phone } })
+  const { addToast } = useApp()
+  const { student, loading, error } = useStudentSelf()
+  const profileForm = useForm({ defaultValues: { name: '', email: '', phone: '' } })
   const passwordForm = useForm({ defaultValues: { currentPassword: '', newPassword: '', confirmPassword: '' } })
+
+  if (loading) return <div className="text-muted-foreground">Loading settings...</div>
+  if (!student || error) {
+    return <EmptyState title="Settings unavailable" description={error || 'Please log in again.'} />
+  }
 
   const onProfileSave = () => {
     addToast({ title: 'Profile updated', description: 'Your profile settings have been saved.', variant: 'success' })
@@ -44,9 +50,9 @@ export default function StudentSettings() {
             </CardHeader>
             <CardContent>
               <form onSubmit={profileForm.handleSubmit(onProfileSave)} className="space-y-4 max-w-md">
-                <div className="space-y-2"><Label>Name</Label><Input {...profileForm.register('name')} /></div>
-                <div className="space-y-2"><Label>Email</Label><Input type="email" {...profileForm.register('email')} /></div>
-                <div className="space-y-2"><Label>Phone</Label><Input {...profileForm.register('phone')} /></div>
+                <div className="space-y-2"><Label>Name</Label><Input defaultValue={student.name} {...profileForm.register('name')} /></div>
+                <div className="space-y-2"><Label>Email</Label><Input type="email" defaultValue={student.email} {...profileForm.register('email')} /></div>
+                <div className="space-y-2"><Label>Phone</Label><Input defaultValue={student.phone} {...profileForm.register('phone')} /></div>
                 <Button type="submit">Save Changes</Button>
               </form>
             </CardContent>

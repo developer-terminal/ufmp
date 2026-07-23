@@ -1,41 +1,34 @@
 import { useNavigate, useParams } from 'react-router-dom'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StudentForm } from '@/components/forms/StudentForm'
-import { getStudentById as getLocalStudentById, updateStudent } from '@/data/mockData'
 import { useApp } from '@/context/AppContext'
 import { useStudents } from '@/context/StudentContext'
 import { EmptyState } from '@/components/common/EmptyState'
 import { apiRequest } from '@/utils/api'
+import { resolveStudentApiKey } from '@/utils/studentId'
 
 export default function AdminEditStudent() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { addToast, logActivity } = useApp()
-  const { getStudentById, source, refreshStudents } = useStudents()
-  const student = getStudentById(id ?? '') || getLocalStudentById(id ?? '')
+  const { getStudentById, refreshStudents } = useStudents()
+  const student = getStudentById(id ?? '')
 
   if (!student) {
     return <EmptyState title="Student not found" actionLabel="Back to Students" onAction={() => navigate('/admin/students')} />
   }
 
   const handleSubmit = async (data: any) => {
+    const apiKey = resolveStudentApiKey(student, id)
     try {
-      if (source === 'api' && localStorage.getItem('feeflow-token')) {
-        await apiRequest(`/api/students/${student.id}`, { method: 'PATCH', body: JSON.stringify(data) })
-        await refreshStudents()
-        await logActivity('EDIT_STUDENT', `Updated student details: ${data.name || student.name} (${student.sdmId})`)
-        addToast({ title: 'Student updated', description: `${data.name || student.name}'s record has been updated.`, variant: 'success' })
-        navigate('/admin/students')
-        return
-      }
-    } catch {
-      // fall through to local update
+      await apiRequest(`/api/students/${encodeURIComponent(apiKey)}`, { method: 'PATCH', body: JSON.stringify(data) })
+      await refreshStudents()
+      await logActivity('EDIT_STUDENT', `Updated student details: ${data.name || student.name} (${student.sdmId})`)
+      addToast({ title: 'Student updated', description: `${data.name || student.name}'s record has been updated.`, variant: 'success' })
+      navigate('/admin/students')
+    } catch (err: any) {
+      addToast({ title: 'Update failed', description: err.message || 'Could not update student.', variant: 'error' })
     }
-
-    updateStudent(student.id, data)
-    await logActivity('EDIT_STUDENT', `Updated student details: ${data.name || student.name} (${student.sdmId})`)
-    addToast({ title: 'Student updated', description: `${data.name || student.name}'s record has been updated.`, variant: 'success' })
-    navigate('/admin/students')
   }
 
   return (

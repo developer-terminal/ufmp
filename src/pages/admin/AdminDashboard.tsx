@@ -6,11 +6,12 @@ import { StatCard } from '@/components/common/StatCard'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { activities } from '@/data/mockData'
 import { formatCurrency, formatDate, getYearLabel } from '@/utils/format'
+import { useApp } from '@/context/AppContext'
 import { useStudents } from '@/context/StudentContext'
 
 export default function AdminDashboard() {
+  const { activities } = useApp()
   const { students: liveStudents } = useStudents()
 
   const adminStudents = useMemo(() => {
