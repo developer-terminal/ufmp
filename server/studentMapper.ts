@@ -1,4 +1,4 @@
-import type { PaymentStatus } from '../src/types/index.js'
+type PaymentStatus = 'paid' | 'pending' | 'partial' | 'overdue'
 import {
   calculateFees,
   derivePaymentStatusFromFees,
