@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Users, Wallet, Clock, BookOpen, Globe, RotateCcw, AlertOctagon, CalendarDays } from 'lucide-react'
+import { Users, Wallet, Clock, BookOpen, Globe, RotateCcw, AlertOctagon, CalendarDays, Database } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StatCard } from '@/components/common/StatCard'
 import { SplitStatCard } from '@/components/common/SplitStatCard'
@@ -183,6 +183,12 @@ export default function AdminDashboard() {
           <p className="text-sm text-muted-foreground mt-1">
             {sessionLabel} · {studentsCount.toLocaleString()} students in view
           </p>
+          <Button asChild variant="outline" size="sm" className="mt-3">
+            <Link to="/admin/master-data">
+              <Database className="h-4 w-4 mr-2" />
+              Master Data Import
+            </Link>
+          </Button>
         </div>
         <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
           <Label className="text-xs text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">

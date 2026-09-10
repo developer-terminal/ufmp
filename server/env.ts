@@ -56,6 +56,20 @@ if (env.MONGODB_URI) {
   env.MONGODB_URI = ensureMongoDatabase(env.MONGODB_URI)
 }
 
+{
+  const origins = new Set(
+    String(env.CORS_ORIGIN || 'http://localhost:5173')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean),
+  )
+  origins.add('https://feeflow-portal.vercel.app')
+  if (process.env.VERCEL_URL) {
+    origins.add(`https://${process.env.VERCEL_URL}`)
+  }
+  env.CORS_ORIGIN = [...origins].join(',')
+}
+
 const secret = env.JWT_SECRET || ''
 const secretIsWeak = !secret || secret.length < 32 || WEAK_JWT_SECRETS.has(secret.toLowerCase())
 

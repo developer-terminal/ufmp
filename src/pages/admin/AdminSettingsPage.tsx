@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Plus, Trash2, MoveHorizontal, MapPin, Globe, HelpCircle } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Plus, Trash2, MoveHorizontal, MapPin, Globe, HelpCircle, Database } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -117,6 +118,20 @@ export default function AdminSettingsPage() {
         <h1 className="text-2xl font-bold mt-2">Portal Modifications</h1>
         <p className="text-muted-foreground">Manage country lists, office branches, and active counselling teams</p>
       </div>
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <div>
+            <CardTitle className="text-base">Master Data</CardTitle>
+            <CardDescription>Import the full student sheet (CSV / Excel) into this portal.</CardDescription>
+          </div>
+          <Button asChild>
+            <Link to="/admin/master-data">
+              <Database className="h-4 w-4 mr-2" />
+              Open Master Data
+            </Link>
+          </Button>
+        </CardHeader>
+      </Card>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
