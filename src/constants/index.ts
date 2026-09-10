@@ -64,6 +64,7 @@ export const UNIVERSITY_NAV: NavItem[] = [
 
 export const ADMIN_NAV: NavItem[] = [
   { title: 'Dashboard', href: '/admin', icon: 'LayoutDashboard' },
+  { title: 'Master Data', href: '/admin/master-data', icon: 'Database' },
   {
     title: 'Students',
     href: '/admin/students',
@@ -84,9 +85,15 @@ export const ADMIN_NAV: NavItem[] = [
       { title: 'Payment History', href: '/admin/payments', icon: 'History' },
     ],
   },
-  { title: 'Modifications', href: '/admin/settings', icon: 'Wrench' },
-  { title: 'Master Data', href: '/admin/master-data', icon: 'Database' },
-  // { title: 'Clearance Section', href: '/admin/clearance', icon: 'FileCheck' },
+  {
+    title: 'Modifications',
+    href: '/admin/settings',
+    icon: 'Wrench',
+    children: [
+      { title: 'Modifications', href: '/admin/settings', icon: 'Wrench' },
+      { title: 'Master Data', href: '/admin/master-data', icon: 'Database' },
+    ],
+  },
 ]
 
 export const SUPER_ADMIN_NAV: NavItem[] = [
@@ -106,4 +113,5 @@ export const SUPER_ADMIN_NAV: NavItem[] = [
     ],
   },
   { title: 'Activity Audit Logs', href: '/super-admin/logs', icon: 'ShieldAlert' },
+  { title: 'Master Data', href: '/super-admin/master-data', icon: 'Database' },
 ]

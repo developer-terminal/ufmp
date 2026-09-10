@@ -117,6 +117,7 @@ export const router = createBrowserRouter([
       { path: 'reports', element: <SuperAdminReports /> },
       { path: 'logs', element: <SuperAdminLogs /> },
       { path: 'payments', element: <AdminPaymentHistory /> },
+      { path: 'master-data', element: <AdminMasterData /> },
     ],
   },
 
