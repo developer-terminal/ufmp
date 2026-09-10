@@ -31,7 +31,9 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
   }
 
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
+    const raw = await response.text().catch(() => '')
+    let err: { error?: string } = {}
+    try { err = raw ? JSON.parse(raw) as { error?: string } : {} } catch { err = {} }
     if (response.status === 401 && !endpoint.startsWith('/api/auth/login')) {
       localStorage.removeItem('feeflow-token')
       localStorage.removeItem('feeflow-role')
@@ -42,7 +44,11 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
       err.error
         || (isLogin && response.status === 401
           ? 'Incorrect credentials'
-          : 'API request failed'),
+          : response.status === 413
+            ? 'File is too large to upload. Use a CSV under 4.5MB.'
+            : response.status === 502 || response.status === 504 || response.status === 408
+              ? 'Import timed out. Retry — the file will be imported in smaller batches.'
+              : `API request failed (${response.status})`),
     )
   }
 

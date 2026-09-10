@@ -14,7 +14,7 @@ import {
   type SupportedCurrency,
 } from './feeCalc.js'
 import { normalizeInstallments } from './feeModel.js'
-import { mergeIncomingIntoExisting, mergeInstallments, isDuplicateKeyError } from './importMerge.js'
+import { mergeIncomingIntoExisting, mergeInstallments } from './importMerge.js'
 import {
   headerKey,
   readSpreadsheetBuffer,
@@ -39,6 +39,8 @@ export type MasterImportOptions = {
   actor?: string
   actorEmail?: string
   actorId?: string
+  fromIndex?: number
+  limit?: number
 }
 
 export type MasterImportReport = {
@@ -57,6 +59,9 @@ export type MasterImportReport = {
   invalidRows: ImportIssue[]
   warnings: ImportWarning[]
   errors: string[]
+  nextIndex?: number
+  hasMore?: boolean
+  totalValid?: number
 }
 
 type YearFeeRow = {
@@ -282,6 +287,9 @@ function emptyReport(partial: Partial<MasterImportReport> & Pick<MasterImportRep
     invalidRows: [],
     warnings: [],
     errors: [],
+    nextIndex: 0,
+    hasMore: false,
+    totalValid: 0,
     ...partial,
   }
 }
@@ -604,98 +612,80 @@ export async function importMasterDataFromBuffer(
 
   const rows = readSpreadsheetBuffer(buffer, options.sourceFileName)
   const parsed = parseMasterRows(rows, options)
-  const generated = await assignMissingSdmIds(parsed.valid)
+  report.rowsRead = parsed.rowsRead
+  report.invalid = parsed.invalidRows.length
+  report.totalValid = parsed.valid.length
+  if ((options.fromIndex || 0) <= 0) {
+    report.invalidRows = parsed.invalidRows
+    report.warnings = parsed.warnings
+  }
+
+  const fromIndex = Math.max(0, Number(options.fromIndex) || 0)
+  const requested = Number(options.limit)
+  const chunkSize = Number.isFinite(requested) && requested > 0
+    ? Math.min(200, Math.max(1, Math.floor(requested)))
+    : parsed.valid.length
+  const slice = parsed.valid.slice(fromIndex, fromIndex + chunkSize)
+  report.nextIndex = fromIndex + slice.length
+  report.hasMore = report.nextIndex < parsed.valid.length
+
+  const generated = await assignMissingSdmIds(slice)
   for (const item of generated) {
-    const row = parsed.valid[item.index]
-    parsed.warnings.push({
+    const row = slice[item.index]
+    report.warnings.push({
       excelRow: row.excelRow,
       message: `SDM ID was empty; assigned ${item.sdmId.toUpperCase()}`,
     })
   }
-  report.rowsRead = parsed.rowsRead
-  report.invalid = parsed.invalidRows.length
-  report.invalidRows = parsed.invalidRows
-  report.warnings = parsed.warnings
 
   if (dryRun) {
-    report.inserted = parsed.valid.length
+    report.inserted = slice.length
     report.finishedAt = new Date().toISOString()
     report.durationMs = Date.now() - startedAt.getTime()
     return report
   }
 
-  for (const row of parsed.valid) {
+  const sdmIds = slice.map((row) => row.sdmId).filter(Boolean)
+  const existingDocs = sdmIds.length
+    ? await Student.find({ sdmId: { $in: sdmIds } }).lean()
+    : []
+  const existingBySdm = new Map(
+    existingDocs.map((doc) => [String(doc.sdmId || '').toLowerCase(), doc as Record<string, unknown>]),
+  )
+
+  const toInsert: Array<Record<string, unknown>> = []
+  const insertRows: MasterRow[] = []
+
+  for (const row of slice) {
     try {
       const payload = toStudentDocument(row)
-      let existing = await Student.findOne({
-        $or: [
-          { sdmId: row.sdmId },
-          { sdmId: row.sdmId.replace(/^rus-sdm-/i, '') },
-        ],
-      })
-
-      let studentId: mongoose.Types.ObjectId
+      const existing = existingBySdm.get(String(row.sdmId || '').toLowerCase())
       if (existing) {
-        const existingDoc = existing.toObject() as Record<string, unknown>
+        const existingId = existing._id as mongoose.Types.ObjectId
         if (existing.universityCode && existing.universityCode !== row.university.code) {
           report.warnings.push({
             excelRow: row.excelRow,
             message: `${row.sdmId}: already at ${existing.universityCode}; university from file ignored`,
           })
         }
-        const patch = mergeIncomingIntoExisting(existingDoc, payload)
+        const patch = mergeIncomingIntoExisting(existing, payload)
         if (Object.keys(patch).length > 0) {
-          await Student.updateOne({ _id: existing._id }, { $set: patch })
+          await Student.updateOne({ _id: existingId }, { $set: patch })
           report.updated += 1
         }
-        studentId = existing._id as mongoose.Types.ObjectId
         const { added } = mergeInstallments(
-          existingDoc.installments ?? existingDoc.paymentHistory,
+          existing.installments ?? existing.paymentHistory,
           payload.installments,
         )
         report.paymentsSynced += await syncNewPaymentsForStudent(
-          studentId,
-          String(existingDoc.name || row.name),
+          existingId,
+          String(existing.name || row.name),
           added,
           options.actorId,
         )
       } else {
-        try {
-          const created = await Student.create(payload)
-          studentId = created._id as mongoose.Types.ObjectId
-          report.inserted += 1
-        } catch (err) {
-          if (!isDuplicateKeyError(err)) throw err
-          existing = await Student.findOne({ sdmId: row.sdmId })
-          if (!existing) throw err
-          const existingDoc = existing.toObject() as Record<string, unknown>
-          const patch = mergeIncomingIntoExisting(existingDoc, payload)
-          if (Object.keys(patch).length > 0) {
-            await Student.updateOne({ _id: existing._id }, { $set: patch })
-            report.updated += 1
-          }
-          studentId = existing._id as mongoose.Types.ObjectId
-          const { added } = mergeInstallments(
-            existingDoc.installments ?? existingDoc.paymentHistory,
-            payload.installments,
-          )
-          report.paymentsSynced += await syncNewPaymentsForStudent(
-            studentId,
-            String(existingDoc.name || row.name),
-            added,
-            options.actorId,
-          )
-          continue
-        }
-        const installments = Array.isArray(payload.installments)
-          ? payload.installments as Array<Record<string, unknown>>
-          : []
-        report.paymentsSynced += await syncNewPaymentsForStudent(
-          studentId,
-          row.name,
-          installments,
-          options.actorId,
-        )
+        toInsert.push(payload)
+        insertRows.push(row)
       }
     } catch (err) {
       report.failed += 1
@@ -705,43 +695,93 @@ export async function importMasterDataFromBuffer(
     }
   }
 
+  if (toInsert.length > 0) {
+    try {
+      const created = await Student.insertMany(toInsert, { ordered: false })
+      report.inserted += created.length
+      const payments: Array<Record<string, unknown>> = []
+      const collectedBy = options.actorId && mongoose.isValidObjectId(options.actorId)
+        ? new mongoose.Types.ObjectId(options.actorId)
+        : null
+      if (collectedBy) {
+        for (let i = 0; i < created.length; i++) {
+          const row = insertRows[i]
+          const installments = Array.isArray(toInsert[i].installments)
+            ? toInsert[i].installments as Array<Record<string, unknown>>
+            : []
+          const studentId = created[i]._id as mongoose.Types.ObjectId
+          installments.forEach((inst, index) => {
+            const no = Number(inst.installmentNo || inst.installmentNumber || index + 1)
+            payments.push({
+              studentId,
+              receiptNo: `MST-${String(studentId).slice(-6)}-${no}-${Date.now()}-${index}-${i}`,
+              amountUsd: Number(inst.amountUsd || inst.amount || 0),
+              exchangeRate: Number(inst.rate || inst.exchangeRate || 0),
+              amountInr: Number(inst.inrAmount || 0),
+              mode: String(inst.mode || 'Quick'),
+              status: String(inst.status || 'success').toLowerCase() === 'failed'
+                ? 'failed'
+                : String(inst.status || '').toLowerCase() === 'pending' ? 'pending' : 'success',
+              collectedBy,
+              description: `Master import installment ${no} — ${row.name}`,
+            })
+          })
+        }
+        if (payments.length > 0) {
+          await Payment.insertMany(payments, { ordered: false }).catch(() => undefined)
+          report.paymentsSynced += payments.length
+        }
+      }
+    } catch (err: unknown) {
+      const bulk = err as { insertedDocs?: unknown[]; result?: { insertedCount?: number }; message?: string }
+      const insertedCount = Array.isArray(bulk.insertedDocs)
+        ? bulk.insertedDocs.length
+        : Number(bulk.result?.insertedCount || 0)
+      report.inserted += insertedCount
+      report.failed += Math.max(0, toInsert.length - insertedCount)
+      report.errors.push(bulk.message || (err instanceof Error ? err.message : 'Bulk insert failed'))
+    }
+  }
+
   report.finishedAt = new Date().toISOString()
   report.durationMs = Date.now() - startedAt.getTime()
 
   const actor = options.actor || 'admin'
   const actorEmail = options.actorEmail || ''
-  await ImportRun.create({
-    startedBy: actor,
-    startedByEmail: actorEmail,
-    startedAt: report.startedAt,
-    finishedAt: report.finishedAt,
-    durationMs: report.durationMs,
-    sourceFileName: report.sourceFileName,
-    mode: 'master-upsert',
-    universityCode: options.universityCode || 'MULTI',
-    rows: report.rowsRead,
-    inserted: report.inserted,
-    updated: report.updated,
-    skipped: report.skipped,
-    invalid: report.invalid,
-    duplicate: 0,
-    unchanged: 0,
-    failed: report.failed,
-    deleted: 0,
-  }).catch((err: Error) => {
-    console.warn('[master-import] import audit row not written:', err.message)
-  })
+  if (!report.hasMore) {
+    await ImportRun.create({
+      startedBy: actor,
+      startedByEmail: actorEmail,
+      startedAt: report.startedAt,
+      finishedAt: report.finishedAt,
+      durationMs: report.durationMs,
+      sourceFileName: report.sourceFileName,
+      mode: 'master-upsert',
+      universityCode: options.universityCode || 'MULTI',
+      rows: report.rowsRead,
+      inserted: report.inserted,
+      updated: report.updated,
+      skipped: report.skipped,
+      invalid: report.invalid,
+      duplicate: 0,
+      unchanged: 0,
+      failed: report.failed,
+      deleted: 0,
+    }).catch((err: Error) => {
+      console.warn('[master-import] import audit row not written:', err.message)
+    })
 
-  await ActivityLog.create({
-    id: `master-import-${Date.now()}`,
-    adminName: actor,
-    adminEmail: actorEmail,
-    action: 'MASTER_DATA_IMPORT',
-    description: `master-upsert ${report.sourceFileName}: inserted=${report.inserted} updated=${report.updated} payments=${report.paymentsSynced} invalid=${report.invalid} failed=${report.failed}`,
-    timestamp: report.finishedAt,
-  }).catch((err: Error) => {
-    console.warn('[master-import] activity log not written:', err.message)
-  })
+    await ActivityLog.create({
+      id: `master-import-${Date.now()}`,
+      adminName: actor,
+      adminEmail: actorEmail,
+      action: 'MASTER_DATA_IMPORT',
+      description: `master-upsert ${report.sourceFileName}: inserted=${report.inserted} updated=${report.updated} payments=${report.paymentsSynced} invalid=${report.invalid} failed=${report.failed}`,
+      timestamp: report.finishedAt,
+    }).catch((err: Error) => {
+      console.warn('[master-import] activity log not written:', err.message)
+    })
+  }
 
   return report
 }

@@ -26,6 +26,10 @@ type ImportReport = {
   paymentsSynced?: number
   invalidRows?: Array<{ excelRow: number; reason: string; studentName?: string; sdmId?: string }>
   errors?: string[]
+  warnings?: Array<{ excelRow: number; message: string }>
+  hasMore?: boolean
+  nextIndex?: number
+  totalValid?: number
 }
 
 const STUDY_YEARS = [1, 2, 3, 4, 5, 6]
@@ -86,29 +90,66 @@ export default function AdminMasterData() {
 
     setImporting(true)
     try {
-      const body = new FormData()
-      body.append('file', file)
-      if (university !== NONE) body.append('university', university)
-      if (session !== NONE) body.append('session', session)
-      if (year !== NONE) body.append('year', year)
+      const CHUNK = 80
+      let fromIndex = 0
+      let combined: ImportReport = {
+        inserted: 0,
+        updated: 0,
+        skipped: 0,
+        invalid: 0,
+        failed: 0,
+        rowsRead: 0,
+        paymentsSynced: 0,
+        invalidRows: [],
+        errors: [],
+        warnings: [],
+      }
 
-      const result = await apiRequest<ImportReport>('/api/students/master-import', {
-        method: 'POST',
-        body,
-      })
-      setReport(result)
-      const imported = (result.inserted || 0) + (result.updated || 0)
-      if (imported === 0 && ((result.invalid || 0) > 0 || (result.failed || 0) > 0)) {
+      while (true) {
+        const body = new FormData()
+        body.append('file', file)
+        body.append('fromIndex', String(fromIndex))
+        body.append('limit', String(CHUNK))
+        if (university !== NONE) body.append('university', university)
+        if (session !== NONE) body.append('session', session)
+        if (year !== NONE) body.append('year', year)
+
+        const result = await apiRequest<ImportReport>('/api/students/master-import', {
+          method: 'POST',
+          body,
+        })
+
+        combined = {
+          ...result,
+          inserted: combined.inserted + (result.inserted || 0),
+          updated: combined.updated + (result.updated || 0),
+          skipped: combined.skipped + (result.skipped || 0),
+          invalid: result.invalid || combined.invalid,
+          failed: combined.failed + (result.failed || 0),
+          rowsRead: result.rowsRead || combined.rowsRead,
+          paymentsSynced: (combined.paymentsSynced || 0) + (result.paymentsSynced || 0),
+          invalidRows: result.invalidRows?.length ? result.invalidRows : combined.invalidRows,
+          errors: [...(combined.errors || []), ...(result.errors || [])].slice(0, 50),
+          warnings: [...(combined.warnings || []), ...(result.warnings || [])].slice(0, 50),
+        }
+        setReport(combined)
+
+        if (!result.hasMore) break
+        fromIndex = Number(result.nextIndex || fromIndex + CHUNK)
+      }
+
+      const imported = combined.inserted + combined.updated
+      if (imported === 0 && ((combined.invalid || 0) > 0 || (combined.failed || 0) > 0)) {
         addToast({
           title: 'Import had errors',
-          description: `${result.invalid || result.failed} row(s) could not be imported. Check the summary below.`,
+          description: `${combined.invalid || combined.failed} row(s) could not be imported. Check the summary below.`,
           variant: 'error',
         })
       } else {
         addToast({
           title: 'Master data import complete',
-          description: `${result.inserted} added, ${result.updated} updated${result.paymentsSynced ? `, ${result.paymentsSynced} payments synced` : ''}${result.invalid ? `, ${result.invalid} skipped` : ''}.`,
-          variant: result.invalid || result.failed ? 'warning' : 'success',
+          description: `${combined.inserted} added, ${combined.updated} updated${combined.paymentsSynced ? `, ${combined.paymentsSynced} payments synced` : ''}${combined.invalid ? `, ${combined.invalid} skipped` : ''}.`,
+          variant: combined.invalid || combined.failed ? 'warning' : 'success',
         })
       }
     } catch (err: any) {

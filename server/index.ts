@@ -656,6 +656,8 @@ app.post(
       }
 
       const dryRun = ['1', 'true', 'yes'].includes(String(request.body?.dryRun || '').trim().toLowerCase())
+      const fromIndex = Number(request.body?.fromIndex)
+      const limit = Number(request.body?.limit)
       const report = await importMasterDataFromBuffer(file.buffer, {
         dryRun,
         universityCode,
@@ -665,6 +667,8 @@ app.post(
         actor: user.name || user.email || 'admin',
         actorEmail: user.email || '',
         actorId: user.id,
+        fromIndex: Number.isFinite(fromIndex) ? fromIndex : 0,
+        limit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
       })
 
       response.json({

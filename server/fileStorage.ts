@@ -14,7 +14,11 @@ import {
   UploadRejectedError,
 } from './uploadSecurity.js'
 
-ensureUploadDirs()
+try {
+  ensureUploadDirs()
+} catch (err) {
+  console.warn('[fileStorage] upload directories not created at startup:', err)
+}
 
 export type StoredFileRecord = {
   _id: mongoose.Types.ObjectId
