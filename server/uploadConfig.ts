@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 
-const isVercel = !!process.env.VERCEL
+const isVercel = !!(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME)
 
 const DEFAULT_MAX = 10 * 1024 * 1024
 
@@ -16,7 +16,9 @@ export const uploadConfig = {
   /** Previous public uploads folder — read-only fallback for existing files */
   legacyDir: process.env.UPLOAD_LEGACY_DIR
     ? path.resolve(process.env.UPLOAD_LEGACY_DIR)
-    : path.resolve('uploads'),
+    : isVercel
+      ? path.join(os.tmpdir(), 'ufm-legacy-uploads')
+      : path.resolve('uploads'),
   maxBytes: Math.max(
     1024,
     Number(process.env.UPLOAD_MAX_BYTES) || DEFAULT_MAX,
@@ -25,8 +27,15 @@ export const uploadConfig = {
 
 export function ensureUploadDirs() {
   for (const dir of [uploadConfig.dir, uploadConfig.legacyDir]) {
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true })
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true })
+      }
+    } catch (err) {
+      if (!isVercel) {
+        throw err
+      }
+      console.warn(`[uploadConfig] failed to create upload directory ${dir}:`, err)
     }
   }
 }
