@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useTheme } from '@/context/ThemeContext'
 import { useApp } from '@/context/AppContext'
+import { APP_DESCRIPTION } from '@/constants'
 import { getInitials } from '@/utils/format'
 import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 
@@ -52,12 +53,14 @@ export function Navbar({ userName, userRole, notificationCount = 0 }: NavbarProp
 
   return (
     <TooltipProvider>
-      <header className="sticky top-0 z-30 flex h-12 items-center gap-3 border-b bg-background/80 backdrop-blur-xl px-3 lg:px-4">
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/80 backdrop-blur-xl px-3 lg:px-4">
         <Button variant="ghost" size="icon" className="lg:hidden h-8 w-8" onClick={() => setSidebarOpen(true)}>
           <Menu className="h-4 w-4" />
         </Button>
 
-        <div className="flex-1" />
+        <div className="header-marquee min-w-0 flex-1 mx-1 sm:mx-2" aria-label={APP_DESCRIPTION}>
+          <span className="header-marquee-track">{APP_DESCRIPTION}</span>
+        </div>
 
         <Tooltip>
           <TooltipTrigger asChild>
@@ -85,11 +88,11 @@ export function Navbar({ userName, userRole, notificationCount = 0 }: NavbarProp
         <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="icon" className="relative" asChild>
-              <Link to="#">
+              <Link to={userRole.toLowerCase().includes('student') ? '/student/notifications' : '#'}>
                 <Bell className="h-5 w-5" />
                 {notificationCount > 0 && (
                   <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-bold text-white">
-                    {notificationCount}
+                    {notificationCount > 9 ? '9+' : notificationCount}
                   </span>
                 )}
               </Link>

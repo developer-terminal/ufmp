@@ -41,13 +41,35 @@ export default function SuperAdminLogs() {
   const [toDate, setToDate] = useState('')
   const [page, setPage] = useState(1)
 
+  const [activityLogs, setActivityLogs] = useState<typeof activities>([])
+  const [, setActivityLoading] = useState(false)
+
   useEffect(() => {
     const token = localStorage.getItem('feeflow-token')
     if (!token) return
-    apiRequest<FeeUpdateLogRow[]>('/api/fee-update-logs')
+    setActivityLoading(true)
+    const params = new URLSearchParams()
+    if (fromDate) params.set('fromDate', fromDate)
+    if (toDate) params.set('toDate', toDate)
+    if (actionFilter !== 'all') params.set('action', actionFilter)
+    const qs = params.toString()
+    apiRequest<typeof activities>(`/api/activities${qs ? `?${qs}` : ''}`)
+      .then((data) => setActivityLogs(Array.isArray(data) ? data : []))
+      .catch(() => setActivityLogs([]))
+      .finally(() => setActivityLoading(false))
+  }, [fromDate, toDate, actionFilter])
+
+  useEffect(() => {
+    const token = localStorage.getItem('feeflow-token')
+    if (!token) return
+    const params = new URLSearchParams()
+    if (fromDate) params.set('fromDate', fromDate)
+    if (toDate) params.set('toDate', toDate)
+    const qs = params.toString()
+    apiRequest<FeeUpdateLogRow[]>(`/api/fee-update-logs${qs ? `?${qs}` : ''}`)
       .then((data) => setFeeLogs(Array.isArray(data) ? data : []))
       .catch(() => setFeeLogs([]))
-  }, [])
+  }, [fromDate, toDate])
 
   const adminOptions = useMemo(() => {
     const set = new Set<string>()
@@ -57,22 +79,9 @@ export default function SuperAdminLogs() {
 
   const filteredLogs = useMemo(() => {
     const q = search.toLowerCase()
-    return activities.filter((log) => {
+    const source = activityLogs.length > 0 ? activityLogs : activities
+    return source.filter((log) => {
       if (adminFilter !== 'all' && log.adminName !== adminFilter) return false
-      if (actionFilter !== 'all' && log.action !== actionFilter) return false
-
-      if (fromDate) {
-        const logDate = new Date(log.timestamp).setHours(0, 0, 0, 0)
-        const fDate = new Date(fromDate).setHours(0, 0, 0, 0)
-        if (logDate < fDate) return false
-      }
-
-      if (toDate) {
-        const logDate = new Date(log.timestamp).setHours(0, 0, 0, 0)
-        const tDate = new Date(toDate).setHours(23, 59, 59, 999)
-        if (logDate > tDate) return false
-      }
-
       if (q) {
         const matchName = log.adminName.toLowerCase().includes(q)
         const matchEmail = log.adminEmail.toLowerCase().includes(q)
@@ -82,10 +91,9 @@ export default function SuperAdminLogs() {
         const matchAction = log.action.toLowerCase().includes(q)
         if (!matchName && !matchEmail && !matchDesc && !matchIp && !matchLoc && !matchAction) return false
       }
-
       return true
     })
-  }, [activities, search, adminFilter, actionFilter, fromDate, toDate])
+  }, [activities, activityLogs, search, adminFilter])
 
   const totalPages = Math.ceil(filteredLogs.length / PAGE_SIZE)
   const paginatedLogs = useMemo(() => {
@@ -112,6 +120,12 @@ export default function SuperAdminLogs() {
         return <Badge className="bg-blue-600 hover:bg-blue-700 text-white font-mono text-[11px]">ADD STUDENT</Badge>
       case 'EDIT_STUDENT':
         return <Badge className="bg-cyan-600 hover:bg-cyan-700 text-white font-mono text-[11px]">EDIT STUDENT</Badge>
+      case 'REQUEST_EDIT':
+        return <Badge className="bg-orange-600 hover:bg-orange-700 text-white font-mono text-[11px]">REQUEST EDIT</Badge>
+      case 'APPROVE_EDIT':
+        return <Badge className="bg-teal-600 hover:bg-teal-700 text-white font-mono text-[11px]">APPROVE EDIT</Badge>
+      case 'REJECT_EDIT':
+        return <Badge className="bg-rose-700 hover:bg-rose-800 text-white font-mono text-[11px]">REJECT EDIT</Badge>
       case 'DELETE_STUDENT':
         return <Badge className="bg-rose-600 hover:bg-rose-700 text-white font-mono text-[11px]">DELETE STUDENT</Badge>
       case 'UPDATE_FEE':
@@ -193,6 +207,9 @@ export default function SuperAdminLogs() {
                       <SelectItem value="all">All Actions</SelectItem>
                       <SelectItem value="UPDATE_FEE">UPDATE FEE</SelectItem>
                       <SelectItem value="ADD_STUDENT">ADD STUDENT</SelectItem>
+                      <SelectItem value="REQUEST_EDIT">REQUEST EDIT</SelectItem>
+                      <SelectItem value="APPROVE_EDIT">APPROVE EDIT</SelectItem>
+                      <SelectItem value="REJECT_EDIT">REJECT EDIT</SelectItem>
                       <SelectItem value="DELETE_STUDENT">DELETE STUDENT</SelectItem>
                     </SelectContent>
                   </Select>

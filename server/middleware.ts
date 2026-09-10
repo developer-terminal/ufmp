@@ -1,6 +1,12 @@
 import type { NextFunction, Request, Response } from 'express'
 import jwt from 'jsonwebtoken'
-import { jwtSecret } from './env.js'
+import { User } from './models.js'
+import { verifyAccessToken } from './authTokens.js'
+import { hasAdminPermission, type AdminPermission, type AuthRole, type AuthUser } from './authPermissions.js'
+
+export type { AuthUser, AuthRole, AdminPermission }
+export { hasAdminPermission }
+export { authorizeStudentRecord, requireStudentOwnership } from './authAuthorize.js'
 
 export function requestLogger(req: Request, res: Response, next: NextFunction) {
   if (!req.path.startsWith('/api')) return next()
@@ -14,22 +20,159 @@ export function requestLogger(req: Request, res: Response, next: NextFunction) {
   next()
 }
 
-export function authenticate(roles?: string[]) {
-  return (request: Request, response: Response, next: NextFunction) => {
-    try {
-      const header = request.headers.authorization
-      if (!header?.startsWith('Bearer ')) {
-        return response.status(401).json({ error: 'Authentication required', code: 'AUTH_REQUIRED' })
-      }
-      const token = header.slice(7)
-      const payload = jwt.verify(token, jwtSecret, { ignoreExpiration: true }) as { id: string; role: string }
-      if (roles && !roles.includes(payload.role)) {
-        return response.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' })
-      }
-      response.locals.user = payload
-      next()
-    } catch {
-      response.status(401).json({ error: 'Invalid token — please sign in again', code: 'AUTH_INVALID' })
+export function getAuthUser(response: Response): AuthUser {
+  return response.locals.user as AuthUser
+}
+
+function toAuthUser(user: {
+  id: string
+  role: AuthRole
+  email?: string
+  name?: string
+  status?: string
+  tokenVersion?: number
+  mustChangePassword?: boolean
+  studentId?: unknown
+  universityId?: string
+  universityCode?: string
+  universityName?: string
+  managedUniversityCodes?: string[]
+  permissions?: Record<string, boolean>
+}): AuthUser {
+  return {
+    id: String(user.id),
+    role: user.role,
+    email: user.email,
+    name: user.name,
+    status: user.status || 'active',
+    tokenVersion: Number(user.tokenVersion || 0),
+    mustChangePassword: Boolean(user.mustChangePassword),
+    studentId: user.studentId ? String(user.studentId) : undefined,
+    universityId: user.universityId ? String(user.universityId) : undefined,
+    universityCode: user.universityCode,
+    universityName: user.universityName,
+    managedUniversityCodes: Array.isArray(user.managedUniversityCodes)
+      ? user.managedUniversityCodes.map((code) => String(code))
+      : [],
+    permissions: user.permissions && typeof user.permissions === 'object' ? { ...user.permissions } : {},
+  }
+}
+
+export async function requireAuth(request: Request, response: Response, next: NextFunction) {
+  try {
+    const header = request.headers.authorization
+    if (!header?.startsWith('Bearer ')) {
+      return response.status(401).json({ error: 'Authentication required', code: 'AUTH_REQUIRED' })
     }
+
+    const payload = verifyAccessToken(header.slice(7))
+    const user = await User.findById(payload.id)
+      .select('role status tokenVersion studentId universityId universityCode universityName managedUniversityCodes permissions name email mustChangePassword')
+      .exec()
+
+    if (!user) {
+      return response.status(401).json({ error: 'Invalid token — please sign in again', code: 'AUTH_INVALID' })
+    }
+
+    const tokenVersion = Number(user.tokenVersion || 0)
+    if (payload.tv !== tokenVersion) {
+      return response.status(401).json({ error: 'Session expired — please sign in again', code: 'AUTH_REVOKED' })
+    }
+
+    if (user.status === 'inactive' || user.status === 'suspended') {
+      return response.status(403).json({ error: 'This account is inactive. Contact Super Admin.', code: 'AUTH_INACTIVE' })
+    }
+
+    response.locals.user = toAuthUser({
+      id: user.id,
+      role: user.role as AuthRole,
+      email: user.email,
+      name: user.name,
+      status: user.status,
+      tokenVersion,
+      mustChangePassword: Boolean(user.mustChangePassword),
+      studentId: user.studentId,
+      universityId: user.universityId,
+      universityCode: user.universityCode,
+      universityName: user.universityName,
+      managedUniversityCodes: user.managedUniversityCodes as string[] | undefined,
+      permissions: user.permissions as Record<string, boolean> | undefined,
+    })
+
+    if (user.mustChangePassword) {
+      const path = String(request.path || '')
+      const allowed =
+        path === '/api/auth/change-password' ||
+        path === '/api/auth/logout' ||
+        path === '/api/auth/me' ||
+        path === '/api/students/me'
+      if (!allowed) {
+        return response.status(403).json({
+          error: 'You must set a new password before continuing.',
+          code: 'MUST_CHANGE_PASSWORD',
+        })
+      }
+    }
+    next()
+  } catch (error) {
+    if (error instanceof jwt.TokenExpiredError) {
+      return response.status(401).json({ error: 'Session expired — please sign in again', code: 'AUTH_EXPIRED' })
+    }
+    return response.status(401).json({ error: 'Invalid token — please sign in again', code: 'AUTH_INVALID' })
+  }
+}
+
+export function requireRole(...roles: AuthRole[]) {
+  return (_request: Request, response: Response, next: NextFunction) => {
+    const user = getAuthUser(response)
+    if (!user || !roles.includes(user.role)) {
+      return response.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' })
+    }
+    next()
+  }
+}
+
+export function requireUniversityScope() {
+  return (_request: Request, response: Response, next: NextFunction) => {
+    const user = getAuthUser(response)
+    if (user.role !== 'university') return next()
+    if (!user.universityCode && !user.universityName && !user.universityId) {
+      return response.status(403).json({
+        error: 'University scope is not configured for this account',
+        code: 'FORBIDDEN',
+      })
+    }
+    next()
+  }
+}
+
+export function requirePermission(flag: AdminPermission) {
+  return (_request: Request, response: Response, next: NextFunction) => {
+    const user = getAuthUser(response)
+    if (!hasAdminPermission(user, flag)) {
+      return response.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' })
+    }
+    next()
+  }
+}
+
+/** University portal may export its own scoped list; admins need canViewReports. */
+export function requireExportAccess() {
+  return (_request: Request, response: Response, next: NextFunction) => {
+    const user = getAuthUser(response)
+    if (user.role === 'university' || user.role === 'super-admin') return next()
+    if (user.role === 'admin' && hasAdminPermission(user, 'canViewReports')) return next()
+    return response.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' })
+  }
+}
+
+export function authenticate(roles?: AuthRole[]) {
+  return (request: Request, response: Response, next: NextFunction) => {
+    void requireAuth(request, response, (error?: unknown) => {
+      if (error) return next(error)
+      if (response.headersSent) return
+      if (roles?.length) return requireRole(...roles)(request, response, next)
+      next()
+    })
   }
 }

@@ -34,6 +34,7 @@ interface AdminUser {
     canViewReports?: boolean
     canProcessClearance?: boolean
   }
+  managedUniversityCodes?: string[]
 }
 
 const defaultPermissions = {
@@ -52,6 +53,7 @@ const emptyForm = {
   role: 'admin' as 'admin' | 'super-admin',
   status: 'active' as 'active' | 'inactive',
   permissions: { ...defaultPermissions },
+  managedUniversityCodes: '',
 }
 
 export default function SuperAdminAdmins() {
@@ -104,6 +106,7 @@ export default function SuperAdminAdmins() {
       role: admin.role,
       status: admin.status || 'active',
       permissions: admin.permissions ? { ...defaultPermissions, ...admin.permissions } : { ...defaultPermissions },
+      managedUniversityCodes: (admin.managedUniversityCodes || []).join(', '),
     })
     setDialogOpen(true)
   }
@@ -160,7 +163,11 @@ export default function SuperAdminAdmins() {
 
     // Local fallback update
     if (editMode && selectedAdmin) {
-      setAdminUsers((prev: AdminUser[]) => prev.map((a: AdminUser) => a.id === selectedAdmin.id ? { ...a, ...form } : a))
+      setAdminUsers((prev: AdminUser[]) => prev.map((a: AdminUser) =>
+        a.id === selectedAdmin.id
+          ? { ...a, ...form, managedUniversityCodes: form.managedUniversityCodes ? form.managedUniversityCodes.split(',').map((s) => s.trim()).filter(Boolean) : (a.managedUniversityCodes ?? []) }
+          : a,
+      ))
       addToast({ title: 'Admin Updated', description: `${form.name} updated locally.`, variant: 'success' })
     } else {
       const newAdmin: AdminUser = {
@@ -170,6 +177,9 @@ export default function SuperAdminAdmins() {
         role: form.role,
         status: form.status,
         permissions: form.permissions,
+        managedUniversityCodes: form.managedUniversityCodes
+          ? form.managedUniversityCodes.split(',').map((s) => s.trim()).filter(Boolean)
+          : [],
       }
       setAdminUsers((prev: AdminUser[]) => [newAdmin, ...prev])
       addToast({ title: 'Admin Created', description: `${form.name} created locally.`, variant: 'success' })
@@ -361,6 +371,18 @@ export default function SuperAdminAdmins() {
                 </SelectContent>
               </Select>
             </div>
+
+            {form.role === 'admin' && (
+              <div className="space-y-2">
+                <Label>Managed university codes</Label>
+                <Input
+                  placeholder="MARSU, OSMU (leave empty for all)"
+                  value={form.managedUniversityCodes}
+                  onChange={(e) => setForm({ ...form, managedUniversityCodes: e.target.value })}
+                />
+                <p className="text-xs text-muted-foreground">Comma-separated university codes. Leave empty to allow all universities.</p>
+              </div>
+            )}
 
             {/* Permissions Checkboxes */}
             <div className="space-y-3 border-t pt-3">

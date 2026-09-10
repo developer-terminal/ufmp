@@ -4,6 +4,7 @@ import path from 'node:path'
 import { connectDatabase } from '../server/db.js'
 import { Student } from '../server/models.js'
 import { mapFrontendToDb } from '../server/studentMapper.js'
+import { canonicalSdmId } from '../server/sdmId.js'
 
 const EXPECTED_COUNT = 72
 const SEED_PATH = path.resolve('server/seed/mari_students.json')
@@ -17,8 +18,7 @@ const studentListFilter = {
 }
 
 function normalizeSdmId(sdmId: string): string {
-  const raw = String(sdmId || '').trim()
-  return raw.startsWith('rus-sdm-') ? raw : `rus-sdm-${raw}`
+  return canonicalSdmId(sdmId)
 }
 
 async function main() {

@@ -195,6 +195,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [activeStudent])
 
   const logout = () => {
+    const token = localStorage.getItem('feeflow-token')
+    const apiBase = import.meta.env.VITE_API_URL ?? ''
+    if (token) {
+      void fetch(`${apiBase}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {})
+    }
     setRole(null)
     setCurrentUser(null)
     setActiveStudent(null)
@@ -342,8 +350,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   const logActivity = async (action: string, description: string, isExport = false): Promise<Activity | null> => {
-    let locationStr = 'New Delhi, Delhi, India (GPS Lat: 28.6139, Long: 77.2090)'
-    const ipStr = '103.21.124.89'
+    // IP address and identity are always set server-side from the verified JWT.
+    // The client only sends action, description, and optional GPS location.
+    let locationStr = 'unknown'
 
     if (isExport) {
       if (!('geolocation' in navigator)) {
@@ -364,11 +373,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const newLog: Activity = {
       id: `act-${Date.now()}`,
       adminName: currentUser?.name || 'Administrator',
-      adminEmail: currentUser?.email || 'admin@ruseducation.in',
+      adminEmail: currentUser?.email || '',
       action,
       description,
       timestamp: new Date().toISOString(),
-      ipAddress: ipStr,
+      ipAddress: '',
       location: locationStr,
     }
 

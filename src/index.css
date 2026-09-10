@@ -110,4 +110,45 @@
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
   }
+
+  .header-marquee {
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 1.75rem;
+  }
+
+  .header-marquee-track {
+    display: inline-block;
+    white-space: nowrap;
+    padding-left: 100%;
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--primary);
+    animation: header-marquee-scroll 18s linear infinite;
+  }
+
+  .header-marquee-track:hover {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes header-marquee-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-marquee-track {
+    animation: none;
+    transform: none;
+    padding-left: 0;
+  }
 }

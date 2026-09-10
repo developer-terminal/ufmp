@@ -1,28 +1,64 @@
-name: Node & React Deploy
+name: Deploy FeeFlow
 
 on:
   push:
     branches:
       - main
 
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
-      - name: Checkout the repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Executing remote ssh commands to deploy
+      - name: Deploy to VPS
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
-          port: 22
+          port: ${{ secrets.SSH_PORT || 22 }}
+          command_timeout: 5m
           script: |
-            cd ~/apps/myapp
-            git pull origin main
-            npm install
+            set -euo pipefail
+
+            APP_DIR="/var/www/feeflow"
+            PM2_NAME="feeflow"
+
+            cd "$APP_DIR"
+
+            # Save current commit for rollback
+            git rev-parse HEAD > .deploy-previous-commit
+
+            # Pull latest
+            git fetch origin main
+            git reset --hard origin/main
+
+            # Install dependencies (clean, production)
+            npm ci --omit=dev
+
+            # Build frontend
             npm run build
-            pm2 restart ufm-backend
+
+            # Reload PM2 (graceful — zero dropped requests if single instance)
+            pm2 reload "$PM2_NAME" --update-env || pm2 start ecosystem.config.cjs
+
+            # Health check (retry up to 30s)
+            for i in $(seq 1 6); do
+              if curl -sf http://127.0.0.1:4000/api/health | grep -q '"status":"ok"'; then
+                echo "Health check passed"
+                exit 0
+              fi
+              echo "Health check attempt $i failed, waiting 5s..."
+              sleep 5
+            done
+
+            echo "Health check failed after 30s — consider rollback"
+            exit 1

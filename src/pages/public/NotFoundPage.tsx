@@ -15,7 +15,7 @@ export default function NotFoundPage() {
           <Link to="/login"><ArrowLeft className="h-4 w-4 mr-2" /> Back to Login</Link>
         </Button>
         <Button asChild>
-          <Link to="/student"><Home className="h-4 w-4 mr-2" /> Go to Dashboard</Link>
+          <Link to="/login"><Home className="h-4 w-4 mr-2" /> Go to Home</Link>
         </Button>
       </div>
     </div>

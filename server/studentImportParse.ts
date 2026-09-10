@@ -1,0 +1,494 @@
+import XLSX from 'xlsx'
+import { canonicalSdmId, normalizePhone, defaultImportBranch, defaultImportAgent } from './sdmId.js'
+import {
+  calculateFees,
+  derivePaymentStatusFromFees,
+  normalizeCurrency,
+  type SupportedCurrency,
+} from './feeCalc.js'
+import { resolveYearOfStudy } from './importYear.js'
+import { getUniversityByCode, resolveUniversity, type UniversityCatalogEntry } from './importUniversities.js'
+
+export type ImportWarning = { excelRow: number; message: string }
+export type ImportIssue = {
+  excelRow: number
+  reason: string
+  studentName?: string
+  sdmId?: string
+}
+
+export type ValidatedStudentRow = {
+  excelRow: number
+  sdmId: string
+  name: string
+  email: string
+  phone: string
+  session: string
+  program: string
+  sourceCourse: string
+  sourceYearOfStudy: string
+  yearLabel: string
+  enrollmentYearOfStudy: number
+  currentYearOfStudy: number
+  yearManualOverride: number | null
+  branch: string
+  counsellor: string
+  admissionType: string
+  mode: string
+  currency: SupportedCurrency
+  srNo: string
+  university: UniversityCatalogEntry
+  fees: { fixed: number; received: number; pending: number }
+  paymentStatus: 'paid' | 'pending' | 'partial' | 'overdue'
+  accountSetupRequired: boolean
+  installments: Array<Record<string, unknown>>
+  warnings: string[]
+}
+
+const HEADER_ALIASES: Record<string, string> = {
+  's no': 'sno',
+  's no.': 'sno',
+  'sr no': 'sno',
+  'sr. no': 'sno',
+  'sr.no': 'sno',
+  'sl no': 'sno',
+  'sl no.': 'sno',
+  serial: 'sno',
+  'serial no': 'sno',
+  session: 'session',
+  'admission session': 'session',
+  'academic session': 'session',
+  batch: 'session',
+  intake: 'session',
+  course: 'course',
+  program: 'course',
+  branch: 'branch',
+  counsellor: 'counsellor',
+  counselor: 'counsellor',
+  agent: 'counsellor',
+  'agent name': 'counsellor',
+  'student name': 'name',
+  'full name': 'name',
+  'candidate name': 'name',
+  'applicant name': 'name',
+  name: 'name',
+  'admission type': 'admissionType',
+  'sdm id': 'sdmId',
+  sdmid: 'sdmId',
+  'sdm no': 'sdmId',
+  'sdm number': 'sdmId',
+  'rus sdm': 'sdmId',
+  'student id': 'sdmId',
+  sdm: 'sdmId',
+  mode: 'mode',
+  'fee type': 'mode',
+  'fee mode': 'mode',
+  package: 'mode',
+  'package type': 'mode',
+  currency: 'currency',
+  fixed: 'fixed',
+  'fixed fee': 'fixed',
+  'total fee': 'fixed',
+  'total fees': 'fixed',
+  'total amount': 'fixed',
+  'fee amount': 'fixed',
+  'academic fee': 'fixed',
+  'tuition fee': 'fixed',
+  'course fee': 'fixed',
+  tuition: 'fixed',
+  received: 'received',
+  paid: 'received',
+  'paid fee': 'received',
+  'paid amount': 'received',
+  'amount paid': 'received',
+  'amount received': 'received',
+  'amt received': 'received',
+  'received amount': 'received',
+  collected: 'received',
+  pending: 'pending',
+  'pending fee': 'pending',
+  'pending amount': 'pending',
+  'due amount': 'pending',
+  'balance amount': 'pending',
+  outstanding: 'pending',
+  remaining: 'pending',
+  'to be paid': 'pending',
+  due: 'pending',
+  balance: 'pending',
+  phone: 'phone',
+  'phone no': 'phone',
+  'phone number': 'phone',
+  mobile: 'phone',
+  'mobile no': 'phone',
+  'mobile number': 'phone',
+  whatsapp: 'phone',
+  contact: 'phone',
+  'contact no': 'phone',
+  'contact number': 'phone',
+  email: 'email',
+  'e-mail': 'email',
+  'e mail': 'email',
+  'email id': 'email',
+  university: 'university',
+  'university name': 'university',
+  univ: 'university',
+  college: 'university',
+  institute: 'university',
+  'university code': 'universityCode',
+  'univ code': 'universityCode',
+  year: 'year',
+  yos: 'year',
+  'year of study': 'year',
+  'year of student': 'year',
+  'study year': 'year',
+  'current year': 'year',
+  'current year of study': 'year',
+}
+
+const KNOWN_CURRENCY = new Set([
+  'USD', 'INR', 'RUB', 'RS', '₹', 'RUPEE', 'RUPEES', 'RUR', 'RUBLE', 'RUBBLE', '₽', '$', 'US$', 'DOLLAR', 'DOLLARS',
+])
+
+export function headerKey(value: unknown): string {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[._\-–—/]/g, ' ')
+    .replace(/\s+/g, ' ')
+}
+
+function cell(row: unknown[], idx: number | undefined): string {
+  if (idx == null || idx < 0) return ''
+  return String(row[idx] ?? '').trim()
+}
+
+function parseNumberCell(raw: string): { empty: true } | { ok: true; value: number } | { ok: false; error: string } {
+  if (raw === '' || raw == null) return { empty: true }
+  const cleaned = String(raw).replace(/,/g, '').trim()
+  if (cleaned === '') return { empty: true }
+  const n = Number(cleaned)
+  if (!Number.isFinite(n)) return { ok: false, error: `Not a number: "${raw}"` }
+  return { ok: true, value: n }
+}
+
+function parseEmail(raw: string): { ok: true; email: string } | { ok: false; error: string } {
+  const email = String(raw || '').trim().toLowerCase()
+  if (!email) return { ok: true, email: '' }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: `Invalid email "${raw}"` }
+  return { ok: true, email }
+}
+
+function parsePhone(raw: string): { ok: true; phone: string } | { ok: false; error: string } {
+  const phone = String(raw || '').trim()
+  if (!phone) return { ok: true, phone: '' }
+  const digits = normalizePhone(phone).replace(/\D/g, '')
+  if (digits.length < 8) return { ok: false, error: `Invalid phone "${raw}"` }
+  return { ok: true, phone: normalizePhone(phone) }
+}
+
+function parseImportCurrency(raw: string): { ok: true; currency: SupportedCurrency } | { ok: false; error: string } {
+  const value = String(raw || '').trim()
+  if (!value) return { ok: true, currency: 'USD' }
+  if (!KNOWN_CURRENCY.has(value.toUpperCase()) && !KNOWN_CURRENCY.has(value)) {
+    return { ok: false, error: `Unknown currency "${raw}"` }
+  }
+  return { ok: true, currency: normalizeCurrency(value) }
+}
+
+function isBlankRow(row: unknown[]): boolean {
+  return !row || row.every((c) => String(c ?? '').trim() === '')
+}
+
+export function findHeaderRow(rows: unknown[][]): { headerIndex: number; columns: Record<string, number> } {
+  const scanUntil = Math.min(rows.length, 20)
+  for (let i = 0; i < scanUntil; i++) {
+    const row = (rows[i] || []).map(headerKey)
+    const columns: Record<string, number> = {}
+    row.forEach((key, idx) => {
+      const mapped = HEADER_ALIASES[key]
+      if (mapped && columns[mapped] == null) columns[mapped] = idx
+    })
+    if (columns.sdmId != null && columns.name != null) {
+      return { headerIndex: i, columns }
+    }
+  }
+  throw new Error('Could not find a header row containing both "SDM ID" and "Student Name"')
+}
+
+function pickSheet(workbook: XLSX.WorkBook, sheet?: string | number): string {
+  if (sheet == null || sheet === '') return workbook.SheetNames[0]
+  if (typeof sheet === 'number') {
+    const name = workbook.SheetNames[sheet]
+    if (!name) throw new Error(`Worksheet index ${sheet} not found`)
+    return name
+  }
+  if (workbook.SheetNames.includes(sheet)) return sheet
+  throw new Error(`Worksheet "${sheet}" not found`)
+}
+
+export const IMPORT_TEMPLATE_HEADERS = [
+  'S.No.',
+  'Session',
+  'Course',
+  'Branch',
+  'Counsellor',
+  'Student Name',
+  'Admission Type',
+  'SDM ID',
+  'Mode',
+  'Currency',
+  'Fixed',
+  'Received',
+  'Pending',
+  'Phone',
+  'Email',
+  'University',
+  'Year',
+] as const
+
+function rowsFromWorkbook(workbook: XLSX.WorkBook, sheet?: string | number): unknown[][] {
+  const sheetName = pickSheet(workbook, sheet)
+  const worksheet = workbook.Sheets[sheetName]
+  if (!worksheet) throw new Error(`Worksheet "${String(sheet ?? '')}" not found`)
+  return XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false }) as unknown[][]
+}
+
+export function readSpreadsheetRows(filePath: string, sheet?: string | number): unknown[][] {
+  const workbook = XLSX.readFile(filePath, { raw: false, cellDates: true })
+  return rowsFromWorkbook(workbook, sheet)
+}
+
+export function readSpreadsheetBuffer(
+  buffer: Buffer,
+  originalName?: string,
+  sheet?: string | number,
+): unknown[][] {
+  const name = String(originalName || '').toLowerCase()
+  const isCsv = name.endsWith('.csv') || name.endsWith('.txt')
+  const workbook = isCsv
+    ? XLSX.read(buffer.toString('utf8').replace(/^\uFEFF/, ''), { type: 'string', raw: false })
+    : XLSX.read(buffer, { type: 'buffer', raw: false, cellDates: true })
+  return rowsFromWorkbook(workbook, sheet)
+}
+
+function parseInstallments(row: unknown[], header: string[]): Array<Record<string, unknown>> | { error: string } {
+  const byNo = new Map<number, Record<string, unknown>>()
+  for (let i = 0; i < header.length; i++) {
+    const key = headerKey(header[i])
+    const match = key.match(/^(?:installment|instalment|instl|inst)\s*(\d+)\s*(amount|date|mode|rate|conversion rate|retain by|retainby|status)?$/)
+    if (!match) continue
+    const n = Number(match[1])
+    const field = match[2] || 'amount'
+    const current = byNo.get(n) || { installmentNo: n, installmentNumber: n, status: 'success' }
+    const raw = cell(row, i)
+    if (!raw) {
+      byNo.set(n, current)
+      continue
+    }
+    if (field === 'amount') {
+      const parsed = parseNumberCell(raw)
+      if ('error' in parsed) return { error: `Invalid installment ${n} amount` }
+      if ('value' in parsed) {
+        current.amount = parsed.value
+        current.amountUsd = parsed.value
+      }
+    } else if (field === 'date') {
+      current.date = raw
+    } else if (field === 'rate' || field === 'conversion rate') {
+      const parsed = parseNumberCell(raw)
+      if ('error' in parsed) return { error: `Invalid installment ${n} rate` }
+      if ('value' in parsed) {
+        current.rate = parsed.value
+        current.exchangeRate = parsed.value
+      }
+    } else if (field === 'retain by' || field === 'retainby') {
+      current.retainBy = raw
+    } else if (field === 'status') {
+      current.status = raw.toLowerCase()
+    } else {
+      current.mode = raw
+    }
+    byNo.set(n, current)
+  }
+  return [...byNo.values()].filter((item) => Number(item.amount || item.amountUsd || 0) > 0)
+}
+
+export type ValidateSpreadsheetOptions = {
+  universityCode?: string
+  session?: string
+  year?: string
+  /** When true, selected university / session / year replace sheet values. */
+  applyPlacement?: boolean
+}
+
+export function validateSpreadsheetRows(
+  rows: unknown[][],
+  options: ValidateSpreadsheetOptions,
+): {
+  rowsRead: number
+  valid: ValidatedStudentRow[]
+  invalidRows: ImportIssue[]
+  missingRequired: ImportIssue[]
+  duplicateSdmIds: Array<{ sdmId: string; excelRows: number[] }>
+  warnings: ImportWarning[]
+} {
+  const { headerIndex, columns } = findHeaderRow(rows)
+  const header = (rows[headerIndex] || []).map(String)
+  const fallbackCode = options.universityCode?.trim()
+  if (fallbackCode && !getUniversityByCode(fallbackCode)) {
+    throw new Error(`Unknown --university-code "${fallbackCode}"`)
+  }
+
+  const valid: ValidatedStudentRow[] = []
+  const invalidRows: ImportIssue[] = []
+  const missingRequired: ImportIssue[] = []
+  const warnings: ImportWarning[] = []
+  const seenSdm = new Map<string, number>()
+  const duplicateSdmIds: Array<{ sdmId: string; excelRows: number[] }> = []
+  let rowsRead = 0
+
+  for (let i = headerIndex + 1; i < rows.length; i++) {
+    const row = rows[i] || []
+    if (isBlankRow(row)) continue
+    rowsRead += 1
+    const excelRow = i + 1
+    const studentName = cell(row, columns.name)
+    const sdmRaw = cell(row, columns.sdmId)
+    const sdmId = canonicalSdmId(sdmRaw)
+
+    if (!studentName) {
+      const issue = { excelRow, reason: 'Missing Student Name', studentName: undefined, sdmId: sdmRaw || undefined }
+      missingRequired.push(issue)
+      invalidRows.push(issue)
+      continue
+    }
+
+    if (sdmId) {
+      if (seenSdm.has(sdmId)) {
+        const first = seenSdm.get(sdmId)!
+        const existingDup = duplicateSdmIds.find((d) => d.sdmId === sdmId)
+        if (existingDup) existingDup.excelRows.push(excelRow)
+        else duplicateSdmIds.push({ sdmId, excelRows: [first, excelRow] })
+        invalidRows.push({
+          excelRow,
+          reason: `Duplicate SDM ID (first seen at row ${first})`,
+          studentName,
+          sdmId,
+        })
+        continue
+      }
+      seenSdm.set(sdmId, excelRow)
+    }
+
+    const sessionRaw = options.applyPlacement && options.session
+      ? options.session
+      : cell(row, columns.session) || options.session || ''
+    const yearRaw = options.applyPlacement && options.year
+      ? options.year
+      : cell(row, columns.year) || options.year || ''
+    const year = resolveYearOfStudy({
+      yearRaw,
+      courseRaw: cell(row, columns.course),
+      sessionRaw,
+    })
+    if (!year.ok) {
+      invalidRows.push({ excelRow, reason: year.error, studentName, sdmId })
+      continue
+    }
+
+    const universityRaw = options.applyPlacement && fallbackCode
+      ? ''
+      : (cell(row, columns.university) || cell(row, columns.universityCode))
+    const university = resolveUniversity(universityRaw, fallbackCode)
+    if (!university.ok) {
+      invalidRows.push({ excelRow, reason: university.error, studentName, sdmId })
+      continue
+    }
+
+    const email = parseEmail(cell(row, columns.email))
+    if (!email.ok) {
+      invalidRows.push({ excelRow, reason: email.error, studentName, sdmId })
+      continue
+    }
+
+    const phone = parsePhone(cell(row, columns.phone))
+    if (!phone.ok) {
+      invalidRows.push({ excelRow, reason: phone.error, studentName, sdmId })
+      continue
+    }
+
+    const currency = parseImportCurrency(cell(row, columns.currency))
+    if (!currency.ok) {
+      invalidRows.push({ excelRow, reason: currency.error, studentName, sdmId })
+      continue
+    }
+
+    const fixedCell = parseNumberCell(cell(row, columns.fixed))
+    const receivedCell = parseNumberCell(cell(row, columns.received))
+    const pendingCell = parseNumberCell(cell(row, columns.pending))
+    if ('error' in fixedCell) {
+      invalidRows.push({ excelRow, reason: `Invalid Fixed: ${fixedCell.error}`, studentName, sdmId })
+      continue
+    }
+    if ('error' in receivedCell) {
+      invalidRows.push({ excelRow, reason: `Invalid Received: ${receivedCell.error}`, studentName, sdmId })
+      continue
+    }
+    if ('error' in pendingCell) {
+      invalidRows.push({ excelRow, reason: `Invalid Pending: ${pendingCell.error}`, studentName, sdmId })
+      continue
+    }
+
+    const fixed = 'value' in fixedCell ? fixedCell.value : 0
+    const received = 'value' in receivedCell ? receivedCell.value : 0
+    if (received < 0) {
+      invalidRows.push({ excelRow, reason: 'Received cannot be negative', studentName, sdmId })
+      continue
+    }
+
+    const fees = calculateFees(fixed, received)
+    const rowWarnings: string[] = []
+    if ('value' in pendingCell && pendingCell.value !== fees.pending) {
+      rowWarnings.push(`Pending ${pendingCell.value} does not match Fixed-Received ${fees.pending}; using calculated pending`)
+    }
+
+    const installments = parseInstallments(row, header)
+    if ('error' in installments) {
+      invalidRows.push({ excelRow, reason: installments.error, studentName, sdmId })
+      continue
+    }
+
+    const session = String(sessionRaw || '').trim().replace(/\s+/g, '')
+
+    valid.push({
+      excelRow,
+      sdmId,
+      name: studentName,
+      email: email.email,
+      phone: phone.phone,
+      session,
+      program: year.program,
+      sourceCourse: year.sourceCourse,
+      sourceYearOfStudy: year.sourceYearOfStudy,
+      yearLabel: year.yearLabel,
+      enrollmentYearOfStudy: year.enrollmentYearOfStudy,
+      currentYearOfStudy: year.currentYearOfStudy,
+      yearManualOverride: year.yearManualOverride,
+      branch: defaultImportBranch(cell(row, columns.branch)),
+      counsellor: defaultImportAgent(cell(row, columns.counsellor)),
+      admissionType: cell(row, columns.admissionType) || 'Fresh',
+      mode: cell(row, columns.mode) || 'Per Year',
+      currency: currency.currency,
+      srNo: cell(row, columns.sno) || String(valid.length + 1),
+      university: university.university,
+      fees,
+      paymentStatus: derivePaymentStatusFromFees(fees.fixed, fees.received, fees.pending),
+      accountSetupRequired: !phone.phone,
+      installments,
+      warnings: rowWarnings,
+    })
+    for (const message of rowWarnings) warnings.push({ excelRow, message })
+  }
+
+  return { rowsRead, valid, invalidRows, missingRequired, duplicateSdmIds, warnings }
+}

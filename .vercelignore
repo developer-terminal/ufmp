@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+Backup.zip
+UFMP.zip
+_backup_db
+docs/gamma-ppt
+server/seed/backups
+storage
+uploads
+*.xlsx
+*.xls
+*.csv
+!student-import-sample.csv

@@ -1,5 +1,6 @@
 import { FileQuestion } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { titleCaseText } from '@/utils/titleCase'
 
 interface EmptyStateProps {
   title: string
@@ -14,8 +15,8 @@ export function EmptyState({ title, description, actionLabel, onAction }: EmptyS
       <div className="rounded-full bg-muted p-4 mb-4">
         <FileQuestion className="h-8 w-8 text-muted-foreground" />
       </div>
-      <h3 className="text-lg font-semibold">{title}</h3>
-      {description && <p className="text-sm text-muted-foreground mt-1 max-w-sm">{description}</p>}
+      <h3 className="text-lg font-semibold">{titleCaseText(title)}</h3>
+      {description && <p className="text-sm text-muted-foreground mt-1 max-w-sm">{titleCaseText(description)}</p>}
       {actionLabel && onAction && (
         <Button onClick={onAction} className="mt-4">{actionLabel}</Button>
       )}

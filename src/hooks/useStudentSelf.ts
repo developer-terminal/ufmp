@@ -10,14 +10,13 @@ export function useStudentSelf() {
 
   useEffect(() => {
     const token = localStorage.getItem('feeflow-token')
-    const studentId = currentUser?.studentId
-    if (!token || !studentId) {
+    if (!token || currentUser?.role !== 'student') {
       setLoading(false)
       return
     }
 
     setLoading(true)
-    apiRequest<Student>(`/api/students/${encodeURIComponent(String(studentId))}`)
+    apiRequest<Student>('/api/students/me')
       .then((data) => {
         setActiveStudent(data)
         setError(null)
@@ -26,7 +25,7 @@ export function useStudentSelf() {
         setError(err.message || 'Could not load student profile.')
       })
       .finally(() => setLoading(false))
-  }, [currentUser?.studentId, setActiveStudent])
+  }, [currentUser?.role, currentUser?.studentId, setActiveStudent])
 
   return { student: activeStudent, loading, error }
 }

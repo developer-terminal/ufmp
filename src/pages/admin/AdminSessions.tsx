@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useApp } from '@/context/AppContext'
 import { useSessions, makeSessionFromStartYear } from '@/context/SessionContext'
-import { useStudents } from '@/context/StudentContext'
+import { useStudentStats } from '@/hooks/useStudentStats'
 import { SESSION_DURATION_YEARS } from '@/constants'
 import type { Session } from '@/types'
 
@@ -25,7 +25,7 @@ const emptyForm = {
 export default function AdminSessions() {
   const { addToast } = useApp()
   const { sessions, addSession, updateSession, deleteSession } = useSessions()
-  const { students } = useStudents()
+  const { stats } = useStudentStats({})
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -38,7 +38,7 @@ export default function AdminSessions() {
   const sessionName = `${startYear}-${endYear}`
 
   const studentCountBySession = (session: Session) =>
-    students.filter((s) => s.session === session.name || s.sessionId === session.id).length
+    stats.bySession.find((row) => row.session === session.name || row.session === session.id)?.totalStudents || 0
 
   const openAdd = () => {
     setEditMode(false)
@@ -113,9 +113,9 @@ export default function AdminSessions() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <Breadcrumb items={[{ label: 'Sessions' }]} />
-          <h1 className="text-2xl font-bold mt-2">Session Management</h1>
-          <p className="text-muted-foreground">Manage 6-year MBBS admission batches</p>
+          <Breadcrumb items={[{ label: 'Academic Session' }]} />
+          <h1 className="text-2xl font-bold mt-2">Academic Session</h1>
+          <p className="text-muted-foreground">Academic Batches</p>
         </div>
         <Button onClick={openAdd}><Plus className="h-4 w-4 mr-2" /> Add Session</Button>
       </div>

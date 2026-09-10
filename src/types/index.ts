@@ -1,5 +1,5 @@
 export type PaymentStatus = 'paid' | 'pending' | 'partial' | 'overdue'
-export type UserRole = 'student' | 'admin' | 'super-admin'
+export type UserRole = 'student' | 'admin' | 'super-admin' | 'university'
 
 export interface AuthUser {
   id: string
@@ -7,6 +7,11 @@ export interface AuthUser {
   email: string
   role: UserRole
   studentId?: string
+  universityId?: string
+  universityCode?: string
+  universityName?: string
+  managedUniversityCodes?: string[]
+  mustChangePassword?: boolean
 }
 
 export interface University {
@@ -16,6 +21,17 @@ export interface University {
   location: string
   studentsCount: number
   status: 'active' | 'inactive'
+  /** Default / latest catalog session label. */
+  session: string
+  currencyNote: string
+  grandTotal: CurrencyTotal
+  years: UniversityYearFee[]
+  notes?: string[]
+  /** Session-specific fee sheets (2026-2032, 2025-2031, …). */
+  feeCatalogs?: UniversityFeeCatalog[]
+}
+
+export interface UniversityFeeCatalog {
   session: string
   currencyNote: string
   grandTotal: CurrencyTotal
@@ -33,11 +49,14 @@ export interface UniversityYearFee {
   tuitionFee?: number | CurrencyTotal
   tuitionFeeRub?: number
   hostelFee?: string
+  hostelFeeUsd?: number
   hostelFeeRub?: number
   medicalInsurance?: string
   medicalInsuranceRub?: number
   otherChargesRub: number
   messFee: number | string
+  messFeeUsd?: number
+  messFeeRub?: number
   adminCharge: number
   totalFee: CurrencyTotal
 }
@@ -106,7 +125,7 @@ export interface PaymentHistoryItem {
   installmentNo?: number // 1-7 installment number
   installmentNumber?: number
   feeType?: string
-  mode: 'Online' | 'Cash' | 'Cheque' | 'UPI' | 'Bank Transfer' | 'Online Payment' | string
+  mode: 'Quick' | 'Meduhub' | 'Other' | 'Direct-U' | 'Direct-I' | 'Direct-E' | string
   status?: 'success' | 'pending' | 'failed'
   description?: string
   referenceNumber?: string
@@ -119,9 +138,15 @@ export interface PaymentHistoryItem {
 
 export interface Notification {
   id: string
+  studentId?: string
+  sdmId?: string
   title: string
   message: string
   type: 'info' | 'warning' | 'success' | 'error'
+  kind?: string
+  amount?: number
+  currency?: string
+  note?: string
   date: string
   read: boolean
 }
@@ -191,6 +216,7 @@ export interface Student {
   avatar?: string
   university: string
   universityId: string
+  universityCode?: string
   course: string
   session: string
   sessionId: string
@@ -212,8 +238,15 @@ export interface Student {
   totalFee: number
   paidFee: number
   pendingFee: number
+  /** After 10 August: pending + upcoming year fee (year-wise) or pending only (one-time). */
+  overdueFee?: number
+  /** Year-wise upcoming fee after 10 August, not yet added to Total Due. */
+  upcomingFee?: number
+  feeMode?: 'one-time' | 'year-wise'
   paymentStatus: PaymentStatus
   lastPaymentDate?: string
+  /** ISO timestamp of last fee reminder; green for 24h in admin student list. */
+  lastFeeReminderAt?: string
   nextDueDate?: string
   hostelBlock?: string
   hostelRoom?: string
@@ -229,6 +262,9 @@ export interface Student {
   status: 'active' | 'inactive' | 'Studying' | 'Rusticated' | 'Withdrawn' | 'Passed Out' | string
   enrollmentYearOfStudy?: number
   currentYearOfStudy?: number
+  /** When set, freezes auto Aug-10 progression (fail / back cases). */
+  yearManualOverride?: number | null
+  yearManualReason?: string
   branchName?: string
   branch?: string
   counsellor?: string
@@ -241,6 +277,10 @@ export interface Student {
   yearFees?: YearFeeRecord[]
   feeRecords: FeeRecord[]
   paymentHistory: PaymentHistoryItem[]
+  /** ISO date when marked Passed Out (auto or manual). */
+  passedOutAt?: string
+  passoutReason?: 'auto' | 'manual'
+  passoutByAdminName?: string
 }
 
 export interface NavItem {
@@ -269,4 +309,19 @@ export interface FeeClearanceRequest {
   exchangeRate?: number
   inrAmount?: number
   clearedDate?: string
+}
+
+export interface StudentEditRequest {
+  id: string
+  studentId: string
+  studentName: string
+  sdmId: string
+  requestedByName: string
+  requestedByEmail: string
+  requestedById?: string
+  status: 'pending' | 'approved' | 'rejected' | 'used'
+  requestDate: string
+  processedAt?: string
+  processedBy?: string
+  notes?: string
 }

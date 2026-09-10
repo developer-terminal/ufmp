@@ -111,42 +111,51 @@ await Student.bulkWrite(studentSamples.map((student) => ({
   },
 })))
 
-// Seed Admin & Super Admin users
-const adminPasswordHash = await bcrypt.hash('admin', 12)
-const superAdminPasswordHash = await bcrypt.hash('superadmin', 12)
+// Staff users are created only from BOOTSTRAP_* env vars (never hardcoded passwords).
+const bootstrapAdminEmail = process.env.BOOTSTRAP_ADMIN_EMAIL
+const bootstrapAdminPassword = process.env.BOOTSTRAP_ADMIN_PASSWORD
+const bootstrapSuperEmail = process.env.BOOTSTRAP_SUPERADMIN_EMAIL
+const bootstrapSuperPassword = process.env.BOOTSTRAP_SUPERADMIN_PASSWORD
 
-await User.updateOne(
-  { email: 'admin@ruseducation.in' },
-  { $set: { name: 'Dr. Rajesh Kumar', email: 'admin@ruseducation.in', passwordHash: adminPasswordHash, role: 'admin' } },
-  { upsert: true },
-)
-
-await User.updateOne(
-  { email: 'superadmin@ruseducation.in' },
-  { $set: { name: 'Super Administrator', email: 'superadmin@ruseducation.in', passwordHash: superAdminPasswordHash, role: 'super-admin' } },
-  { upsert: true },
-)
-
-// Seed default users for all students too so they can log in via User collection if needed
-for (const studentData of studentSamples) {
-  const student = await Student.findOne({ sdmId: studentData.sdmId }).lean()
-  if (student) {
-    const studentUserPasswordHash = await bcrypt.hash(studentData.phone.trim(), 12)
-    await User.updateOne(
-      { email: studentData.email },
-      {
-        $set: {
-          name: studentData.name,
-          email: studentData.email,
-          passwordHash: studentUserPasswordHash,
-          role: 'student',
-          studentId: student._id
-        }
+if (bootstrapAdminEmail && bootstrapAdminPassword && bootstrapAdminPassword.length >= 12) {
+  await User.updateOne(
+    { email: bootstrapAdminEmail.toLowerCase() },
+    {
+      $setOnInsert: {
+        name: 'Dr. Rajesh Kumar',
+        email: bootstrapAdminEmail.toLowerCase(),
+        passwordHash: await bcrypt.hash(bootstrapAdminPassword, 12),
+        role: 'admin',
+        status: 'active',
+        tokenVersion: 0,
       },
-      { upsert: true }
-    )
-  }
+    },
+    { upsert: true },
+  )
+  console.log(`[seed] admin user ensured: ${bootstrapAdminEmail}`)
+} else {
+  console.log('[seed] skipping admin user (set BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD, min 12 chars)')
 }
 
-console.log(`Seeded ${universities.length} universities, ${studentSamples.length} students with user profiles, and administrators successfully.`)
+if (bootstrapSuperEmail && bootstrapSuperPassword && bootstrapSuperPassword.length >= 12) {
+  await User.updateOne(
+    { email: bootstrapSuperEmail.toLowerCase() },
+    {
+      $setOnInsert: {
+        name: 'Super Administrator',
+        email: bootstrapSuperEmail.toLowerCase(),
+        passwordHash: await bcrypt.hash(bootstrapSuperPassword, 12),
+        role: 'super-admin',
+        status: 'active',
+        tokenVersion: 0,
+      },
+    },
+    { upsert: true },
+  )
+  console.log(`[seed] super-admin user ensured: ${bootstrapSuperEmail}`)
+} else {
+  console.log('[seed] skipping super-admin user (set BOOTSTRAP_SUPERADMIN_EMAIL and BOOTSTRAP_SUPERADMIN_PASSWORD, min 12 chars)')
+}
+
+console.log(`Seeded ${universities.length} universities and ${studentSamples.length} students. Student portal logins are created on first SDM+phone sign-in and require an immediate password change.`)
 await mongoose.disconnect()

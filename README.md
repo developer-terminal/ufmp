@@ -27,7 +27,7 @@ Enterprise-grade frontend UI for a Student Fee Management Portal designed to sca
 - Fee Update, University Management, Session Management, Reports
 
 ### Super Admin Portal
-- Executive Dashboard, Advanced Analytics, All Students, Admins, Reports
+- Management Dashboard, Advanced Analytics, All Students, Admins, Reports
 
 ## Getting Started
 
@@ -62,6 +62,10 @@ src/
 ├── types/          # TypeScript types
 └── utils/          # Helpers
 ```
+
+## License
+
+Proprietary. See [`LICENSE`](./LICENSE) and [`docs/UFMP-Software-License-Agreement.md`](./docs/UFMP-Software-License-Agreement.md). The Software is not open source. A signed license grants the operator complete authority to host, modify, and run UFMP for their own business after handover.
 
 ## Notes
 

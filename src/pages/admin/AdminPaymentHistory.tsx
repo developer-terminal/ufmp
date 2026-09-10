@@ -6,20 +6,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
-import { useStudents } from '@/context/StudentContext'
 import { useApp } from '@/context/AppContext'
 import { apiRequest } from '@/utils/api'
-import { formatUSD, formatINR, formatDate, DEFAULT_EXCHANGE_RATE, formatStudentAmount } from '@/utils/format'
+import { formatUSD, formatDate, DEFAULT_EXCHANGE_RATE, formatStudentAmount } from '@/utils/format'
 import { normalizeCurrency } from '@/utils/feeCalc'
-
-function matchesSdm(a?: string, b?: string) {
-  if (!a || !b) return false
-  return a.replace(/^rus-sdm-/i, '').toLowerCase() === b.replace(/^rus-sdm-/i, '').toLowerCase()
-}
 
 interface ApiPayment {
   _id: string
-  studentId?: { _id?: string; name?: string; sdmId?: string } | string
+  studentId?: { _id?: string; name?: string; sdmId?: string; currency?: string } | string
   amountUsd?: number
   amountInr?: number
   exchangeRate?: number
@@ -32,7 +26,6 @@ interface ApiPayment {
 export default function AdminPaymentHistory() {
   const navigate = useNavigate()
   const { role } = useApp()
-  const { students } = useStudents()
   const [apiPayments, setApiPayments] = useState<ApiPayment[]>([])
   const [search, setSearch] = useState('')
   const [modeFilter, setModeFilter] = useState('all')
@@ -50,46 +43,27 @@ export default function AdminPaymentHistory() {
   }, [])
 
   const allPayments = useMemo(() => {
-    if (apiPayments.length > 0) {
-      return apiPayments.map((pay) => {
-        const populated = typeof pay.studentId === 'object' ? pay.studentId : undefined
-        const rawId = populated?._id || String(pay.studentId || '')
-        const fromList = students.find((s) => s.id === rawId || matchesSdm(s.sdmId, populated?.sdmId))
-        const sdmId = populated?.sdmId || fromList?.sdmId || ''
-        return {
-          id: pay._id,
-          studentId: fromList?.id || rawId,
-          studentName: populated?.name || fromList?.name || 'Unknown',
-          sdmId,
-          amountUsd: pay.amountUsd,
-          inrAmount: pay.amountInr,
-          rate: pay.exchangeRate,
-          exchangeRate: pay.exchangeRate,
-          mode: pay.mode,
-          status: pay.status || 'success',
-          date: pay.createdAt || new Date().toISOString(),
-          description: pay.description,
-          installmentNo: pay.description?.match(/Installment (\d+)/)?.[1],
-          currency: normalizeCurrency(fromList?.currency),
-        }
-      })
-    }
-
-    const list: any[] = []
-    students.forEach((student) => {
-      (student.paymentHistory || []).forEach((pay, idx) => {
-        list.push({
-          ...pay,
-          studentId: student.id,
-          studentName: student.name,
-          sdmId: student.sdmId,
-          currency: normalizeCurrency(student.currency),
-          index: idx,
-        })
-      })
+    return apiPayments.map((pay) => {
+      const populated = typeof pay.studentId === 'object' ? pay.studentId : undefined
+      const rawId = populated?._id || String(pay.studentId || '')
+      return {
+        id: pay._id,
+        studentId: rawId,
+        studentName: populated?.name || 'Unknown',
+        sdmId: populated?.sdmId || '',
+        amountUsd: pay.amountUsd,
+        inrAmount: pay.amountInr,
+        rate: pay.exchangeRate,
+        exchangeRate: pay.exchangeRate,
+        mode: pay.mode,
+        status: pay.status || 'success',
+        date: pay.createdAt || new Date().toISOString(),
+        description: pay.description,
+        installmentNo: pay.description?.match(/Installment (\d+)/)?.[1],
+        currency: normalizeCurrency(populated?.currency),
+      }
     })
-    return list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-  }, [apiPayments, students])
+  }, [apiPayments])
 
   const filteredPayments = useMemo(() => {
     const q = search.toLowerCase()
@@ -112,7 +86,7 @@ export default function AdminPaymentHistory() {
     for (const p of filteredPayments) {
       if ((p.status || 'success') !== 'success') continue
       const c = normalizeCurrency(p.currency)
-      const amt = Number(p.amountUsd ?? p.amount ?? 0)
+      const amt = Number(p.amountUsd ?? 0)
       map.set(c, (map.get(c) || 0) + amt)
     }
     return [...map.entries()]
@@ -134,7 +108,7 @@ export default function AdminPaymentHistory() {
 
   return (
     <div className="space-y-6">
-      <Breadcrumb items={[{ label: 'Payment History' }]} />
+      <Breadcrumb items={[{ label: 'Report Generation' }, { label: 'Payment History' }]} />
 
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Payment Ledger History</h1>
@@ -212,7 +186,7 @@ export default function AdminPaymentHistory() {
                   <TableHead>Installment</TableHead>
                   <TableHead>Date</TableHead>
                   <TableHead className="text-right">Exchange Rate</TableHead>
-                  <TableHead className="text-right">Paid Amount ($ / ₹)</TableHead>
+                  <TableHead className="text-right">Paid Amount ($)</TableHead>
                   <TableHead>Mode</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="w-10" />
@@ -228,8 +202,7 @@ export default function AdminPaymentHistory() {
                 ) : (
                   filteredPayments.map((pay, i) => {
                     const rate = pay.exchangeRate || pay.rate || DEFAULT_EXCHANGE_RATE
-                    const usd = pay.amountUsd ?? pay.amount ?? 0
-                    const inr = pay.inrAmount ?? Math.round(usd * rate)
+                    const usd = pay.amountUsd ?? 0
                     const instLabel = pay.installmentNo ? `Installment ${pay.installmentNo}` : pay.description || 'Payment'
 
                     return (
@@ -243,7 +216,6 @@ export default function AdminPaymentHistory() {
                         <TableCell className="text-right font-mono text-xs text-muted-foreground whitespace-nowrap">1 USD = ₹{rate.toFixed(2)}</TableCell>
                         <TableCell className="text-right whitespace-nowrap">
                           <div className="font-bold text-sm text-emerald-600">{formatUSD(usd)}</div>
-                          <div className="text-[10px] text-emerald-600/70">{formatINR(inr)}</div>
                         </TableCell>
                         <TableCell className="text-xs font-semibold">{pay.mode || '—'}</TableCell>
                         <TableCell>

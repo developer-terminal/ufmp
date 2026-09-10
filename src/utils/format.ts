@@ -2,6 +2,7 @@ import {
   formatAmountInCurrency as formatFeeByCurrency,
   normalizeCurrency as normCur,
 } from './feeCalc'
+import { formatStudyYearLabel, getEffectiveYearOfStudy } from './academicYear'
 
 export const DEFAULT_EXCHANGE_RATE = 85.50
 
@@ -39,17 +40,33 @@ export function formatDualCurrency(usdAmount: number, rate = DEFAULT_EXCHANGE_RA
   return `${usd} (${inr})`
 }
 
+export const NOT_AVAILABLE = 'Not Available'
+
+export function displayText(value?: string | number | null): string {
+  if (value == null) return NOT_AVAILABLE
+  const v = String(value).trim()
+  if (!v || v === '—' || v === '-' || /^n\/?a$/i.test(v) || /^not available$/i.test(v)) {
+    return NOT_AVAILABLE
+  }
+  return v
+}
+
 export function formatDate(date: string | Date): string {
+  if (typeof date === 'string' && displayText(date) === NOT_AVAILABLE) return NOT_AVAILABLE
+  const parsed = new Date(date)
+  if (Number.isNaN(parsed.getTime())) return NOT_AVAILABLE
   return new Intl.DateTimeFormat('en-IN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
-  }).format(new Date(date))
+  }).format(parsed)
 }
 
-export function maskPassport(passport: string): string {
-  if (passport.length <= 4) return '****'
-  return '*'.repeat(passport.length - 4) + passport.slice(-4)
+export function maskPassport(passport?: string | null): string {
+  const value = displayText(passport)
+  if (value === NOT_AVAILABLE) return NOT_AVAILABLE
+  if (value.length <= 4) return '****'
+  return '*'.repeat(value.length - 4) + value.slice(-4)
 }
 
 export function getInitials(name: string): string {
@@ -63,17 +80,19 @@ export function getInitials(name: string): string {
 
 /**
  * Derive the current year of study from a session string like "2024-2030".
- * Logic: admissionYear = first 4 digits of session.
- *        yearOfStudy   = currentYear - admissionYear + 1
- *        Clamped to 1–6 (6-year MBBS course).
+ * Advances +1 after every 10 August (from 11 Aug onward).
+ * Clamped to 1–6 (6-year MBBS course).
  */
 export function getYearOfStudy(session: string | undefined | null): number | null {
   if (!session) return null
   const match = session.match(/^(\d{4})/)
   if (!match) return null
   const admissionYear = parseInt(match[1], 10)
-  const currentYear = new Date().getFullYear()
-  const year = currentYear - admissionYear + 1
+  const today = new Date()
+  const pastRollover =
+    today.getMonth() > 7 || (today.getMonth() === 7 && today.getDate() > 10)
+  const academicYear = pastRollover ? today.getFullYear() : today.getFullYear() - 1
+  const year = academicYear - admissionYear + 1
   return Math.min(Math.max(year, 1), 6)
 }
 
@@ -82,4 +101,15 @@ export function getYearLabel(session: string | undefined | null): string {
   if (!y) return '—'
   const suffixes = ['', 'st', 'nd', 'rd', 'th', 'th', 'th']
   return `${y}${suffixes[y] ?? 'th'} Year`
+}
+
+/** Prefer manual override, else auto year from session + enrollment (Aug 10 rollover). */
+export function getStudentYearLabel(student: {
+  session?: string | null
+  enrollmentYearOfStudy?: number | null
+  currentYearOfStudy?: number | null
+  yearManualOverride?: number | null
+  course?: string | null
+}): string {
+  return formatStudyYearLabel(getEffectiveYearOfStudy(student))
 }

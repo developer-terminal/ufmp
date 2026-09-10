@@ -17,9 +17,18 @@ interface ExportButtonsProps {
   headers?: string[]
   filename?: string
   transformRow?: (item: any, index: number) => Array<string | number | boolean>
+  /** Optional rows written above the main header table (e.g. summary totals). */
+  leadingRows?: Array<Array<string | number | boolean>>
 }
 
-export function ExportButtons({ data = [], allData, headers, filename = 'export', transformRow }: ExportButtonsProps) {
+export function ExportButtons({
+  data = [],
+  allData,
+  headers,
+  filename = 'export',
+  transformRow,
+  leadingRows,
+}: ExportButtonsProps) {
   const { addToast, logActivity } = useApp()
 
   const defaultTransform = (item: any): Array<string | number | boolean> => {
@@ -40,7 +49,6 @@ export function ExportButtons({ data = [], allData, headers, filename = 'export'
 
     const baseFilename = filename.replace(/\.(csv|xlsx|pdf)$/i, '') + (datasetType === 'complete' ? '-complete' : '-filtered')
 
-    // MANDATORY Location Check & Realtime Activity Audit Logging
     const log = await logActivity(
       'EXPORT_DATA',
       `Exported ${dataset.length} records to ${baseFilename}.${exportFormat === 'Excel' ? 'xlsx' : 'csv'}`,
@@ -48,19 +56,21 @@ export function ExportButtons({ data = [], allData, headers, filename = 'export'
     )
 
     if (!log) {
-      // Export is BLOCKED because location access was not granted
       return
     }
 
     try {
-      const rows = dataset.map(rowTransformer)
+      const dataRows = dataset.map(rowTransformer)
       const exportHeaders = defaultHeaders
+      const prefix = leadingRows && leadingRows.length > 0
+        ? [...leadingRows, []]
+        : []
 
       if (exportFormat === 'Excel') {
-        downloadExcel(baseFilename, exportHeaders, rows)
+        downloadExcel(baseFilename, exportHeaders, dataRows, prefix)
         addToast({ title: 'Excel Export Complete', description: `Downloaded ${dataset.length} records to ${baseFilename}.xlsx`, variant: 'success' })
       } else {
-        downloadCsv(baseFilename, exportHeaders, rows)
+        downloadCsv(baseFilename, exportHeaders, dataRows, prefix)
         addToast({ title: 'CSV Export Complete', description: `Downloaded ${dataset.length} records to ${baseFilename}.csv`, variant: 'success' })
       }
     } catch (err) {

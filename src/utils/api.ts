@@ -22,8 +22,11 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
       headers
     })
   } catch {
+    const isLocal = typeof window !== 'undefined' && /localhost|127\.0\.0\.1/.test(window.location.hostname)
     throw new Error(
-      'Cannot reach the API server. Start the backend with `npm run server:dev` (port 4000) while Vite is running.'
+      isLocal
+        ? 'Cannot reach the API server. Start the backend with `npm run server:dev` (port 4000) while Vite is running.'
+        : 'Cannot reach the server. Please try again in a moment.',
     )
   }
 
@@ -34,7 +37,13 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
       localStorage.removeItem('feeflow-role')
       localStorage.removeItem('feeflow-user')
     }
-    throw new Error(err.error || 'API request failed')
+    const isLogin = endpoint.includes('/api/auth/login')
+    throw new Error(
+      err.error
+        || (isLogin && response.status === 401
+          ? 'Incorrect credentials'
+          : 'API request failed'),
+    )
   }
 
   return response.json() as Promise<T>

@@ -1,6 +1,7 @@
 import { ChevronRight, Home } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { cn } from '@/utils/cn'
+import { titleCaseText } from '@/utils/titleCase'
 
 interface BreadcrumbItem {
   label: string
@@ -22,9 +23,9 @@ export function Breadcrumb({ items, className }: BreadcrumbProps) {
         <span key={i} className="flex items-center gap-1">
           <ChevronRight className="h-4 w-4" />
           {item.href ? (
-            <Link to={item.href} className="hover:text-foreground transition-colors">{item.label}</Link>
+            <Link to={item.href} className="hover:text-foreground transition-colors">{titleCaseText(item.label)}</Link>
           ) : (
-            <span className="text-foreground font-medium">{item.label}</span>
+            <span className="text-foreground font-medium">{titleCaseText(item.label)}</span>
           )}
         </span>
       ))}

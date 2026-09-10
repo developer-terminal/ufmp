@@ -1,12 +1,21 @@
 import mongoose from 'mongoose'
 import { mapDbStudentToFrontend } from './studentMapper.js'
+import { sdmLookupFilter } from './sdmId.js'
+import { normalizeCurrency } from './feeCalc.js'
 import {
-  calculateFees,
-  derivePaymentStatusFromFees,
-  normalizeCurrency,
-  normalizeFixed,
-  normalizeReceived,
-} from './feeCalc.js'
+  buildStoredFeePatch,
+  computeStudentFeeTotals,
+  feeMutationFingerprint,
+  normalizeInstallments,
+  syncYearFeesFromTotals,
+  validateInstallmentRows,
+  validateFeeAmounts,
+  type NormalizedInstallment,
+} from './feeModel.js'
+import {
+  calculateStudentFee,
+  buildStudentFeeStoragePatch,
+} from './feeCalculationService.js'
 
 export interface FeeUpdatePayload {
   sdmId?: string
@@ -21,6 +30,7 @@ export interface FeeUpdatePayload {
   exchangeRate?: number
   paymentHistory?: Array<Record<string, unknown>>
   installments?: Array<Record<string, unknown>>
+  clientRequestId?: string
 }
 
 export interface AdminActor {
@@ -37,6 +47,8 @@ const feeUpdateLogSchema = new mongoose.Schema({
   adminId: mongoose.Schema.Types.ObjectId,
   adminEmail: String,
   adminName: String,
+  clientRequestId: { type: String, index: true },
+  mutationFingerprint: String,
   timestamp: { type: Date, default: Date.now, index: true },
   previousValues: {
     totalFee: Number,
@@ -67,135 +79,31 @@ const feeUpdateLogSchema = new mongoose.Schema({
     installmentNo: Number,
     action: { type: String, enum: ['added', 'updated', 'removed'] },
     amountUsd: Number,
+    status: String,
   }],
 }, { timestamps: true })
 
+feeUpdateLogSchema.index(
+  { studentId: 1, clientRequestId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { clientRequestId: { $type: 'string', $gt: '' } },
+    name: 'fee_update_idempotency',
+  },
+)
+feeUpdateLogSchema.index(
+  { studentId: 1, mutationFingerprint: 1, createdAt: -1 },
+  { name: 'fee_update_fingerprint' },
+)
+
 export const FeeUpdateLog = mongoose.models.FeeUpdateLog || mongoose.model('FeeUpdateLog', feeUpdateLogSchema)
 
-const PAYMENT_MODES = new Set(['Online', 'Cash', 'Cheque', 'UPI', 'Bank Transfer'])
+const PAYMENT_MODES = new Set(['Quick', 'Meduhub', 'Other', 'Direct-U', 'Direct-I', 'Direct-E'])
+const IDEMPOTENCY_WINDOW_MS = 5 * 60 * 1000
 
 function normalizePaymentMode(mode: unknown): string {
-  const value = String(mode || 'Online')
-  return PAYMENT_MODES.has(value) ? value : 'Online'
-}
-
-/**
- * Normalize installment rows.
- * For USD/RUB students, `amount` is in student currency (not INR) — never divide by rate.
- * For INR students, `amount` is INR.
- */
-function normalizeInstallments(
-  raw: Array<Record<string, unknown>> | undefined,
-  currency: string = 'USD',
-) {
-  const cur = normalizeCurrency(currency)
-  return (raw || []).map((inst, idx) => {
-    const rate = Number(inst.rate || inst.exchangeRate || 85.5)
-    const installmentNo = Number(inst.installmentNo || inst.installmentNumber || idx + 1)
-    const inputAmount = Number(inst.amount || 0)
-    let amountUsd = Number(inst.amountUsd)
-    let inrAmount = Number(inst.inrAmount)
-
-    if (cur === 'INR') {
-      if (!Number.isFinite(inrAmount) || inrAmount <= 0) {
-        inrAmount = Number.isFinite(inputAmount) && inputAmount > 0 ? inputAmount : 0
-      }
-      if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
-        amountUsd = rate > 1 && inrAmount > 0
-          ? Math.round((inrAmount / rate) * 100) / 100
-          : inrAmount
-      }
-    } else {
-      // USD / RUB: prefer amountUsd; else treat `amount` as student-currency (do NOT / rate)
-      if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
-        amountUsd = Number.isFinite(inputAmount) && inputAmount > 0 ? inputAmount : 0
-      }
-      if (!Number.isFinite(inrAmount) || inrAmount <= 0) {
-        inrAmount = rate > 1 ? Math.round(amountUsd * rate) : Math.round(amountUsd)
-      }
-    }
-
-    const dateVal = inst.date
-    const dateStr = dateVal instanceof Date
-      ? dateVal.toISOString().split('T')[0]
-      : String(dateVal || new Date().toISOString().split('T')[0])
-
-    const canonicalAmount = cur === 'INR' ? inrAmount : amountUsd
-
-    return {
-      id: String(inst.id || `inst-${installmentNo}-${Date.now()}`),
-      installmentNo,
-      installmentNumber: installmentNo,
-      date: dateStr,
-      rate,
-      exchangeRate: rate,
-      amount: canonicalAmount,
-      inrAmount,
-      amountUsd,
-      mode: String(inst.mode || 'Online'),
-      retainBy: String(inst.retainBy || ''),
-      status: (inst.status as string) || 'success',
-      receiptUrl: String(inst.receiptUrl || ''),
-    }
-  }).sort((a, b) => a.installmentNo - b.installmentNo)
-}
-
-function calcPaidFromInstallments(
-  installments: ReturnType<typeof normalizeInstallments>,
-  currency = 'USD',
-) {
-  const cur = normalizeCurrency(currency)
-  return installments
-    .filter((p) => p.status === 'success' || !p.status)
-    .reduce((sum, p) => {
-      if (cur === 'INR') return sum + (p.inrAmount || p.amount || 0)
-      if (cur === 'RUB') return sum + (p.amountUsd || p.amount || 0)
-      return sum + (p.amountUsd || p.amount || 0)
-    }, 0)
-}
-
-function derivePaymentStatus(paidFee: number, pendingFee: number, totalFee: number) {
-  if (pendingFee <= 0 && totalFee > 0) return 'paid'
-  if (paidFee > 0 && pendingFee > 0) return 'partial'
-  if (paidFee <= 0 && pendingFee > 0) return 'pending'
-  return 'paid'
-}
-
-function syncYearFees(
-  yearFees: Array<Record<string, unknown>>,
-  totals: { totalFee: number; paidFee: number; pendingFee: number; academicFee: number; hostelFee: number; messCharges: number },
-) {
-  if (!yearFees.length) return yearFees
-
-  const updated = yearFees.map((entry) => ({ ...entry }))
-  const targetIdx = updated.length - 1
-  const entry = { ...updated[targetIdx] }
-
-  const combinedFixed = totals.totalFee > 0
-    ? totals.totalFee
-    : Number(entry.combinedFixed || entry.tuitionFixed || 0)
-  const combinedReceived = totals.paidFee
-  const combinedPending = Math.max(0, combinedFixed - combinedReceived)
-
-  entry.combinedFixed = combinedFixed
-  entry.combinedReceived = combinedReceived
-  entry.combinedPending = combinedPending
-  entry.tuitionFixed = totals.academicFee > 0 ? totals.academicFee : Number(entry.tuitionFixed || combinedFixed)
-  entry.tuitionReceived = combinedReceived
-  entry.tuitionPending = combinedPending
-  if (totals.hostelFee > 0) {
-    entry.hostelFixed = totals.hostelFee
-    entry.hostelReceived = 0
-    entry.hostelPending = totals.hostelFee
-  }
-  if (totals.messCharges > 0) {
-    entry.messFixed = totals.messCharges
-    entry.messReceived = 0
-    entry.messPending = totals.messCharges
-  }
-
-  updated[targetIdx] = entry
-  return updated
+  const value = String(mode || 'Quick')
+  return PAYMENT_MODES.has(value) ? value : 'Quick'
 }
 
 function installmentKey(inst: Record<string, unknown>) {
@@ -204,30 +112,26 @@ function installmentKey(inst: Record<string, unknown>) {
 
 function diffInstallments(
   before: Array<Record<string, unknown>>,
-  after: ReturnType<typeof normalizeInstallments>,
+  after: NormalizedInstallment[],
 ) {
   const beforeMap = new Map(before.map((inst) => [installmentKey(inst), inst]))
   const afterMap = new Map(after.map((inst) => [inst.installmentNo, inst]))
-  const changes: Array<{ installmentNo: number; action: 'added' | 'updated' | 'removed'; amountUsd: number }> = []
+  const changes: Array<{ installmentNo: number; action: 'added' | 'updated' | 'removed'; amountUsd: number; status: string }> = []
 
   for (const [no, inst] of afterMap) {
     const prev = beforeMap.get(no)
     if (!prev) {
-      changes.push({ installmentNo: no, action: 'added', amountUsd: inst.amountUsd })
+      changes.push({ installmentNo: no, action: 'added', amountUsd: inst.amountUsd, status: inst.status })
     } else if (JSON.stringify(prev) !== JSON.stringify(inst)) {
-      changes.push({ installmentNo: no, action: 'updated', amountUsd: inst.amountUsd })
+      changes.push({ installmentNo: no, action: 'updated', amountUsd: inst.amountUsd, status: inst.status })
     }
   }
   for (const [no] of beforeMap) {
     if (!afterMap.has(no)) {
-      changes.push({ installmentNo: no, action: 'removed', amountUsd: 0 })
+      changes.push({ installmentNo: no, action: 'removed', amountUsd: 0, status: 'removed' })
     }
   }
   return changes
-}
-
-function escapeRegex(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function andFilters(...parts: Array<Record<string, unknown> | null | undefined>) {
@@ -240,50 +144,38 @@ function andFilters(...parts: Array<Record<string, unknown> | null | undefined>)
 export async function findStudentDocument(
   Student: mongoose.Model<any>,
   id: string,
-  studentListFilter?: Record<string, unknown>,
+  scopeFilter?: Record<string, unknown>,
 ) {
   const tryFind = async (listFilter: Record<string, unknown> = {}) => {
     let doc = null
     const isObjectId = mongoose.Types.ObjectId.isValid(id) && /^[a-f0-9]{24}$/i.test(id)
 
     if (isObjectId) {
-      // Prefer exact _id within list scope; do not let a stale ObjectId fall through to a different SDM twin
       doc = await Student.findOne(andFilters(listFilter, { _id: id })).lean()
       if (doc) return doc
       if (Object.keys(listFilter).length > 0) {
-        // ObjectId may point at an out-of-scope duplicate — resolve its SDM then find the in-scope twin
         const orphan = await Student.findById(id).select('sdmId').lean()
         if (orphan?.sdmId) {
-          const cleanSdm = String(orphan.sdmId).replace(/^rus-sdm-/i, '')
-          doc = await Student.findOne(andFilters(listFilter, {
-            $or: [
-              { sdmId: new RegExp(`^${escapeRegex(String(orphan.sdmId))}$`, 'i') },
-              { sdmId: new RegExp(`^${escapeRegex(cleanSdm)}$`, 'i') },
-              { sdmId: new RegExp(`^rus-sdm-${escapeRegex(cleanSdm)}$`, 'i') },
-            ],
-          })).lean()
-          if (doc) return doc
+          const sdmFilter = sdmLookupFilter(String(orphan.sdmId))
+          if (sdmFilter) {
+            doc = await Student.findOne(andFilters(listFilter, sdmFilter)).lean()
+            if (doc) return doc
+          }
         }
       }
     }
 
-    const cleanSdm = id.replace(/^rus-sdm-/i, '')
-    doc = await Student.findOne(andFilters(listFilter, {
-      $or: [
-        { sdmId: new RegExp(`^${escapeRegex(id)}$`, 'i') },
-        { sdmId: new RegExp(`^${escapeRegex(cleanSdm)}$`, 'i') },
-        { sdmId: new RegExp(`^rus-sdm-${escapeRegex(cleanSdm)}$`, 'i') },
-      ],
-    })).lean()
+    const sdmFilter = sdmLookupFilter(id)
+    if (sdmFilter) {
+      doc = await Student.findOne(andFilters(listFilter, sdmFilter)).lean()
+    }
     return doc
   }
 
-  if (studentListFilter && Object.keys(studentListFilter).length > 0) {
-    const filtered = await tryFind(studentListFilter)
-    if (filtered) return filtered
+  if (scopeFilter === undefined) {
+    return tryFind({})
   }
-
-  return tryFind({})
+  return tryFind(scopeFilter || {})
 }
 
 export async function updateStudentDocument(
@@ -322,12 +214,6 @@ export async function applyFeeUpdate(
     existing = await findStudentDocument(Student, body.sdmId, studentListFilter)
   }
   if (!existing) {
-    existing = await findStudentDocument(Student, id)
-  }
-  if (!existing && body.sdmId) {
-    existing = await findStudentDocument(Student, body.sdmId)
-  }
-  if (!existing) {
     console.log('[fee-update] student not found', id, body.sdmId || '')
     return {
       ok: false as const,
@@ -336,51 +222,79 @@ export async function applyFeeUpdate(
     }
   }
 
+  const currency = normalizeCurrency(body.currency ?? existing.currency)
   const hostelFee = Number(body.hostelFee ?? existing.hostelFee ?? 0)
   const messCharges = Number(body.messCharges ?? existing.messCharges ?? 0)
 
-  // Fixed: prefer explicit totalFee, else academic+hostel+mess, else existing
-  let fixed = body.totalFee != null
-    ? normalizeFixed(body.totalFee)
-    : normalizeFixed(
-      (body.academicFee != null || body.hostelFee != null || body.messCharges != null)
-        ? Number(body.academicFee ?? existing.academicFee ?? 0) + hostelFee + messCharges
-        : existing.totalFee,
-    )
-  if (fixed <= 0) fixed = normalizeFixed(existing.totalFee)
-
-  const currency = normalizeCurrency(body.currency ?? existing.currency)
-
   const beforeInstallments = (existing.installments || existing.paymentHistory || []) as Array<Record<string, unknown>>
+  const rawLedger = body.paymentHistory || body.installments
+
+  const installmentValidation = validateInstallmentRows(rawLedger)
+  if (!installmentValidation.ok) {
+    return { ok: false as const, status: installmentValidation.status, error: installmentValidation.error, code: installmentValidation.code }
+  }
+
   const normalizedInstallments = normalizeInstallments(
-    body.paymentHistory || body.installments,
+    rawLedger,
     currency,
   )
 
-  // Received: when installment ledger has entries, it is the source of truth.
-  // Otherwise use explicit paidFee / existing. Always >= 0.
-  let received: number
-  if (normalizedInstallments.length > 0) {
-    received = normalizeReceived(calcPaidFromInstallments(normalizedInstallments, currency))
-  } else if (body.paidFee != null) {
-    received = normalizeReceived(body.paidFee)
-  } else {
-    received = normalizeReceived(existing.paidFee)
+  const totals = computeStudentFeeTotals(existing, {
+    totalFee: body.totalFee,
+    paidFee: body.paidFee,
+    academicFee: body.academicFee,
+    hostelFee,
+    messCharges,
+    paymentHistory: normalizedInstallments as unknown as Array<Record<string, unknown>>,
+  })
+
+  const validation = validateFeeAmounts(totals, normalizedInstallments)
+  if (!validation.ok) {
+    return { ok: false as const, status: validation.status, error: validation.error, code: validation.code }
   }
 
-  const fees = calculateFees(fixed, received)
   const academicFee = body.academicFee != null
     ? Number(body.academicFee)
-    : Math.max(0, fees.fixed - hostelFee - messCharges)
+    : totals.academicFee
 
-  const paymentStatus = body.paymentStatus
-    || derivePaymentStatusFromFees(fees.fixed, fees.received, fees.pending)
+  const paymentStatus = body.paymentStatus || totals.paymentStatus
+  const mutationFingerprint = feeMutationFingerprint(String(existing._id), totals, normalizedInstallments)
+  const clientRequestId = String(body.clientRequestId || '').trim() || undefined
+
+  const adminObjectId = mongoose.Types.ObjectId.isValid(admin.id) ? new mongoose.Types.ObjectId(admin.id) : undefined
+
+  if (clientRequestId) {
+    const prior = await FeeUpdateLog.findOne({
+      studentId: existing._id,
+      clientRequestId,
+    }).sort({ createdAt: -1 }).lean()
+    if (prior) {
+      const student = await Student.findById(existing._id).lean()
+      if (student) {
+        console.log('[fee-update] idempotent replay', { studentId: String(existing._id), clientRequestId })
+        return { ok: true as const, student: mapDbStudentToFrontend(student), idempotent: true as const }
+      }
+    }
+  }
+
+  const recentDuplicate = await FeeUpdateLog.findOne({
+    studentId: existing._id,
+    mutationFingerprint,
+    createdAt: { $gte: new Date(Date.now() - IDEMPOTENCY_WINDOW_MS) },
+  }).lean()
+  if (recentDuplicate) {
+    const student = await Student.findById(existing._id).lean()
+    if (student) {
+      console.log('[fee-update] duplicate fingerprint suppressed', { studentId: String(existing._id) })
+      return { ok: true as const, student: mapDbStudentToFrontend(student), idempotent: true as const }
+    }
+  }
 
   console.log('[fee-update] validation passed', {
     studentId: String(existing._id),
-    totalFee: fees.fixed,
-    paidFee: fees.received,
-    pendingFee: fees.pending,
+    totalFee: totals.fixed,
+    paidFee: totals.received,
+    pendingFee: totals.pending,
     currency,
     installmentCount: normalizedInstallments.length,
   })
@@ -396,37 +310,43 @@ export async function applyFeeUpdate(
     installmentCount: beforeInstallments.length,
   }
 
+  const yearFees = syncYearFeesFromTotals(
+    (existing.yearFees || []) as Array<Record<string, unknown>>,
+    { ...totals, academicFee, hostelFee, messCharges },
+  )
+
+  const feeSnapshot = calculateStudentFee(
+    { ...existing, yearFees },
+    {
+      overrides: {
+        totalFee: body.totalFee,
+        paidFee: body.paidFee,
+        academicFee,
+        hostelFee,
+        messCharges,
+        installments: normalizedInstallments as unknown as Array<Record<string, unknown>>,
+      },
+    },
+  )
+  const storagePatch = buildStudentFeeStoragePatch(feeSnapshot)
+
   const newValues = {
-    totalFee: fees.fixed,
-    paidFee: fees.received,
-    pendingFee: fees.pending,
+    totalFee: storagePatch.totalFee,
+    paidFee: storagePatch.paidFee,
+    pendingFee: storagePatch.pendingFee,
     academicFee,
     hostelFee,
     messCharges,
-    paymentStatus,
+    paymentStatus: storagePatch.paymentStatus,
     installmentCount: normalizedInstallments.length,
   }
-
-  const yearFees = syncYearFees(
-    (existing.yearFees || []) as Array<Record<string, unknown>>,
-    {
-      totalFee: fees.fixed,
-      paidFee: fees.received,
-      pendingFee: fees.pending,
-      academicFee,
-      hostelFee,
-      messCharges,
-    },
-  )
 
   const updatePayload = {
     academicFee,
     hostelFee,
     messCharges,
-    totalFee: fees.fixed,
-    paidFee: fees.received,
-    pendingFee: fees.pending,
-    paymentStatus,
+    ...storagePatch,
+    paymentStatus: storagePatch.paymentStatus,
     currency,
     remark: body.remark ?? existing.remark ?? '',
     installments: normalizedInstallments,
@@ -438,7 +358,6 @@ export async function applyFeeUpdate(
       : existing.lastPaymentDate,
   }
 
-  const adminObjectId = mongoose.Types.ObjectId.isValid(admin.id) ? new mongoose.Types.ObjectId(admin.id) : undefined
   const installmentChanges = diffInstallments(beforeInstallments, normalizedInstallments)
 
   const beforeKeys = new Set(beforeInstallments.map(installmentKey))
@@ -485,6 +404,8 @@ export async function applyFeeUpdate(
         adminId: adminObjectId,
         adminEmail: admin.email,
         adminName: admin.name,
+        ...(clientRequestId ? { clientRequestId } : {}),
+        mutationFingerprint,
         previousValues,
         newValues,
         delta: {
@@ -500,6 +421,12 @@ export async function applyFeeUpdate(
       }
     })
   } catch (err: any) {
+    if (err?.code === 11000 && clientRequestId) {
+      const student = await Student.findById(existing._id).lean()
+      if (student) {
+        return { ok: true as const, student: mapDbStudentToFrontend(student), idempotent: true as const }
+      }
+    }
     console.log('[fee-update] DB transaction failed', err.message)
     return { ok: false as const, status: 500, error: 'Failed to persist fee update' }
   } finally {
@@ -517,18 +444,20 @@ export async function applyFeeUpdate(
 
   console.log('[fee-update] audit log written', {
     studentId: String(existing._id),
+    adminId: admin.id,
     delta: {
       totalFee: newValues.totalFee - previousValues.totalFee,
       paidFee: newValues.paidFee - previousValues.paidFee,
+      pendingFee: newValues.pendingFee - previousValues.pendingFee,
     },
+    installmentChanges: installmentChanges.length,
   })
 
-  for (const inst of normalizedInstallments.filter((i) => newPayments.some((p) => p.description?.includes(`Installment ${i.installmentNo}`)))) {
-    console.log('[fee-update] payment history record created', {
-      studentId: String(existing._id),
-      installmentNo: inst.installmentNo,
-      amountUsd: inst.amountUsd,
-    })
+  const { maybeApplyAutoPassout } = await import('./passout.js')
+  const afterPassout = await maybeApplyAutoPassout(Student, updated as Record<string, unknown>)
+  if (afterPassout) {
+    updated = afterPassout
+    console.log('[fee-update] auto passout applied', { studentId: String(existing._id) })
   }
 
   return { ok: true as const, student: mapDbStudentToFrontend(updated) }

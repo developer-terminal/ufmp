@@ -2,6 +2,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { X, CheckCircle, AlertCircle, Info, AlertTriangle } from 'lucide-react'
 import { useApp } from '@/context/AppContext'
 import { cn } from '@/utils/cn'
+import { titleCaseText } from '@/utils/titleCase'
 
 const icons = {
   default: Info,
@@ -38,8 +39,8 @@ export function ToastContainer() {
               <div className="flex gap-3">
                 <Icon className="h-5 w-5 shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium">{toast.title}</p>
-                  {toast.description && <p className="text-xs text-muted-foreground mt-0.5">{toast.description}</p>}
+                  <p className="text-sm font-medium">{titleCaseText(toast.title)}</p>
+                  {toast.description && <p className="text-xs text-muted-foreground mt-0.5">{titleCaseText(toast.description)}</p>}
                 </div>
                 <button onClick={() => removeToast(toast.id)} className="text-muted-foreground hover:text-foreground">
                   <X className="h-4 w-4" />

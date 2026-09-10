@@ -6,6 +6,7 @@ import { SessionProvider } from '@/context/SessionContext'
 import { UniversityProvider } from '@/context/UniversityContext'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ErrorBoundary } from '@/components/common/ErrorBoundary'
+import { ToastContainer } from '@/components/common/ToastContainer'
 import { router } from '@/routes'
 
 function App() {
@@ -18,6 +19,7 @@ function App() {
               <UniversityProvider>
                 <TooltipProvider>
                   <RouterProvider router={router} />
+                  <ToastContainer />
                 </TooltipProvider>
               </UniversityProvider>
             </SessionProvider>

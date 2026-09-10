@@ -1,11 +1,12 @@
-import { Outlet, Navigate } from 'react-router-dom'
+import { Outlet, Navigate, useLocation } from 'react-router-dom'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { Navbar } from '@/components/layout/Navbar'
-import { ToastContainer } from '@/components/common/ToastContainer'
 import { useApp } from '@/context/AppContext'
+import { useStudentNotifications } from '@/hooks/useStudentNotifications'
+import type { NavItem } from '@/constants'
 
 interface DashboardLayoutProps {
-  navItems: { title: string; href: string; icon: string; badge?: number }[]
+  navItems: NavItem[]
   roleLabel: string
   userName: string
   userRole: string
@@ -13,11 +14,19 @@ interface DashboardLayoutProps {
 }
 
 export function DashboardLayout({ navItems, roleLabel, userName, userRole, notificationCount }: DashboardLayoutProps) {
-  const { activeStudent, role, clearanceRequests, currentUser, logout, sidebarCollapsed } = useApp()
+  const location = useLocation()
+  const { activeStudent, role, currentUser, logout, sidebarCollapsed } = useApp()
+  const { unreadCount } = useStudentNotifications()
 
   const savedRole = role || (localStorage.getItem('feeflow-role') as any)
   const token = localStorage.getItem('feeflow-token')
-  const isValidJwt = token && token.split('.').length === 3
+  // Basic JWT structural validation: 3 base64url segments, payload decodable
+  const isValidJwt = (() => {
+    if (!token) return false
+    const parts = token.split('.')
+    if (parts.length !== 3) return false
+    try { JSON.parse(atob(parts[1])); return true } catch { return false }
+  })()
 
   if (token && !isValidJwt) {
     logout()
@@ -28,10 +37,25 @@ export function DashboardLayout({ navItems, roleLabel, userName, userRole, notif
     return <Navigate to="/login" replace />
   }
 
+  const expected =
+    savedRole === 'super-admin' ? '/super-admin'
+      : savedRole === 'admin' ? '/admin'
+        : savedRole === 'university' ? '/university'
+          : savedRole === 'student' ? '/student'
+            : null
+  if (expected && !location.pathname.startsWith(expected)) {
+    return <Navigate to={expected} replace />
+  }
+
+  if (savedRole === 'student' && currentUser?.mustChangePassword && !location.pathname.startsWith('/student/settings')) {
+    return <Navigate to="/student/settings" replace />
+  }
+
   const roleLabels: Record<string, string> = {
     admin: 'Administrator',
     'super-admin': 'Super Administrator',
     student: 'Student',
+    university: 'University Viewer',
   }
 
   const displayUserName =
@@ -43,35 +67,24 @@ export function DashboardLayout({ navItems, roleLabel, userName, userRole, notif
     ? roleLabels[currentUser.role] || userRole
     : userRole
 
-  // Calculate dynamic notifications count if role is student
-  let displayNotificationCount = notificationCount
-  let dynamicNavItems = navItems
+  const displayNotificationCount = role === 'student' ? unreadCount : (notificationCount || 0)
 
-  if (role === 'student') {
-    const student = activeStudent
-    const hasApprovedTuition = clearanceRequests.some(
-      (r) => r.studentId === student?.id && r.feeType === 'Tuition Fee' && r.status === 'approved'
-    )
-    displayNotificationCount = hasApprovedTuition ? 0 : 0
-
-    dynamicNavItems = navItems.map((item) => {
-      if (item.title === 'Notifications') {
-        return { ...item, badge: displayNotificationCount }
-      }
-      return item
-    })
-  }
+  const dynamicNavItems = navItems.map((item) => {
+    if (role === 'student' && item.title === 'Notifications') {
+      return { ...item, badge: displayNotificationCount || undefined }
+    }
+    return item
+  })
 
   return (
     <div className="min-h-screen bg-background">
       <Sidebar navItems={dynamicNavItems} roleLabel={roleLabel} />
-      <div className={sidebarCollapsed ? 'lg:pl-14' : 'lg:pl-56'} style={{ transition: 'padding-left 200ms' }}>
+      <div className={sidebarCollapsed ? 'lg:pl-14' : 'lg:pl-72'} style={{ transition: 'padding-left 200ms' }}>
         <Navbar userName={displayUserName} userRole={displayUserRole} notificationCount={displayNotificationCount} />
         <main className="p-3 lg:p-4">
           <Outlet />
         </main>
       </div>
-      <ToastContainer />
     </div>
   )
 }

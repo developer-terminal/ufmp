@@ -3,7 +3,7 @@ import { AlertTriangle, RefreshCw, Home, ChevronDown, ChevronUp } from 'lucide-r
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
-import { APP_NAME, APP_DESCRIPTION } from '@/constants'
+import { APP_NAME, APP_DESCRIPTION, APP_LOGO } from '@/constants'
 
 interface ErrorPageProps {
   error?: Error | null
@@ -49,7 +49,7 @@ export default function ErrorPage({ error: propError, resetErrorBoundary }: Erro
       <div className="w-full max-w-lg space-y-6">
         {/* Header Logo */}
         <div className="flex items-center justify-center gap-3 mb-2">
-          <img src="/logio.png" alt="UFM Logo" className="h-12 w-auto object-contain" />
+          <img src={APP_LOGO} alt={`${APP_NAME} Logo`} className="h-14 w-auto object-contain" />
           <div className="text-left">
             <h1 className="text-xl font-bold">{APP_NAME}</h1>
             <p className="text-xs text-muted-foreground">{APP_DESCRIPTION}</p>

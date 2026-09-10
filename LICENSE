@@ -1,0 +1,29 @@
+UFMP / FEEFLOW — PROPRIETARY SOURCE LICENSE
+University Fee Management Portal
+
+Copyright (c) 2026 [LICENSOR LEGAL NAME]. All rights reserved.
+
+This software and its source code are proprietary. They are not open source.
+Use, copy, modify, host, or operate this software only under a signed
+UFMP Software License Agreement (see docs/UFMP-Software-License-Agreement.md)
+or another written grant from the copyright holder.
+
+Until a license is signed and paid in full:
+
+  • No person or organisation may use this software in production.
+  • No person may copy, distribute, sublicense, reverse engineer, or
+    commercially exploit this software except the copyright holder.
+  • Third-party open-source components remain under their own licenses
+    (MIT, Apache-2.0, BSD, and similar notices in node_modules and
+    package-lock.json). Those licenses are not transferred by this file.
+
+After a valid UFMP Software License Agreement is executed and the license
+fee is paid in full, the Licensee receives complete operational authority
+as defined in that agreement: perpetual rights to host, run, configure,
+modify, brand, and operate the software for the Licensee's own business,
+with full control of data, credentials, and production environments.
+
+THE SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDER "AS IS" EXCEPT TO THE
+EXTENT WARRANTIES ARE EXPRESSLY STATED IN A SIGNED LICENSE AGREEMENT.
+
+SPDX-License-Identifier: LicenseRef-UFMP-Proprietary

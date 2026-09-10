@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Check,
@@ -10,11 +10,11 @@ import {
   ClipboardList,
   Search,
   FileImage,
-  ExternalLink,
   Receipt,
   Eye,
 } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
+import { SecureFileLink } from '@/components/common/SecureFileLink'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -22,19 +22,30 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
 import { useApp } from '@/context/AppContext'
-import { useStudents } from '@/context/StudentContext'
-import { studentRouteId } from '@/utils/studentId'
+import { useStudentList } from '@/hooks/useStudentList'
+import { useStudentStats } from '@/hooks/useStudentStats'
+import { studentRouteId, resolveStudentApiKey } from '@/utils/studentId'
 import { formatDate, formatINR, formatStudentAmount, DEFAULT_EXCHANGE_RATE } from '@/utils/format'
 import { normalizeCurrency } from '@/utils/feeCalc'
+import { apiRequest } from '@/utils/api'
 import type { Student } from '@/types'
 
 export default function AdminClearancePage() {
   const { clearanceRequests, processClearanceRequest, addToast } = useApp()
-  const { students } = useStudents()
+  const { stats } = useStudentStats({})
   const [activeTab, setActiveTab] = useState('ledger')
   const [rates, setRates] = useState<Record<string, string>>({})
   const [ledgerSearch, setLedgerSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selected, setSelected] = useState<Student | null>(null)
+  const [loadingSelected, setLoadingSelected] = useState(false)
+
+  const { items: filteredStudents } = useStudentList({
+    q: debouncedSearch,
+    page: 1,
+    limit: 40,
+  })
 
   const handleRateChange = (reqId: string, value: string) => {
     if (value === '' || /^\d*\.?\d*$/.test(value)) {
@@ -79,23 +90,32 @@ export default function AdminClearancePage() {
     .filter((r) => r.status === 'approved' && r.inrAmount)
     .reduce((sum, r) => sum + (r.inrAmount || 0), 0)
 
-  const filteredStudents = useMemo(() => {
-    const q = ledgerSearch.trim().toLowerCase()
-    if (!q) return students.slice(0, 40)
-    return students.filter((s) => {
-      const sdm = (s.sdmId || '').replace(/^rus-sdm-/i, '').toLowerCase()
-      return (
-        s.name.toLowerCase().includes(q) ||
-        sdm.includes(q) ||
-        (s.sdmId || '').toLowerCase().includes(q) ||
-        (s.branch || '').toLowerCase().includes(q)
-      )
-    }).slice(0, 60)
-  }, [students, ledgerSearch])
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(ledgerSearch.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [ledgerSearch])
 
-  const selected: Student | undefined =
-    (selectedId && students.find((s) => s.id === selectedId || studentRouteId(s) === selectedId)) ||
-    filteredStudents[0]
+  useEffect(() => {
+    if (!selectedId && filteredStudents[0]) {
+      setSelectedId(filteredStudents[0].id)
+    }
+  }, [filteredStudents, selectedId])
+
+  useEffect(() => {
+    if (!selectedId) {
+      setSelected(null)
+      return
+    }
+    const row = filteredStudents.find((s) => s.id === selectedId)
+    const apiKey = row
+      ? resolveStudentApiKey(row, selectedId)
+      : selectedId.replace(/^rus-sdm-/i, '')
+    setLoadingSelected(true)
+    apiRequest<Student>(`/api/students/${encodeURIComponent(apiKey)}`)
+      .then((data) => setSelected(data))
+      .catch(() => setSelected(null))
+      .finally(() => setLoadingSelected(false))
+  }, [selectedId])
 
   return (
     <div className="space-y-6">
@@ -134,7 +154,7 @@ export default function AdminClearancePage() {
             <Receipt className="h-4 w-4 text-primary" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{students.length}</div>
+            <div className="text-2xl font-bold">{stats.totalStudents.toLocaleString()}</div>
             <p className="text-xs text-muted-foreground">Search any student for fee + proof history</p>
           </CardContent>
         </Card>
@@ -203,7 +223,11 @@ export default function AdminClearancePage() {
             </Card>
 
             <div className="space-y-4">
-              {!selected ? (
+              {loadingSelected && !selected ? (
+                <Card className="p-12 text-center text-muted-foreground text-sm">
+                  Loading student ledger…
+                </Card>
+              ) : !selected ? (
                 <Card className="p-12 text-center text-muted-foreground text-sm">
                   Select a student to view complete fee structure and proofs.
                 </Card>
@@ -311,16 +335,14 @@ export default function AdminClearancePage() {
                                   </TableCell>
                                   <TableCell className="text-center">
                                     {pay.receiptUrl ? (
-                                      <a
+                                      <SecureFileLink
                                         href={pay.receiptUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
+                                        fileName={`receipt-${pay.installmentNo || ''}.pdf`}
                                         className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline bg-primary/5 px-2 py-1 rounded border border-primary/20"
                                       >
                                         <FileImage className="h-3 w-3" />
                                         View
-                                        <ExternalLink className="h-3 w-3" />
-                                      </a>
+                                      </SecureFileLink>
                                     ) : (
                                       <span className="text-xs text-muted-foreground">No proof</span>
                                     )}

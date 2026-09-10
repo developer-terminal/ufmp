@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { formatUSD, formatINR, DEFAULT_EXCHANGE_RATE, formatStudentAmount } from '@/utils/format'
+import { formatUSD, formatINR, DEFAULT_EXCHANGE_RATE, formatStudentAmount, displayText } from '@/utils/format'
 import {
   calculateFees,
   currencySymbol,
@@ -22,7 +22,19 @@ import { useStudents } from '@/context/StudentContext'
 import { EmptyState } from '@/components/common/EmptyState'
 import { apiRequest } from '@/utils/api'
 import { resolveStudentApiKey } from '@/utils/studentId'
+import { FEE_COLOR } from '@/utils/feeColors'
+import { SecureFileLink } from '@/components/common/SecureFileLink'
+import { PAYMENT_MODES } from '@/constants'
+import { useUniversities } from '@/context/UniversityContext'
 import type { Student } from '@/types'
+
+const REMITTANCE_MODES = new Set(['Quick', 'Meduhub', 'Other'])
+const UNIVERSITY_DIRECT_MODES = new Set(['Direct-U', 'Direct-I', 'Direct-E'])
+
+function retainByForMode(mode: string): string {
+  if (UNIVERSITY_DIRECT_MODES.has(mode)) return 'Directly Paid in University'
+  return 'Directly Paid for Remittance'
+}
 import { useState, useEffect, useMemo } from 'react'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
@@ -32,6 +44,7 @@ export default function AdminFeeUpdate() {
   const navigate = useNavigate()
   const { addToast, logActivity, currentUser } = useApp()
   const { getStudentById, refreshStudents, loadError } = useStudents()
+  const { universities } = useUniversities()
   const contextStudent = getStudentById(id ?? '')
   const [liveStudent, setLiveStudent] = useState<Student | null>(null)
   const [fetchingStudent, setFetchingStudent] = useState(true)
@@ -83,12 +96,16 @@ export default function AdminFeeUpdate() {
   const [instRateStr, setInstRateStr] = useState<string>(String(DEFAULT_EXCHANGE_RATE))
   const [instAmountStr, setInstAmountStr] = useState<string>('')
   const [instCurrency, setInstCurrency] = useState<'USD' | 'INR'>('USD')
-  const [instMode, setInstMode] = useState<string>('Online')
-  const [instRetainBy, setInstRetainBy] = useState<string>('')
+  const [instMode, setInstMode] = useState<string>('Quick')
+  const [instRetainBy, setInstRetainBy] = useState<string>(retainByForMode('Quick'))
+  const [instOtherDetail, setInstOtherDetail] = useState<string>('')
+  const [instOtherReference, setInstOtherReference] = useState<string>('')
+  const [instUniversityName, setInstUniversityName] = useState<string>('')
   const [instStatus, setInstStatus] = useState<'success' | 'pending' | 'failed'>('success')
   const [instReceiptUrl, setInstReceiptUrl] = useState<string>('')
   const [pendingStr, setPendingStr] = useState<string>('')
   const [pendingEditing, setPendingEditing] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
 
   const { register, handleSubmit, setValue, watch, reset } = useForm<{
     totalFee: number
@@ -129,8 +146,12 @@ export default function AdminFeeUpdate() {
         setInstAmountStr(amt ? String(amt) : '')
         setInstCurrency('USD')
       }
-      setInstMode(inst.mode || 'Online')
-      setInstRetainBy(inst.retainBy || '')
+      setInstMode(inst.mode || 'Quick')
+      const mode = inst.mode || 'Quick'
+      setInstRetainBy(inst.retainBy || retainByForMode(mode))
+      setInstOtherDetail(inst.otherDetail || '')
+      setInstOtherReference(inst.otherReference || '')
+      setInstUniversityName(inst.universityName || '')
       setInstStatus(inst.status || 'success')
       setInstReceiptUrl(inst.receiptUrl || '')
     } else {
@@ -138,8 +159,11 @@ export default function AdminFeeUpdate() {
       setInstRateStr(String(DEFAULT_EXCHANGE_RATE))
       setInstAmountStr('')
       setInstCurrency(studentCur === 'INR' ? 'INR' : 'USD')
-      setInstMode('Online')
-      setInstRetainBy('')
+      setInstMode('Quick')
+      setInstRetainBy(retainByForMode('Quick'))
+      setInstOtherDetail('')
+      setInstOtherReference('')
+      setInstUniversityName(student?.university || '')
       setInstStatus('success')
       setInstReceiptUrl('')
     }
@@ -213,7 +237,50 @@ export default function AdminFeeUpdate() {
     )
   }
 
+  const showOtherFields = instMode === 'Other'
+  const showUniversityField = UNIVERSITY_DIRECT_MODES.has(instMode)
+
+  const handlePaymentModeChange = (mode: string) => {
+    setInstMode(mode)
+    setInstRetainBy(retainByForMode(mode))
+    if (UNIVERSITY_DIRECT_MODES.has(mode) && !instUniversityName && student?.university) {
+      setInstUniversityName(student.university)
+    }
+  }
+
+  const validateModeExtras = () => {
+    if (showOtherFields && !instOtherDetail.trim()) {
+      addToast({
+        title: 'Other details required',
+        description: 'Please fill the Other payment details for this mode.',
+        variant: 'error',
+      })
+      return false
+    }
+    if (showUniversityField && !instUniversityName.trim()) {
+      addToast({
+        title: 'University name required',
+        description: 'Please enter the university name for Direct payment mode.',
+        variant: 'error',
+      })
+      return false
+    }
+    return true
+  }
+
+  const modeExtraFields = () => ({
+    otherDetail: showOtherFields ? instOtherDetail.trim() : '',
+    otherReference: showOtherFields ? instOtherReference.trim() : '',
+    universityName: showUniversityField ? instUniversityName.trim() : '',
+  })
+
   const handleUpdateInstallment = () => {
+    if (!instDate || !parseInstAmount()) {
+      addToast({ title: 'Incomplete installment', description: 'Please fill date and amount.', variant: 'error' })
+      return
+    }
+    if (!validateModeExtras()) return
+
     const rateVal = parseInstRate()
     const inputAmt = parseInstAmount()
     let amountUsd = 0
@@ -235,10 +302,11 @@ export default function AdminFeeUpdate() {
       rate: rateVal,
       exchangeRate: rateVal,
       amount: instCurrency === 'INR' ? inrAmount : amountUsd,
-      amountUsd: amountUsd,
-      inrAmount: inrAmount,
+      amountUsd,
+      inrAmount,
       mode: instMode,
-      retainBy: instRetainBy,
+      retainBy: retainByForMode(instMode),
+      ...modeExtraFields(),
       status: instStatus,
       receiptUrl: instReceiptUrl,
     }
@@ -250,7 +318,7 @@ export default function AdminFeeUpdate() {
 
     addToast({
       title: 'Installment updated',
-      description: `Installment ${selectedInstNo} saved to preview. You can still edit Fixed / Received / Pending manually above.`,
+      description: `Installment ${selectedInstNo} saved to preview. You can still edit Total Due / Received / Pending manually above.`,
       variant: 'success',
     })
   }
@@ -272,6 +340,7 @@ export default function AdminFeeUpdate() {
 
     const formData = new FormData()
     formData.append('receipt', file)
+    if (student?.id) formData.append('studentId', student.id)
 
     try {
       const res = await fetch('/api/uploads/receipt', {
@@ -300,10 +369,12 @@ export default function AdminFeeUpdate() {
   }
 
   const onSubmit = async (data: any) => {
+    if (submitting) return
     let finalHistory = [...history]
 
     const inputAmt = parseInstAmount()
     if (inputAmt > 0) {
+      if (!validateModeExtras()) return
       const rateVal = parseInstRate()
       let amountUsd = 0
       let inrAmount = 0
@@ -324,10 +395,11 @@ export default function AdminFeeUpdate() {
         rate: rateVal,
         exchangeRate: rateVal,
         amount: instCurrency === 'INR' ? inrAmount : amountUsd,
-        amountUsd: amountUsd,
-        inrAmount: inrAmount,
+        amountUsd,
+        inrAmount,
         mode: instMode,
-        retainBy: instRetainBy,
+        retainBy: retainByForMode(instMode),
+        ...modeExtraFields(),
         status: instStatus,
         receiptUrl: instReceiptUrl,
       }
@@ -376,6 +448,7 @@ export default function AdminFeeUpdate() {
       installments: finalHistory,
       adminName: currentUser?.name,
       adminEmail: currentUser?.email,
+      clientRequestId: crypto.randomUUID(),
     }
 
     const token = localStorage.getItem('feeflow-token')
@@ -389,6 +462,7 @@ export default function AdminFeeUpdate() {
     }
 
     try {
+      setSubmitting(true)
       await apiRequest(`/api/students/${encodeURIComponent(apiStudentKey)}/fees`, {
         method: 'PATCH',
         body: JSON.stringify(feePayload),
@@ -408,11 +482,17 @@ export default function AdminFeeUpdate() {
         description: err.message || 'Could not save fee update. No changes were applied.',
         variant: 'error',
       })
+    } finally {
+      setSubmitting(false)
     }
   }
 
   const generateReceipt = () => {
-    addToast({ title: 'Receipt generated', description: 'Receipt RCP' + Math.floor(Math.random() * 999999) + ' created.', variant: 'success' })
+    addToast({
+      title: 'Receipt generation unavailable',
+      description: 'Receipt generation requires a PDF template to be configured. This feature is not yet set up.',
+      variant: 'warning',
+    })
   }
 
   return (
@@ -440,12 +520,12 @@ export default function AdminFeeUpdate() {
 
       <form onSubmit={handleSubmit(onSubmit)} className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-6">
-          {/* Card 1: Fixed / Received / Pending */}
+          {/* Card 1: Total Due / Received / Pending */}
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Fee Details (Fixed / Received / Pending)</CardTitle>
+              <CardTitle className="text-base">Fee Details (Total Due / Received / Pending)</CardTitle>
               <CardDescription>
-                Pending is always Fixed − Received. Overpayment yields a negative Pending (credit).
+                Pending is always Total Due − Received. Overpayment yields a negative Pending (credit).
               </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -481,7 +561,7 @@ export default function AdminFeeUpdate() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Fixed ({curSym})</Label>
+                <Label className={FEE_COLOR.total}>Total Due ({curSym})</Label>
                 <Input
                   type="number"
                   step="1"
@@ -492,7 +572,7 @@ export default function AdminFeeUpdate() {
                 />
               </div>
               <div className="space-y-2">
-                <Label>Received ({curSym})</Label>
+                <Label className={FEE_COLOR.received}>Received ({curSym})</Label>
                 <Input
                   type="number"
                   step="1"
@@ -516,7 +596,7 @@ export default function AdminFeeUpdate() {
                 </p>
               </div>
               <div className="space-y-2 sm:col-span-2">
-                <Label>Pending ({curSym})</Label>
+                <Label className={FEE_COLOR.pending}>Pending ({curSym})</Label>
                 <Input
                   type="number"
                   step="1"
@@ -540,8 +620,8 @@ export default function AdminFeeUpdate() {
                 />
                 <p className="text-[11px] text-muted-foreground">
                   {history.length > 0
-                    ? 'Pending = Fixed − Received (from installments).'
-                    : 'Changing Pending updates Received (Received = Fixed − Pending).'}
+                    ? 'Pending = Total Due − Received (from installments).'
+                    : 'Changing Pending updates Received (Received = Total Due − Pending).'}
                 </p>
               </div>
               <div className="space-y-2 sm:col-span-2">
@@ -641,24 +721,86 @@ export default function AdminFeeUpdate() {
 
                 <div className="space-y-2">
                   <Label>Payment Mode</Label>
-                  <Select value={instMode} onValueChange={(v) => setInstMode(v)}>
+                  <Select value={instMode} onValueChange={handlePaymentModeChange}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="Online">Online</SelectItem>
-                      <SelectItem value="Cash">Cash</SelectItem>
-                      <SelectItem value="Cheque">Cheque</SelectItem>
-                      <SelectItem value="UPI">UPI</SelectItem>
-                      <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
-                      <SelectItem value="Quick">Quick</SelectItem>
-                      <SelectItem value="Bank">Bank</SelectItem>
+                      {PAYMENT_MODES.map((mode) => (
+                        <SelectItem key={mode} value={mode}>{mode}</SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
 
                 <div className="space-y-2">
                   <Label>Retain By / Office</Label>
-                  <Input type="text" value={instRetainBy} onChange={(e) => setInstRetainBy(e.target.value)} placeholder="e.g. Directly Paid for Remittance" />
+                  <Input
+                    type="text"
+                    value={instRetainBy}
+                    readOnly
+                    className="bg-muted/40"
+                    placeholder="Auto-filled from payment mode"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Auto-set from Payment Mode
+                    {REMITTANCE_MODES.has(instMode) ? ' (remittance)' : ' (university)'}
+                  </p>
                 </div>
+
+                {showOtherFields && (
+                  <>
+                    <div className="space-y-2 sm:col-span-2">
+                      <Label>Other payment details</Label>
+                      <Input
+                        type="text"
+                        value={instOtherDetail}
+                        onChange={(e) => setInstOtherDetail(e.target.value)}
+                        placeholder="Describe how this Other payment was received"
+                      />
+                    </div>
+                    <div className="space-y-2 sm:col-span-2">
+                      <Label>Other reference / notes</Label>
+                      <Input
+                        type="text"
+                        value={instOtherReference}
+                        onChange={(e) => setInstOtherReference(e.target.value)}
+                        placeholder="Optional reference number or office note"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {showUniversityField && (
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label>University name</Label>
+                    <Select
+                      value={
+                        universities.some((u) => u.name === instUniversityName)
+                          ? instUniversityName
+                          : undefined
+                      }
+                      onValueChange={setInstUniversityName}
+                    >
+                      <SelectTrigger><SelectValue placeholder="Select university" /></SelectTrigger>
+                      <SelectContent>
+                        {universities
+                          .filter((u) => u.status !== 'inactive')
+                          .map((u) => (
+                            <SelectItem key={u.id} value={u.name}>{u.name}</SelectItem>
+                          ))}
+                        {student?.university && !universities.some((u) => u.name === student.university) && (
+                          <SelectItem value={student.university}>{student.university}</SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                    <Input
+                      type="text"
+                      className="mt-2"
+                      value={instUniversityName}
+                      onChange={(e) => setInstUniversityName(e.target.value)}
+                      placeholder="Or type university name"
+                    />
+                  </div>
+                )}
 
                 <div className="space-y-2 sm:col-span-2">
                   <Label>Status of Payment</Label>
@@ -733,7 +875,7 @@ export default function AdminFeeUpdate() {
                         return (
                           <TableRow key={h.id || i} className="text-xs">
                             <TableCell className="font-semibold text-primary">Installment {h.installmentNo || h.installmentNumber}</TableCell>
-                            <TableCell>{h.date || '—'}</TableCell>
+                            <TableCell>{displayText(h.date)}</TableCell>
                             <TableCell className="text-right font-mono">1 USD = ₹{rateVal.toFixed(2)}</TableCell>
                             <TableCell className="text-right font-semibold">
                               <div>{formatStudentAmount(primary, studentCurrency)}</div>
@@ -745,20 +887,24 @@ export default function AdminFeeUpdate() {
                               )}
                             </TableCell>
                             <TableCell>
-                              <div className="font-medium">{h.mode}</div>
-                              <div className="text-[10px] text-muted-foreground truncate max-w-[120px]">{h.retainBy || '—'}</div>
+                              <div className="font-medium">{displayText(h.mode)}</div>
+                              <div className="text-[10px] text-muted-foreground truncate max-w-[140px]">{displayText(h.retainBy)}</div>
+                              {h.universityName && (
+                                <div className="text-[10px] text-muted-foreground truncate max-w-[140px]">{h.universityName}</div>
+                              )}
+                              {h.otherDetail && (
+                                <div className="text-[10px] text-muted-foreground truncate max-w-[140px]">{h.otherDetail}</div>
+                              )}
                             </TableCell>
                             <TableCell className="text-center">
                               {h.receiptUrl ? (
-                                <a
+                                <SecureFileLink
                                   href={h.receiptUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                                  fileName={`receipt-${h.installmentNo || ''}.pdf`}
                                   className="inline-flex items-center justify-center h-8 w-8 rounded-md border bg-muted/40 hover:bg-muted text-primary text-sm font-semibold"
-                                  title="View Proof of Payment"
                                 >
                                   🖼️
-                                </a>
+                                </SecureFileLink>
                               ) : (
                                 <span className="text-muted-foreground text-[10px]">No proof</span>
                               )}
@@ -788,16 +934,16 @@ export default function AdminFeeUpdate() {
               <span className="font-mono font-bold text-xs">{studentCurrency}</span>
             </div>
             <div className="flex justify-between items-start border-b pb-2">
-              <span className="text-muted-foreground">Fixed</span>
-              <div className="text-right font-bold">{formatStudentAmount(fees.fixed, studentCurrency)}</div>
+              <span className={FEE_COLOR.total}>Total Due</span>
+              <div className={`text-right font-bold ${FEE_COLOR.total}`}>{formatStudentAmount(fees.fixed, studentCurrency)}</div>
             </div>
             <div className="flex justify-between items-start border-b pb-2">
-              <span className="text-muted-foreground">Received</span>
-              <div className="text-right font-bold text-emerald-600">{formatStudentAmount(fees.received, studentCurrency)}</div>
+              <span className={FEE_COLOR.received}>Received</span>
+              <div className={`text-right font-bold ${FEE_COLOR.received}`}>{formatStudentAmount(fees.received, studentCurrency)}</div>
             </div>
             <div className="flex justify-between items-start border-b pb-2">
-              <span className="text-muted-foreground">{pendingFee < 0 ? 'Credit (overpaid)' : 'Pending'}</span>
-              <div className={['text-right font-bold', pendingFee < 0 ? 'text-blue-600 dark:text-blue-400' : 'text-amber-600'].join(' ')}>
+              <span className={pendingFee < 0 ? FEE_COLOR.received : FEE_COLOR.pending}>{pendingFee < 0 ? 'Credit (overpaid)' : 'Pending'}</span>
+              <div className={['text-right font-bold', pendingFee < 0 ? FEE_COLOR.received : FEE_COLOR.pending].join(' ')}>
                 {formatStudentAmount(pendingFee, studentCurrency)}
               </div>
             </div>
@@ -806,7 +952,9 @@ export default function AdminFeeUpdate() {
                 Received synced from {history.length} installment(s): {formatStudentAmount(installmentPaid, studentCurrency)}
               </p>
             )}
-            <Button type="submit" className="w-full">Update Fee Details</Button>
+            <Button type="submit" className="w-full" disabled={submitting}>
+              {submitting ? 'Saving…' : 'Update Fee Details'}
+            </Button>
           </CardContent>
         </Card>
       </form>

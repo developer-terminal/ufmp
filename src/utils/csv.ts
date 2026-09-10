@@ -1,4 +1,9 @@
-export function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number | boolean>>) {
+export function downloadCsv(
+  filename: string,
+  headers: string[],
+  rows: Array<Array<string | number | boolean>>,
+  leadingRows: Array<Array<string | number | boolean>> = [],
+) {
   const escapeValue = (value: string | number | boolean) => {
     const stringValue = String(value ?? '')
     if (stringValue.includes(',') || stringValue.includes('"') || stringValue.includes('\n')) {
@@ -7,8 +12,14 @@ export function downloadCsv(filename: string, headers: string[], rows: Array<Arr
     return stringValue
   }
 
+  const body = [
+    ...leadingRows,
+    headers,
+    ...rows,
+  ]
+
   // Prepend UTF-8 BOM (\uFEFF) for proper Excel/CSV character encoding
-  const csvContent = '\uFEFF' + [headers, ...rows]
+  const csvContent = '\uFEFF' + body
     .map((row) => row.map(escapeValue).join(','))
     .join('\n')
 
@@ -24,7 +35,12 @@ export function downloadCsv(filename: string, headers: string[], rows: Array<Arr
   URL.revokeObjectURL(url)
 }
 
-export function downloadExcel(filename: string, headers: string[], rows: Array<Array<string | number | boolean>>) {
+export function downloadExcel(
+  filename: string,
+  headers: string[],
+  rows: Array<Array<string | number | boolean>>,
+  leadingRows: Array<Array<string | number | boolean>> = [],
+) {
   const escapeXml = (val: string | number | boolean) => {
     return String(val ?? '')
       .replace(/&/g, '&amp;')
@@ -34,14 +50,17 @@ export function downloadExcel(filename: string, headers: string[], rows: Array<A
       .replace(/'/g, '&apos;')
   }
 
-  const headerCells = headers.map(h => `<Cell><Data ss:Type="String">${escapeXml(h)}</Data></Cell>`).join('')
-  const dataRows = rows.map(row => {
-    const cells = row.map(val => {
+  const renderRow = (row: Array<string | number | boolean>) => {
+    const cells = row.map((val) => {
       const type = typeof val === 'number' ? 'Number' : 'String'
       return `<Cell><Data ss:Type="${type}">${escapeXml(val)}</Data></Cell>`
     }).join('')
     return `<Row>${cells}</Row>`
-  }).join('')
+  }
+
+  const headerCells = headers.map(h => `<Cell><Data ss:Type="String">${escapeXml(h)}</Data></Cell>`).join('')
+  const leadingXml = leadingRows.map(renderRow).join('')
+  const dataRows = rows.map(renderRow).join('')
 
   const xmlContent = `<?xml version="1.0"?>
 <?mso-application progid="Excel.Sheet"?>
@@ -51,6 +70,7 @@ export function downloadExcel(filename: string, headers: string[], rows: Array<A
   xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
   <Worksheet ss:Name="Sheet1">
     <Table>
+      ${leadingXml}
       <Row>${headerCells}</Row>
       ${dataRows}
     </Table>

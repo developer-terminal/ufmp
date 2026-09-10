@@ -1,6 +1,7 @@
 import * as React from 'react'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 import { cn } from '@/utils/cn'
+import { titleCaseNode } from '@/utils/titleCase'
 
 export const Tabs = TabsPrimitive.Root
 
@@ -19,7 +20,7 @@ TabsList.displayName = 'TabsList'
 export const TabsTrigger = React.forwardRef<
   React.ComponentRef<typeof TabsPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>
->(({ className, ...props }, ref) => (
+>(({ className, children, ...props }, ref) => (
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
@@ -27,7 +28,9 @@ export const TabsTrigger = React.forwardRef<
       className
     )}
     {...props}
-  />
+  >
+    {titleCaseNode(children)}
+  </TabsPrimitive.Trigger>
 ))
 TabsTrigger.displayName = 'TabsTrigger'
 

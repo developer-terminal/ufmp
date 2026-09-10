@@ -1,0 +1,747 @@
+/**
+ * Master Data import — full student profile + fee ledger + year fees + payments.
+ * Usage from API: importMasterDataFromBuffer(buffer, options)
+ */
+import mongoose from 'mongoose'
+import { Student, Payment, ImportRun, ActivityLog } from './models.js'
+import { canonicalSdmId, assignMissingSdmIds, defaultImportBranch, defaultImportAgent } from './sdmId.js'
+import { getUniversityByCode, resolveUniversity } from './importUniversities.js'
+import { resolveYearOfStudy } from './importYear.js'
+import {
+  calculateFees,
+  derivePaymentStatusFromFees,
+  normalizeCurrency,
+  type SupportedCurrency,
+} from './feeCalc.js'
+import { normalizeInstallments } from './feeModel.js'
+import { mergeIncomingIntoExisting, mergeInstallments, isDuplicateKeyError } from './importMerge.js'
+import {
+  headerKey,
+  readSpreadsheetBuffer,
+  type ImportIssue,
+  type ImportWarning,
+} from './studentImportParse.js'
+
+export const NOT_AVAILABLE = 'Not Available'
+
+function textOrNA(value?: string | null): string {
+  const v = String(value ?? '').trim()
+  return v ? v : NOT_AVAILABLE
+}
+
+export type MasterImportOptions = {
+  dryRun?: boolean
+  /** Optional defaults when a CSV cell is blank. */
+  universityCode?: string
+  session?: string
+  year?: string
+  sourceFileName?: string
+  actor?: string
+  actorEmail?: string
+  actorId?: string
+}
+
+export type MasterImportReport = {
+  dryRun: boolean
+  sourceFileName: string
+  startedAt: string
+  finishedAt: string
+  durationMs: number
+  rowsRead: number
+  inserted: number
+  updated: number
+  skipped: number
+  invalid: number
+  failed: number
+  paymentsSynced: number
+  invalidRows: ImportIssue[]
+  warnings: ImportWarning[]
+  errors: string[]
+}
+
+type YearFeeRow = {
+  academicYear: string
+  tuitionFixed: number
+  tuitionReceived: number
+  tuitionPending: number
+  hostelFixed: number
+  hostelReceived: number
+  hostelPending: number
+  messFixed: number
+  messReceived: number
+  messPending: number
+  combinedFixed: number
+  combinedReceived: number
+  combinedPending: number
+  refund: number
+}
+
+type MasterRow = {
+  excelRow: number
+  sdmId: string
+  name: string
+  email: string
+  phone: string
+  passportNumber: string
+  address: string
+  state: string
+  city: string
+  pinCode: string
+  fatherName: string
+  fatherPhone: string
+  fatherEmail: string
+  motherName: string
+  motherPhone: string
+  motherEmail: string
+  guardianName: string
+  guardianPhone: string
+  guardianRelation: string
+  session: string
+  program: string
+  sourceCourse: string
+  sourceYearOfStudy: string
+  yearLabel: string
+  enrollmentYearOfStudy: number
+  currentYearOfStudy: number
+  yearManualOverride: number | null
+  branch: string
+  counsellor: string
+  admissionType: string
+  mode: string
+  currency: SupportedCurrency
+  status: string
+  remark: string
+  hostelBlock: string
+  hostelRoom: string
+  srNo: string
+  university: { id: string; code: string; name: string }
+  fees: { fixed: number; received: number; pending: number }
+  hostelFee: number
+  messCharges: number
+  otherCharges: number
+  paymentStatus: 'paid' | 'pending' | 'partial' | 'overdue'
+  installments: Array<Record<string, unknown>>
+  yearFees: YearFeeRow[]
+  warnings: string[]
+}
+
+function cell(row: unknown[], idx: number | undefined): string {
+  if (idx == null || idx < 0) return ''
+  return String(row[idx] ?? '').trim()
+}
+
+function parseNumber(raw: string): { empty: true } | { ok: true; value: number } | { ok: false; error: string } {
+  if (raw === '' || raw == null) return { empty: true }
+  const cleaned = String(raw).replace(/,/g, '').trim()
+  if (cleaned === '') return { empty: true }
+  const n = Number(cleaned)
+  if (!Number.isFinite(n)) return { ok: false, error: `Not a number: "${raw}"` }
+  return { ok: true, value: n }
+}
+
+function buildHeaderMap(header: string[]): Map<string, number> {
+  const map = new Map<string, number>()
+  header.forEach((value, index) => {
+    const key = headerKey(value)
+    if (key && !map.has(key)) map.set(key, index)
+  })
+  return map
+}
+
+function pick(map: Map<string, number>, row: unknown[], ...aliases: string[]): string {
+  for (const alias of aliases) {
+    const idx = map.get(headerKey(alias))
+    if (idx != null) {
+      const value = cell(row, idx)
+      if (value) return value
+    }
+  }
+  return ''
+}
+
+function findMasterHeaderRow(rows: unknown[][]): { headerIndex: number; map: Map<string, number>; header: string[] } {
+  for (let i = 0; i < Math.min(rows.length, 30); i++) {
+    const header = (rows[i] || []).map(String)
+    const map = buildHeaderMap(header)
+    if (map.has('sdm id') || map.has('sdmid') || map.has('student name') || map.has('name')) {
+      return { headerIndex: i, map, header }
+    }
+  }
+  throw new Error('Could not find a header row with SDM ID / Student Name columns.')
+}
+
+function parseMasterInstallments(
+  row: unknown[],
+  header: string[],
+): Array<Record<string, unknown>> | { error: string } {
+  const byNo = new Map<number, Record<string, unknown>>()
+  for (let i = 0; i < header.length; i++) {
+    const key = headerKey(header[i])
+    const match = key.match(/^(?:installment|instalment|instl|inst)\s*(\d+)\s*(amount|date|mode|rate|conversion rate|retain by|retainby|status)?$/)
+    if (!match) continue
+    const n = Number(match[1])
+    const field = match[2] || 'amount'
+    const current = byNo.get(n) || { installmentNo: n, installmentNumber: n, status: 'success' }
+    const raw = cell(row, i)
+    if (!raw) {
+      if (field === 'date') current.date = NOT_AVAILABLE
+      else if (field === 'retain by' || field === 'retainby') current.retainBy = NOT_AVAILABLE
+      else if (field === 'mode') current.mode = NOT_AVAILABLE
+      byNo.set(n, current)
+      continue
+    }
+    if (field === 'amount') {
+      const parsed = parseNumber(raw)
+      if ('error' in parsed) return { error: `Invalid installment ${n} amount` }
+      if ('value' in parsed) {
+        current.amount = parsed.value
+        current.amountUsd = parsed.value
+      }
+    } else if (field === 'date') {
+      current.date = raw
+    } else if (field === 'rate' || field === 'conversion rate') {
+      const parsed = parseNumber(raw)
+      if ('error' in parsed) return { error: `Invalid installment ${n} rate` }
+      if ('value' in parsed) {
+        current.rate = parsed.value
+        current.exchangeRate = parsed.value
+      }
+    } else if (field === 'retain by' || field === 'retainby') {
+      current.retainBy = raw
+    } else if (field === 'status') {
+      current.status = raw.toLowerCase()
+    } else {
+      current.mode = raw
+    }
+    byNo.set(n, current)
+  }
+  return [...byNo.values()]
+    .filter((item) => Number(item.amount || item.amountUsd || 0) > 0)
+    .map((item) => ({
+      ...item,
+      date: textOrNA(String(item.date || '')),
+      mode: textOrNA(String(item.mode || '')),
+      retainBy: textOrNA(String(item.retainBy || '')),
+    }))
+}
+
+function parseYearFees(map: Map<string, number>, row: unknown[]): YearFeeRow[] {
+  const out: YearFeeRow[] = []
+  for (let year = 1; year <= 6; year++) {
+    const prefix = `y${year}`
+    const academicYear = pick(map, row, `${prefix} academic year`, `year ${year} academic year`)
+    const tuitionFixed = parseNumber(pick(map, row, `${prefix} tuition fixed`, `year ${year} tuition fixed`))
+    const tuitionReceived = parseNumber(pick(map, row, `${prefix} tuition received`, `year ${year} tuition received`))
+    const combinedFixed = parseNumber(pick(map, row, `${prefix} combined fixed`, `year ${year} combined fixed`))
+    const combinedReceived = parseNumber(pick(map, row, `${prefix} combined received`, `year ${year} combined received`))
+
+    const tf = 'value' in tuitionFixed ? tuitionFixed.value : 0
+    const tr = 'value' in tuitionReceived ? tuitionReceived.value : 0
+    const cf = 'value' in combinedFixed ? combinedFixed.value : tf
+    const cr = 'value' in combinedReceived ? combinedReceived.value : tr
+
+    if (!academicYear && tf === 0 && tr === 0 && cf === 0 && cr === 0) continue
+
+    out.push({
+      academicYear: academicYear || `Year ${year}`,
+      tuitionFixed: tf,
+      tuitionReceived: tr,
+      tuitionPending: Math.max(0, tf - tr),
+      hostelFixed: 0,
+      hostelReceived: 0,
+      hostelPending: 0,
+      messFixed: 0,
+      messReceived: 0,
+      messPending: 0,
+      combinedFixed: cf,
+      combinedReceived: cr,
+      combinedPending: Math.max(0, cf - cr),
+      refund: 0,
+    })
+  }
+  return out
+}
+
+function parseCurrency(raw: string): { ok: true; currency: SupportedCurrency } | { ok: false; error: string } {
+  const value = String(raw || '').trim()
+  if (!value) return { ok: true, currency: 'USD' }
+  return { ok: true, currency: normalizeCurrency(value) }
+}
+
+function emptyReport(partial: Partial<MasterImportReport> & Pick<MasterImportReport, 'sourceFileName' | 'startedAt' | 'dryRun'>): MasterImportReport {
+  return {
+    finishedAt: '',
+    durationMs: 0,
+    rowsRead: 0,
+    inserted: 0,
+    updated: 0,
+    skipped: 0,
+    invalid: 0,
+    failed: 0,
+    paymentsSynced: 0,
+    invalidRows: [],
+    warnings: [],
+    errors: [],
+    ...partial,
+  }
+}
+
+function toStudentDocument(row: MasterRow): Record<string, unknown> {
+  const installments = normalizeInstallments(row.installments, row.currency)
+  const email = textOrNA(row.email)
+  const phone = textOrNA(row.phone)
+  const fatherName = textOrNA(row.fatherName)
+  const fatherPhone = textOrNA(row.fatherPhone)
+  const fatherEmail = textOrNA(row.fatherEmail)
+  const motherName = textOrNA(row.motherName)
+  const motherPhone = textOrNA(row.motherPhone)
+  const motherEmail = textOrNA(row.motherEmail)
+  const branch = textOrNA(row.branch)
+  const counsellor = textOrNA(row.counsellor)
+  return {
+    srNo: row.srNo,
+    sdmId: row.sdmId,
+    name: row.name,
+    studentName: row.name,
+    email,
+    phone,
+    contact: phone,
+    passportNumber: textOrNA(row.passportNumber),
+    address: textOrNA(row.address),
+    state: textOrNA(row.state),
+    city: textOrNA(row.city),
+    pinCode: textOrNA(row.pinCode),
+    father: { name: fatherName, phone: fatherPhone, email: fatherEmail },
+    mother: { name: motherName, phone: motherPhone, email: motherEmail },
+    fatherName,
+    fatherPhone,
+    fatherEmail,
+    motherName,
+    motherPhone,
+    motherEmail,
+    guardianName: textOrNA(row.guardianName || row.fatherName),
+    guardianPhone: textOrNA(row.guardianPhone || row.fatherPhone),
+    guardianRelation: textOrNA(row.guardianRelation || (row.fatherName ? 'Father' : '')),
+    session: row.session,
+    sessionId: row.session,
+    program: textOrNA(row.program),
+    sourceCourse: textOrNA(row.sourceCourse),
+    sourceYearOfStudy: textOrNA(row.sourceYearOfStudy),
+    course: row.yearLabel,
+    yearOfStudy: row.yearLabel,
+    enrollmentYearOfStudy: row.enrollmentYearOfStudy,
+    currentYearOfStudy: row.currentYearOfStudy,
+    yearManualOverride: row.yearManualOverride,
+    branch,
+    branchName: branch,
+    counsellor,
+    agentName: counsellor,
+    admissionType: row.admissionType,
+    mode: row.mode,
+    packageType: row.mode,
+    currency: row.currency,
+    university: row.university.name,
+    universityId: row.university.id,
+    universityCode: row.university.code,
+    academicFee: row.fees.fixed,
+    hostelFee: row.hostelFee,
+    messCharges: row.messCharges,
+    otherCharges: row.otherCharges,
+    totalFee: row.fees.fixed,
+    paidFee: row.fees.received,
+    pendingFee: row.fees.pending,
+    paymentStatus: row.paymentStatus,
+    status: row.status || 'Studying',
+    remark: textOrNA(row.remark),
+    hostelBlock: textOrNA(row.hostelBlock),
+    hostelRoom: textOrNA(row.hostelRoom),
+    accountSetupRequired: !row.phone,
+    yearFees: row.yearFees,
+    installments,
+    paymentHistory: installments,
+    feeRecords: [{
+      id: `fee-${row.sdmId}-package`,
+      feeType: 'Package',
+      amount: row.fees.fixed,
+      paid: row.fees.received,
+      pending: row.fees.pending,
+      dueDate: new Date().toISOString(),
+      status: row.paymentStatus,
+    }],
+    lastPaymentDate: installments.length ? installments[installments.length - 1].date : undefined,
+    feeUpdatedAt: new Date(),
+  }
+}
+
+function parseMasterRows(
+  rows: unknown[][],
+  options: MasterImportOptions,
+): {
+  rowsRead: number
+  valid: MasterRow[]
+  invalidRows: ImportIssue[]
+  warnings: ImportWarning[]
+} {
+  const { headerIndex, map, header } = findMasterHeaderRow(rows)
+  const valid: MasterRow[] = []
+  const invalidRows: ImportIssue[] = []
+  const warnings: ImportWarning[] = []
+  const seenSdm = new Map<string, number>()
+  let rowsRead = 0
+
+  for (let i = headerIndex + 1; i < rows.length; i++) {
+    const row = rows[i] || []
+    if (row.every((value) => String(value ?? '').trim() === '')) continue
+    rowsRead += 1
+    const excelRow = i + 1
+
+    const name = pick(map, row, 'student name', 'full name', 'name')
+    if (!name) {
+      invalidRows.push({
+        excelRow,
+        studentName: name,
+        sdmId: canonicalSdmId(pick(map, row, 'sdm id', 'sdm no', 'sdm', 'student id')),
+        reason: 'Missing Student Name',
+      })
+      continue
+    }
+
+    const universityRaw = pick(map, row, 'university', 'university name')
+    const universityCodeRaw = pick(map, row, 'university code', 'univ code')
+    const university = resolveUniversity(
+      universityCodeRaw || universityRaw,
+      options.universityCode,
+    )
+    if (!university.ok) {
+      invalidRows.push({ excelRow, studentName: name, sdmId: '', reason: university.error || 'Unknown university' })
+      continue
+    }
+
+    const sdmId = canonicalSdmId(pick(map, row, 'sdm id', 'sdm no', 'sdm', 'student id'))
+    if (sdmId) {
+      if (seenSdm.has(sdmId)) {
+        invalidRows.push({
+          excelRow,
+          studentName: name,
+          sdmId,
+          reason: `Duplicate SDM ID (first seen at row ${seenSdm.get(sdmId)})`,
+        })
+        continue
+      }
+      seenSdm.set(sdmId, excelRow)
+    }
+
+    const session = (pick(map, row, 'session', 'admission session', 'batch', 'intake') || options.session || '')
+      .trim()
+      .replace(/\s+/g, '')
+    if (!session) {
+      invalidRows.push({ excelRow, studentName: name, sdmId, reason: 'Missing Session' })
+      continue
+    }
+
+    const yearRaw = pick(map, row, 'year', 'year of study', 'current year') || options.year || ''
+    const courseRaw = pick(map, row, 'course', 'program')
+    const year = resolveYearOfStudy({
+      courseRaw: courseRaw,
+      yearRaw: yearRaw,
+      sessionRaw: session,
+    })
+    if (!year.ok) {
+      invalidRows.push({ excelRow, studentName: name, sdmId, reason: year.error || 'Invalid year' })
+      continue
+    }
+
+    const currency = parseCurrency(pick(map, row, 'currency'))
+    if (!currency.ok) {
+      invalidRows.push({ excelRow, studentName: name, sdmId, reason: currency.error })
+      continue
+    }
+
+    const fixedCell = parseNumber(pick(map, row, 'fixed', 'fixed fee', 'total fee', 'academic fee', 'tuition fee'))
+    const receivedCell = parseNumber(pick(map, row, 'received', 'paid', 'paid fee', 'amount received'))
+    const pendingCell = parseNumber(pick(map, row, 'pending', 'pending fee', 'due amount'))
+    if ('error' in fixedCell) {
+      invalidRows.push({ excelRow, studentName: name, sdmId, reason: `Invalid Fixed: ${fixedCell.error}` })
+      continue
+    }
+    if ('error' in receivedCell) {
+      invalidRows.push({ excelRow, studentName: name, sdmId, reason: `Invalid Received: ${receivedCell.error}` })
+      continue
+    }
+    if ('error' in pendingCell) {
+      invalidRows.push({ excelRow, studentName: name, sdmId, reason: `Invalid Pending: ${pendingCell.error}` })
+      continue
+    }
+
+    const fixed = 'value' in fixedCell ? fixedCell.value : 0
+    const received = 'value' in receivedCell ? receivedCell.value : 0
+    const fees = calculateFees(fixed, received)
+    const rowWarnings: string[] = []
+    if ('value' in pendingCell && pendingCell.value !== fees.pending) {
+      rowWarnings.push(`Pending ${pendingCell.value} does not match Fixed-Received ${fees.pending}; using calculated pending`)
+    }
+
+    const installments = parseMasterInstallments(row, header)
+    if ('error' in installments) {
+      invalidRows.push({ excelRow, studentName: name, sdmId, reason: installments.error })
+      continue
+    }
+
+    const hostelFee = parseNumber(pick(map, row, 'hostel fee'))
+    const messCharges = parseNumber(pick(map, row, 'mess charges', 'mess fee'))
+    const otherCharges = parseNumber(pick(map, row, 'other charges'))
+    if ('error' in hostelFee || 'error' in messCharges || 'error' in otherCharges) {
+      invalidRows.push({ excelRow, studentName: name, sdmId, reason: 'Invalid hostel/mess/other fee number' })
+      continue
+    }
+
+    const email = pick(map, row, 'email', 'e mail', 'email id').toLowerCase()
+    if (email && email !== NOT_AVAILABLE.toLowerCase() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      invalidRows.push({ excelRow, studentName: name, sdmId, reason: `Invalid email "${email}"` })
+      continue
+    }
+
+    for (const message of rowWarnings) {
+      warnings.push({ excelRow, message: `${sdmId}: ${message}` })
+    }
+
+    valid.push({
+      excelRow,
+      sdmId,
+      name,
+      email,
+      phone: pick(map, row, 'phone', 'mobile', 'contact'),
+      passportNumber: pick(map, row, 'passport', 'passport number', 'passport no'),
+      address: pick(map, row, 'address'),
+      state: pick(map, row, 'state'),
+      city: pick(map, row, 'city'),
+      pinCode: pick(map, row, 'pin code', 'pincode', 'zip'),
+      fatherName: pick(map, row, 'father name'),
+      fatherPhone: pick(map, row, 'father phone'),
+      fatherEmail: pick(map, row, 'father email'),
+      motherName: pick(map, row, 'mother name'),
+      motherPhone: pick(map, row, 'mother phone'),
+      motherEmail: pick(map, row, 'mother email'),
+      guardianName: pick(map, row, 'guardian name'),
+      guardianPhone: pick(map, row, 'guardian phone'),
+      guardianRelation: pick(map, row, 'guardian relation'),
+      session,
+      program: year.program,
+      sourceCourse: year.sourceCourse,
+      sourceYearOfStudy: year.sourceYearOfStudy,
+      yearLabel: year.yearLabel,
+      enrollmentYearOfStudy: year.enrollmentYearOfStudy,
+      currentYearOfStudy: year.currentYearOfStudy,
+      yearManualOverride: year.yearManualOverride,
+      branch: defaultImportBranch(pick(map, row, 'branch')),
+      counsellor: defaultImportAgent(pick(map, row, 'counsellor', 'counselor', 'agent', 'agent name')),
+      admissionType: pick(map, row, 'admission type') || 'Fresh',
+      mode: pick(map, row, 'mode', 'fee type', 'package type') || 'Per Year',
+      currency: currency.currency,
+      status: pick(map, row, 'status') || 'Studying',
+      remark: pick(map, row, 'remark', 'remarks', 'notes'),
+      hostelBlock: pick(map, row, 'hostel block'),
+      hostelRoom: pick(map, row, 'hostel room'),
+      srNo: pick(map, row, 's no', 's no.', 'sr no', 'serial') || String(valid.length + 1),
+      university: university.university,
+      fees,
+      hostelFee: 'value' in hostelFee ? hostelFee.value : 0,
+      messCharges: 'value' in messCharges ? messCharges.value : 0,
+      otherCharges: 'value' in otherCharges ? otherCharges.value : 0,
+      paymentStatus: derivePaymentStatusFromFees(fees.fixed, fees.received, fees.pending),
+      installments,
+      yearFees: parseYearFees(map, row),
+      warnings: rowWarnings,
+    })
+  }
+
+  return { rowsRead, valid, invalidRows, warnings }
+}
+
+async function syncNewPaymentsForStudent(
+  studentId: mongoose.Types.ObjectId,
+  studentName: string,
+  added: Array<Record<string, unknown>>,
+  actorId?: string,
+): Promise<number> {
+  if (!actorId || !mongoose.isValidObjectId(actorId) || added.length === 0) return 0
+  const collectedBy = new mongoose.Types.ObjectId(actorId)
+  const docs = added.map((inst, index) => {
+    const no = Number(inst.installmentNo || inst.installmentNumber || index + 1)
+    return {
+      studentId,
+      receiptNo: `MST-${String(studentId).slice(-6)}-${no}-${Date.now()}-${index}`,
+      amountUsd: Number(inst.amountUsd || inst.amount || 0),
+      exchangeRate: Number(inst.rate || inst.exchangeRate || 0),
+      amountInr: Number(inst.inrAmount || 0),
+      mode: String(inst.mode || 'Quick'),
+      status: String(inst.status || 'success').toLowerCase() === 'failed'
+        ? 'failed'
+        : String(inst.status || '').toLowerCase() === 'pending' ? 'pending' : 'success',
+      collectedBy,
+      description: `Master import installment ${no} — ${studentName}`,
+    }
+  })
+  await Payment.insertMany(docs)
+  return docs.length
+}
+
+export async function importMasterDataFromBuffer(
+  buffer: Buffer,
+  options: MasterImportOptions,
+): Promise<MasterImportReport> {
+  const startedAt = new Date()
+  const dryRun = Boolean(options.dryRun)
+  const report = emptyReport({
+    dryRun,
+    sourceFileName: options.sourceFileName || 'master-data.csv',
+    startedAt: startedAt.toISOString(),
+  })
+
+  if (options.universityCode && !getUniversityByCode(options.universityCode)) {
+    throw new Error(`Unknown university code "${options.universityCode}"`)
+  }
+
+  const rows = readSpreadsheetBuffer(buffer, options.sourceFileName)
+  const parsed = parseMasterRows(rows, options)
+  const generated = await assignMissingSdmIds(parsed.valid)
+  for (const item of generated) {
+    const row = parsed.valid[item.index]
+    parsed.warnings.push({
+      excelRow: row.excelRow,
+      message: `SDM ID was empty; assigned ${item.sdmId.toUpperCase()}`,
+    })
+  }
+  report.rowsRead = parsed.rowsRead
+  report.invalid = parsed.invalidRows.length
+  report.invalidRows = parsed.invalidRows
+  report.warnings = parsed.warnings
+
+  if (dryRun) {
+    report.inserted = parsed.valid.length
+    report.finishedAt = new Date().toISOString()
+    report.durationMs = Date.now() - startedAt.getTime()
+    return report
+  }
+
+  for (const row of parsed.valid) {
+    try {
+      const payload = toStudentDocument(row)
+      let existing = await Student.findOne({
+        $or: [
+          { sdmId: row.sdmId },
+          { sdmId: row.sdmId.replace(/^rus-sdm-/i, '') },
+        ],
+      })
+
+      let studentId: mongoose.Types.ObjectId
+      if (existing) {
+        const existingDoc = existing.toObject() as Record<string, unknown>
+        if (existing.universityCode && existing.universityCode !== row.university.code) {
+          report.warnings.push({
+            excelRow: row.excelRow,
+            message: `${row.sdmId}: already at ${existing.universityCode}; university from file ignored`,
+          })
+        }
+        const patch = mergeIncomingIntoExisting(existingDoc, payload)
+        if (Object.keys(patch).length > 0) {
+          await Student.updateOne({ _id: existing._id }, { $set: patch })
+          report.updated += 1
+        }
+        studentId = existing._id as mongoose.Types.ObjectId
+        const { added } = mergeInstallments(
+          existingDoc.installments ?? existingDoc.paymentHistory,
+          payload.installments,
+        )
+        report.paymentsSynced += await syncNewPaymentsForStudent(
+          studentId,
+          String(existingDoc.name || row.name),
+          added,
+          options.actorId,
+        )
+      } else {
+        try {
+          const created = await Student.create(payload)
+          studentId = created._id as mongoose.Types.ObjectId
+          report.inserted += 1
+        } catch (err) {
+          if (!isDuplicateKeyError(err)) throw err
+          existing = await Student.findOne({ sdmId: row.sdmId })
+          if (!existing) throw err
+          const existingDoc = existing.toObject() as Record<string, unknown>
+          const patch = mergeIncomingIntoExisting(existingDoc, payload)
+          if (Object.keys(patch).length > 0) {
+            await Student.updateOne({ _id: existing._id }, { $set: patch })
+            report.updated += 1
+          }
+          studentId = existing._id as mongoose.Types.ObjectId
+          const { added } = mergeInstallments(
+            existingDoc.installments ?? existingDoc.paymentHistory,
+            payload.installments,
+          )
+          report.paymentsSynced += await syncNewPaymentsForStudent(
+            studentId,
+            String(existingDoc.name || row.name),
+            added,
+            options.actorId,
+          )
+          continue
+        }
+        const installments = Array.isArray(payload.installments)
+          ? payload.installments as Array<Record<string, unknown>>
+          : []
+        report.paymentsSynced += await syncNewPaymentsForStudent(
+          studentId,
+          row.name,
+          installments,
+          options.actorId,
+        )
+      }
+    } catch (err) {
+      report.failed += 1
+      report.errors.push(
+        `Row ${row.excelRow} (${row.sdmId}): ${err instanceof Error ? err.message : 'write failed'}`,
+      )
+    }
+  }
+
+  report.finishedAt = new Date().toISOString()
+  report.durationMs = Date.now() - startedAt.getTime()
+
+  const actor = options.actor || 'admin'
+  const actorEmail = options.actorEmail || ''
+  await ImportRun.create({
+    startedBy: actor,
+    startedByEmail: actorEmail,
+    startedAt: report.startedAt,
+    finishedAt: report.finishedAt,
+    durationMs: report.durationMs,
+    sourceFileName: report.sourceFileName,
+    mode: 'master-upsert',
+    universityCode: options.universityCode || 'MULTI',
+    rows: report.rowsRead,
+    inserted: report.inserted,
+    updated: report.updated,
+    skipped: report.skipped,
+    invalid: report.invalid,
+    duplicate: 0,
+    unchanged: 0,
+    failed: report.failed,
+    deleted: 0,
+  }).catch((err: Error) => {
+    console.warn('[master-import] import audit row not written:', err.message)
+  })
+
+  await ActivityLog.create({
+    id: `master-import-${Date.now()}`,
+    adminName: actor,
+    adminEmail: actorEmail,
+    action: 'MASTER_DATA_IMPORT',
+    description: `master-upsert ${report.sourceFileName}: inserted=${report.inserted} updated=${report.updated} payments=${report.paymentsSynced} invalid=${report.invalid} failed=${report.failed}`,
+    timestamp: report.finishedAt,
+  }).catch((err: Error) => {
+    console.warn('[master-import] activity log not written:', err.message)
+  })
+
+  return report
+}

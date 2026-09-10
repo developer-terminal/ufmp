@@ -1,0 +1,46 @@
+/**
+ * Client mirror of server fee calculation helpers.
+ * Display should prefer API-returned values; these are for live form previews only.
+ */
+export {
+  calculateFees,
+  calculatePending,
+  derivePaymentStatusFromFees,
+  normalizeCurrency,
+  normalizeFixed,
+  normalizeReceived,
+} from './feeCalc.js'
+
+export type { SupportedCurrency, FeeBreakdown } from './feeCalc.js'
+
+export type StudentFeeDisplay = {
+  totalDue: number
+  paid: number
+  pending: number
+  pendingOutstanding: number
+  excess: number
+  overdue: number
+  currency: string
+}
+
+/** Map API student row to display fields (authoritative values from server). */
+export function mapStudentFeeDisplay(student: {
+  totalFee?: number
+  paidFee?: number
+  pendingFee?: number
+  overdueFee?: number
+  currency?: string
+}): StudentFeeDisplay {
+  const totalDue = Number(student.totalFee || 0)
+  const paid = Number(student.paidFee || 0)
+  const pending = Number(student.pendingFee ?? totalDue - paid)
+  return {
+    totalDue,
+    paid,
+    pending,
+    pendingOutstanding: Math.max(0, pending),
+    excess: pending < 0 ? Math.abs(pending) : 0,
+    overdue: Number(student.overdueFee ?? 0),
+    currency: String(student.currency || 'USD'),
+  }
+}

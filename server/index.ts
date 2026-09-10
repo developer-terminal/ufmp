@@ -1,66 +1,77 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
-import os from 'node:os'
 import fs from 'node:fs'
-import express, { type NextFunction, type Request, type Response } from 'express'
+import mongoose from 'mongoose'
+import express, { type Request, type Response } from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
-import jwt from 'jsonwebtoken'
-import multer from 'multer'
 import nodemailer from 'nodemailer'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
-import { env, jwtSecret } from './env.js'
-import { connectDatabase, ensureDbConnected, ensureIndexes, isDbConnected } from './db.js'
+import { env } from './env.js'
+import { ensureDbConnected, isDbConnected } from './db.js'
 import { errorHandler } from './errors.js'
-import { authenticate, requestLogger } from './middleware.js'
-import { User, Student, University, Payment, ActivityLog, SessionBatch, AppSettings, Clearance } from './models.js'
+import {
+  authenticate,
+  requestLogger,
+  requireAuth,
+  requirePermission,
+  requireUniversityScope,
+  requireExportAccess,
+  getAuthUser,
+} from './middleware.js'
+import { signAccessToken } from './authTokens.js'
+import { authorizeStudentRecord, bumpTokenVersion } from './authAuthorize.js'
+import { authenticateLogin, LoginDenied } from './studentLogin.js'
+import { consumeLoginAttempt } from './loginRateLimit.js'
+import { requestPasswordReset, resetPasswordWithToken } from './authPasswordReset.js'
+import { requestMatchesStudentDoc, canonicalSdmId } from './sdmId.js'
+import { User, Student, University, Payment, ActivityLog, SessionBatch, AppSettings, Clearance, EditRequest, StudentNotification } from './models.js'
 import { mapDbStudentToFrontend, mapFrontendToDb } from './studentMapper.js'
 import {
   applyFeeUpdate,
   deleteStudentDocument,
   findStudentDocument,
-  updateStudentDocument,
   FeeUpdateLog,
 } from './feeUpdate.js'
 import { feeUpdateBodySchema, loginBodySchema, studentBodySchema } from './schemas.js'
+import { clampStudyYear, formatStudyYearLabel } from './academicYear.js'
+import { parseSession, parseStudyYear } from './importYear.js'
+import { importStudentsFromBuffer } from './studentImport.js'
+import { importMasterDataFromBuffer } from './masterDataImport.js'
+import { isSmtpConfigured, isWhatsAppConfigured, isSmsConfigured, getChannelStatus, sendPendingFeeEmails, sendPendingFeeWhatsApp, toNotifyStudent, buildPendingFeeEmail } from './notify.js'
+import {
+  listStudents,
+  parseStudentListParams,
+  buildStudentMatch,
+  studentStats,
+  exportStudentRows,
+  studentsToCsv,
+} from './studentQuery.js'
+import { studentScopeFilter, managedUniversityCodes, assignUniversityForCreate, universityFieldsForUpdate, catalogFields, normalizeManagedUniversityCodes } from './universityScope.js'
+import { uploadSingle, persistUploadedFile, publicFileUrl, handleUploadError } from './fileStorage.js'
+import { paymentProofToDownloadItem, streamAuthorizedFile } from './fileAccess.js'
+import { uploadConfig, ensureUploadDirs } from './uploadConfig.js'
+
+ensureUploadDirs()
 
 const isVercel = !!process.env.VERCEL
-
-export const studentListFilter = {
-  $or: [
-    { universityCode: 'MSU' },
-    { 'yearFees.0': { $exists: true } },
-  ],
-}
-
 const app = express()
-const uploadDir = isVercel ? path.join(os.tmpdir(), 'uploads') : path.resolve('uploads')
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true })
-}
-
-const upload = multer({
-  storage: multer.diskStorage({
-    destination: uploadDir,
-    filename: (_request, file, callback) => callback(null, `${crypto.randomUUID()}${path.extname(file.originalname)}`),
-  }),
-  limits: { fileSize: 10 * 1024 * 1024 },
-})
 
 app.use(helmet())
 app.use(cors({ origin: env.CORS_ORIGIN.split(','), credentials: true }))
 app.use(express.json({ limit: '5mb' }))
 app.use(requestLogger)
 app.use('/api', ensureDbConnected)
-app.use('/uploads', express.static(path.resolve('uploads')))
 
 app.get('/api/health', (_request, response) => {
-  response.json({
-    status: 'ok',
-    database: isDbConnected() ? 'connected' : 'disconnected',
+  const dbOk = isDbConnected()
+  response.status(dbOk ? 200 : 503).json({
+    status: dbOk ? 'ok' : 'degraded',
+    database: dbOk ? 'connected' : 'disconnected',
     uptime: Math.floor(process.uptime()),
     timestamp: new Date().toISOString(),
+    version: process.env.npm_package_version || '0.0.0',
   })
 })
 
@@ -68,7 +79,13 @@ app.post('/api/auth/bootstrap-admin', async (request, response, next) => {
   try {
     if (await User.exists({})) return response.status(409).json({ error: 'An administrator already exists' })
     const body = z.object({ name: z.string().min(2), email: z.string().email(), password: z.string().min(12) }).parse(request.body)
-    const user = await User.create({ ...body, passwordHash: await bcrypt.hash(body.password, 12), role: 'super-admin' })
+    const user = await User.create({
+      ...body,
+      passwordHash: await bcrypt.hash(body.password, 12),
+      role: 'super-admin',
+      status: 'active',
+      tokenVersion: 0,
+    })
     response.status(201).json({ id: user.id, email: user.email, role: user.role })
   } catch (error) { next(error) }
 })
@@ -76,68 +93,130 @@ app.post('/api/auth/bootstrap-admin', async (request, response, next) => {
 app.post('/api/auth/login', async (request, response, next) => {
   try {
     const body = loginBodySchema.parse(request.body)
-    const identifierLower = body.identifier.trim().toLowerCase()
-    const passwordTrim = body.password.trim()
-
-    if (identifierLower.startsWith('rus-sdm-')) {
-      let student = await Student.findOne({ sdmId: new RegExp(`^${identifierLower}$`, 'i'), ...studentListFilter })
-      if (!student) {
-        student = await Student.findOne({ sdmId: new RegExp(`^${identifierLower}$`, 'i') })
-      }
-      if (!student) {
-        return response.status(401).json({ error: 'Invalid SDM ID or Contact number' })
-      }
-
-      const phone = student.phone || (student as any).contact || ''
-      const studentPhoneNormalized = phone ? phone.replace(/\s+/g, '') : ''
-      const inputPhoneNormalized = passwordTrim.replace(/\s+/g, '')
-
-      if (!studentPhoneNormalized || studentPhoneNormalized !== inputPhoneNormalized) {
-        return response.status(401).json({ error: 'Invalid SDM ID or Contact number' })
-      }
-
-      let user = await User.findOne({ studentId: student._id })
-      if (!user) {
-        user = await User.create({
-          name: (student as any).name || (student as any).studentName,
-          email: (student as any).email || `${student.sdmId}@ruseducation.in`,
-          passwordHash: await bcrypt.hash(passwordTrim, 12),
-          role: 'student',
-          studentId: student._id,
-        })
-      }
-
-      const token = jwt.sign({ id: user.id, role: 'student' }, jwtSecret)
-      return response.json({
-        token,
-        user: { id: user.id, name: user.name, email: user.email, role: 'student', studentId: student._id },
+    const ip = String(request.ip || request.socket.remoteAddress || 'unknown')
+    const limited = consumeLoginAttempt(ip, body.identifier)
+    if (!limited.ok) {
+      return response.status(429).json({
+        error: 'Too many login attempts. Try again later.',
+        code: 'RATE_LIMITED',
+        retryAfter: limited.retryAfterSec,
       })
     }
-
-    const user = await User.findOne({ email: identifierLower }).select('+passwordHash')
-    if (!user || !await bcrypt.compare(passwordTrim, user.passwordHash)) {
-      return response.status(401).json({ error: 'Invalid email or password' })
+    const result = await authenticateLogin(body.identifier, body.password)
+    response.json(result)
+  } catch (error) {
+    if (error instanceof LoginDenied) {
+      return response.status(error.status).json({ error: error.message, code: error.code })
     }
+    next(error)
+  }
+})
 
-    const token = jwt.sign({ id: user.id, role: user.role }, jwtSecret)
+app.post('/api/auth/logout', requireAuth, async (_request, response, next) => {
+  try {
+    await bumpTokenVersion(getAuthUser(response).id)
+    response.json({ ok: true })
+  } catch (error) { next(error) }
+})
+
+app.post('/api/auth/change-password', requireAuth, async (request, response, next) => {
+  try {
+    const body = z.object({
+      currentPassword: z.string().min(1),
+      newPassword: z.string().min(12),
+    }).parse(request.body)
+    const authUser = getAuthUser(response)
+    const user = await User.findById(authUser.id).select('+passwordHash tokenVersion')
+    if (!user?.passwordHash || !await bcrypt.compare(body.currentPassword, user.passwordHash)) {
+      return response.status(401).json({ error: 'Current password is incorrect', code: 'AUTH_INVALID' })
+    }
+    user.passwordHash = await bcrypt.hash(body.newPassword, 12)
+    user.tokenVersion = Number(user.tokenVersion || 0) + 1
+    user.mustChangePassword = false
+    await user.save()
+    const token = signAccessToken(user.id, user.tokenVersion)
+    response.json({ ok: true, token, mustChangePassword: false })
+  } catch (error) { next(error) }
+})
+
+app.get('/api/auth/me', requireAuth, async (_request, response, next) => {
+  try {
+    const user = getAuthUser(response)
     response.json({
-      token,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role, studentId: user.studentId },
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      studentId: user.studentId,
+      universityId: user.universityId,
+      universityCode: user.universityCode,
+      universityName: user.universityName,
+      managedUniversityCodes: user.role === 'admin' ? managedUniversityCodes(user) : user.managedUniversityCodes || [],
+      mustChangePassword: Boolean(user.mustChangePassword),
+      status: user.status,
     })
   } catch (error) { next(error) }
 })
 
-app.get('/api/universities', authenticate(), async (_request, response, next) => {
-  try { response.json(await University.find({ active: true }).sort({ name: 1 })) } catch (error) { next(error) }
+app.post('/api/auth/forgot-password', async (request, response, next) => {
+  try {
+    const body = z.object({ identifier: z.string().min(2) }).parse(request.body)
+    const ip = String(request.ip || request.socket.remoteAddress || 'unknown')
+    const limited = consumeLoginAttempt(ip, `reset:${body.identifier}`)
+    if (!limited.ok) {
+      return response.status(429).json({
+        error: 'Too many reset attempts. Try again later.',
+        code: 'RATE_LIMITED',
+        retryAfter: limited.retryAfterSec,
+      })
+    }
+    response.json(await requestPasswordReset(body.identifier))
+  } catch (error) { next(error) }
 })
-app.post('/api/universities', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+
+app.post('/api/auth/reset-password', async (request, response, next) => {
+  try {
+    const body = z.object({
+      token: z.string().min(16),
+      newPassword: z.string().min(12),
+    }).parse(request.body)
+    await resetPasswordWithToken(body.token, body.newPassword)
+    response.json({ ok: true })
+  } catch (error) {
+    const err = error as { status?: number; code?: string; message?: string }
+    if (err.status) {
+      return response.status(err.status).json({ error: err.message, code: err.code })
+    }
+    next(error)
+  }
+})
+
+app.get('/api/universities', authenticate(['admin', 'super-admin', 'university']), async (request, response, next) => {
+  try {
+    const user = getAuthUser(response)
+    const filter: Record<string, unknown> = { active: true }
+    const catalogView = request.query.catalog === '1' || request.query.catalog === 'true'
+    if (user.role === 'university') {
+      const code = String(user.universityCode || '').trim()
+      if (code) filter.code = code
+      else if (user.universityId) filter._id = user.universityId
+      else return response.json([])
+    } else if (user.role === 'admin' && !catalogView) {
+      const { expandUniversityCodes } = await import('./importUniversities.js')
+      const codes = expandUniversityCodes(managedUniversityCodes(user))
+      if (codes.length > 0) filter.code = { $in: codes }
+    }
+    response.json(await University.find(filter).sort({ name: 1 }))
+  } catch (error) { next(error) }
+})
+app.post('/api/universities', authenticate(['admin', 'super-admin']), requirePermission('canManageUniversities'), async (request, response, next) => {
   try { response.status(201).json(await University.create(request.body)) } catch (error) { next(error) }
 })
-app.patch('/api/universities/:id', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+app.patch('/api/universities/:id', authenticate(['admin', 'super-admin']), requirePermission('canManageUniversities'), async (request, response, next) => {
   try { response.json(await University.findByIdAndUpdate(request.params.id, request.body, { new: true, runValidators: true })) } catch (error) { next(error) }
 })
 
-app.get('/api/admin-users', authenticate(['super-admin', 'admin']), async (_request, response, next) => {
+app.get('/api/admin-users', authenticate(['super-admin']), async (_request, response, next) => {
   try {
     response.json(await User.find({ role: { $in: ['admin', 'super-admin'] } }).sort({ createdAt: -1 }))
   } catch (error) { next(error) }
@@ -145,7 +224,7 @@ app.get('/api/admin-users', authenticate(['super-admin', 'admin']), async (_requ
 
 app.post('/api/admin-users', authenticate(['super-admin']), async (request, response, next) => {
   try {
-    const { name, email, password, role, permissions } = request.body
+    const { name, email, password, role, permissions, managedUniversityCodes: managedCodes } = request.body
     if (!name || !email || !password) {
       return response.status(400).json({ error: 'Name, email, and password are required' })
     }
@@ -163,6 +242,7 @@ app.post('/api/admin-users', authenticate(['super-admin']), async (request, resp
         canProcessClearance: true,
       },
       status: 'active',
+      managedUniversityCodes: normalizeManagedUniversityCodes(managedCodes),
     })
     response.status(201).json(user)
   } catch (error) { next(error) }
@@ -170,17 +250,22 @@ app.post('/api/admin-users', authenticate(['super-admin']), async (request, resp
 
 app.patch('/api/admin-users/:id', authenticate(['super-admin']), async (request, response, next) => {
   try {
-    const { name, email, password, role, permissions, status } = request.body
+    const { name, email, password, role, permissions, status, managedUniversityCodes: managedCodes } = request.body
     const updateData: Record<string, any> = {}
     if (name) updateData.name = String(name).trim()
     if (email) updateData.email = String(email).toLowerCase().trim()
     if (role) updateData.role = role
     if (permissions) updateData.permissions = permissions
     if (status) updateData.status = status
+    if (managedCodes !== undefined) updateData.managedUniversityCodes = normalizeManagedUniversityCodes(managedCodes)
     if (password && String(password).trim()) {
       updateData.passwordHash = await bcrypt.hash(String(password).trim(), 12)
     }
-    const updated = await User.findByIdAndUpdate(request.params.id, updateData, { new: true })
+    const updateOps: Record<string, unknown> = { $set: updateData }
+    if ((password && String(password).trim()) || status === 'inactive') {
+      updateOps.$inc = { tokenVersion: 1 }
+    }
+    const updated = await User.findByIdAndUpdate(request.params.id, updateOps, { new: true })
     if (!updated) return response.status(404).json({ error: 'User not found' })
     response.json(updated)
   } catch (error) { next(error) }
@@ -194,63 +279,748 @@ app.delete('/api/admin-users/:id', authenticate(['super-admin']), async (request
   } catch (error) { next(error) }
 })
 
-app.get('/api/students', authenticate(['admin', 'super-admin']), async (_request, response, next) => {
+app.get('/api/university-users', authenticate(['super-admin']), async (_request, response, next) => {
   try {
-    const docs = await Student.find(studentListFilter).sort({ srNo: 1, createdAt: -1 }).lean()
-    response.json(docs.map((doc) => mapDbStudentToFrontend(doc)))
+    response.json(await User.find({ role: 'university' }).sort({ createdAt: -1 }))
   } catch (error) { next(error) }
 })
 
-app.get('/api/students/:id', authenticate(), async (request, response, next) => {
+app.post('/api/university-users', authenticate(['super-admin']), async (request, response, next) => {
   try {
-    const doc = await findStudentDocument(Student, request.params.id, studentListFilter)
-    if (!doc) return response.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' })
+    const { name, email, password, universityId, universityCode, universityName, status } = request.body
+    if (!name || !email || !password) {
+      return response.status(400).json({ error: 'Name, email, and password are required' })
+    }
+    if (!universityCode && !universityName && !universityId) {
+      return response.status(400).json({ error: 'Link the user to a university (code or name required)' })
+    }
+    const user = await User.create({
+      name: String(name).trim(),
+      email: String(email).toLowerCase().trim(),
+      passwordHash: await bcrypt.hash(String(password).trim(), 12),
+      role: 'university',
+      universityId: universityId ? String(universityId) : undefined,
+      universityCode: universityCode ? String(universityCode).toUpperCase().trim() : undefined,
+      universityName: universityName ? String(universityName).trim() : undefined,
+      status: status === 'inactive' ? 'inactive' : 'active',
+      permissions: { readOnly: true },
+    })
+    response.status(201).json(user)
+  } catch (error) { next(error) }
+})
+
+app.patch('/api/university-users/:id', authenticate(['super-admin']), async (request, response, next) => {
+  try {
+    const existing = await User.findById(request.params.id)
+    if (!existing || existing.role !== 'university') {
+      return response.status(404).json({ error: 'University user not found' })
+    }
+    const { name, email, password, universityId, universityCode, universityName, status } = request.body
+    const updateData: Record<string, unknown> = {}
+    if (name) updateData.name = String(name).trim()
+    if (email) updateData.email = String(email).toLowerCase().trim()
+    if (status) updateData.status = status
+    if (universityId !== undefined) updateData.universityId = universityId ? String(universityId) : undefined
+    if (universityCode !== undefined) updateData.universityCode = universityCode ? String(universityCode).toUpperCase().trim() : undefined
+    if (universityName !== undefined) updateData.universityName = universityName ? String(universityName).trim() : undefined
+    if (password && String(password).trim()) {
+      updateData.passwordHash = await bcrypt.hash(String(password).trim(), 12)
+    }
+    const updateOps: Record<string, unknown> = { $set: updateData }
+    if ((password && String(password).trim()) || status === 'inactive') {
+      updateOps.$inc = { tokenVersion: 1 }
+    }
+    const updated = await User.findByIdAndUpdate(request.params.id, updateOps, { new: true })
+    response.json(updated)
+  } catch (error) { next(error) }
+})
+
+app.delete('/api/university-users/:id', authenticate(['super-admin']), async (request, response, next) => {
+  try {
+    const existing = await User.findById(request.params.id)
+    if (!existing || existing.role !== 'university') {
+      return response.status(404).json({ error: 'University user not found' })
+    }
+    await User.findByIdAndDelete(request.params.id)
+    response.json({ success: true })
+  } catch (error) { next(error) }
+})
+
+function scopedStudentFilter(_request: Request, response: Response) {
+  const authUser = getAuthUser(response)
+  return { authUser, scopeFilter: studentScopeFilter(authUser) }
+}
+
+async function loadAuthorizedStudent(request: Request, response: Response) {
+  const user = getAuthUser(response)
+  if (user.role === 'student') {
+    const own = user.studentId
+      ? await findStudentDocument(Student, String(user.studentId))
+      : null
+    const requested = String(request.params.id || 'me')
+    if (requested !== 'me' && !requestMatchesStudentDoc(requested, own as Record<string, unknown> | null)) {
+      return {
+        user,
+        doc: null,
+        access: { ok: false as const, status: 404 as const, error: 'Student not found', code: 'STUDENT_NOT_FOUND' },
+      }
+    }
+    return { user, doc: own, access: authorizeStudentRecord(user, own as Record<string, unknown> | null) }
+  }
+  const id = String(request.params.id)
+  const doc = await findStudentDocument(Student, id)
+  const access = authorizeStudentRecord(user, doc as Record<string, unknown> | null)
+  return { user, doc, access }
+}
+
+function paymentDocuments(payments: Array<{ _id?: unknown; receiptNo?: string; proof?: { fileName?: string; filePath?: string; fileId?: string; mimeType?: string } }>) {
+  return payments
+    .map((payment) => paymentProofToDownloadItem(payment))
+    .filter(Boolean)
+}
+
+app.get('/api/students/stats', authenticate(['admin', 'super-admin', 'university']), requireUniversityScope(), async (request, response, next) => {
+  try {
+    const { scopeFilter } = scopedStudentFilter(request, response)
+    const params = parseStudentListParams(request.query as Record<string, unknown>)
+    const stats = await studentStats(Student, {
+      baseFilter: scopeFilter,
+      params,
+    })
+    response.json(stats)
+  } catch (error) { next(error) }
+})
+
+app.get('/api/students/export', authenticate(['admin', 'super-admin', 'university']), requireUniversityScope(), requireExportAccess(), async (request, response, next) => {
+  try {
+    const { scopeFilter } = scopedStudentFilter(request, response)
+    const params = parseStudentListParams(request.query as Record<string, unknown>)
+    const rows = await exportStudentRows(Student, {
+      baseFilter: scopeFilter,
+      params,
+    })
+    const csv = studentsToCsv(rows)
+    response.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    response.setHeader('Content-Disposition', 'attachment; filename="students.csv"')
+    response.send(csv)
+  } catch (error) { next(error) }
+})
+
+app.get('/api/students', authenticate(['admin', 'super-admin', 'university']), requireUniversityScope(), async (request, response, next) => {
+  try {
+    const { scopeFilter } = scopedStudentFilter(request, response)
+    const params = parseStudentListParams(request.query as Record<string, unknown>)
+    const result = await listStudents(Student, {
+      baseFilter: scopeFilter,
+      params,
+    })
+    response.json(result)
+  } catch (error) { next(error) }
+})
+
+app.get('/api/students/me', requireAuth, async (_request, response, next) => {
+  try {
+    const user = getAuthUser(response)
+    if (user.role !== 'student' || !user.studentId) {
+      return response.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' })
+    }
+    const doc = await findStudentDocument(Student, String(user.studentId))
+    const access = authorizeStudentRecord(user, doc as Record<string, unknown> | null)
+    if (!access.ok || !doc) {
+      return response.status(access.ok ? 404 : access.status).json({
+        error: access.ok ? 'Student not found' : access.error,
+        code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
+      })
+    }
     response.json(mapDbStudentToFrontend(doc))
   } catch (error) { next(error) }
 })
 
-app.post('/api/uploads/receipt', authenticate(['admin', 'super-admin']), upload.single('receipt'), async (request, response, next) => {
+app.get('/api/students/me/payments', requireAuth, async (_request, response, next) => {
   try {
-    if (!request.file) return response.status(400).json({ error: 'Receipt file is required' })
-    response.status(201).json({
-      url: `/uploads/${request.file.filename}`,
-      fileName: request.file.originalname,
-      mimeType: request.file.mimetype,
-    })
+    const user = getAuthUser(response)
+    if (user.role !== 'student' || !user.studentId) {
+      return response.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' })
+    }
+    const doc = await findStudentDocument(Student, String(user.studentId))
+    const access = authorizeStudentRecord(user, doc as Record<string, unknown> | null)
+    if (!access.ok || !doc) {
+      return response.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' })
+    }
+    response.json(await Payment.find({ studentId: doc._id }).sort({ createdAt: -1 }))
   } catch (error) { next(error) }
 })
 
-app.post('/api/students', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+app.get('/api/students/me/documents', requireAuth, async (_request, response, next) => {
+  try {
+    const user = getAuthUser(response)
+    if (user.role !== 'student' || !user.studentId) {
+      return response.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' })
+    }
+    const doc = await findStudentDocument(Student, String(user.studentId))
+    const access = authorizeStudentRecord(user, doc as Record<string, unknown> | null)
+    if (!access.ok || !doc) {
+      return response.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' })
+    }
+    const payments = await Payment.find({ studentId: doc._id }).sort({ createdAt: -1 }).lean()
+    response.json({ items: paymentDocuments(payments) })
+  } catch (error) { next(error) }
+})
+
+app.get('/api/students/:id', requireAuth, async (request, response, next) => {
+  try {
+    const { doc, access } = await loadAuthorizedStudent(request, response)
+    if (!access.ok || !doc) return response.status(access.ok ? 404 : access.status).json({
+      error: access.ok ? 'Student not found' : access.error,
+      code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
+    })
+    response.json(mapDbStudentToFrontend(doc))
+  } catch (error) { next(error) }
+})
+
+app.post('/api/uploads/receipt', authenticate(['admin', 'super-admin']), uploadSingle('receipt'), async (request, response, next) => {
+  try {
+    if (!request.file) return response.status(400).json({ error: 'Receipt file is required' })
+    const studentId = String(request.body?.studentId || '').trim()
+    const user = getAuthUser(response)
+    const stored = await persistUploadedFile({
+      buffer: request.file.buffer,
+      originalName: request.file.originalname,
+      declaredMime: request.file.mimetype,
+      studentId: studentId || undefined,
+      uploadedBy: user.id,
+      category: 'receipt',
+    })
+    response.status(201).json({
+      fileId: String(stored._id),
+      url: publicFileUrl(String(stored._id)),
+      fileName: stored.originalName,
+      mimeType: stored.mimeType,
+    })
+  } catch (error) { handleUploadError(error, response, next) }
+})
+
+app.get('/api/files/:id', requireAuth, async (request, response, next) => {
+  try {
+    await streamAuthorizedFile(getAuthUser(response), String(request.params.id), response)
+  } catch (error) { next(error) }
+})
+
+app.post('/api/students', authenticate(['admin', 'super-admin']), requirePermission('canEditStudents'), async (request, response, next) => {
   try {
     studentBodySchema.parse(request.body)
-    const payload = mapFrontendToDb(request.body)
+    const user = getAuthUser(response)
+    const assigned = assignUniversityForCreate(user, request.body)
+    if (!assigned.ok) {
+      return response.status(assigned.status).json({ error: assigned.error, code: assigned.code })
+    }
+    const payload = {
+      ...mapFrontendToDb(request.body),
+      ...catalogFields(assigned.university),
+    }
+    if (payload.sdmId) {
+      const existing = await findStudentDocument(Student, String(payload.sdmId))
+      if (existing) {
+        return response.status(409).json({ error: 'This SDM ID is already assigned to another student' })
+      }
+    }
     const created = await Student.create(payload)
     response.status(201).json(mapDbStudentToFrontend(created.toObject()))
   } catch (error) { next(error) }
 })
 
-app.patch('/api/students/:id', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+const IMPORT_FILE_EXT = new Set(['.csv', '.xlsx', '.xls'])
+
+app.post(
+  '/api/students/import',
+  authenticate(['admin', 'super-admin']),
+  requirePermission('canEditStudents'),
+  uploadSingle('file'),
+  async (request, response, next) => {
+    try {
+      const file = (request as Request & { file?: Express.Multer.File }).file
+      if (!file?.buffer?.length) {
+        return response.status(400).json({ error: 'Choose a CSV or Excel file to import.' })
+      }
+      const originalName = String(file.originalname || 'students.csv')
+      const ext = path.extname(originalName).toLowerCase()
+      if (!IMPORT_FILE_EXT.has(ext)) {
+        return response.status(400).json({ error: 'File must be .csv, .xlsx, or .xls' })
+      }
+
+      const user = getAuthUser(response)
+      const assigned = assignUniversityForCreate(user, {
+        university: request.body?.university,
+        universityCode: request.body?.universityCode,
+        universityId: request.body?.universityId,
+      })
+      if (!assigned.ok) {
+        return response.status(assigned.status).json({ error: assigned.error, code: assigned.code })
+      }
+
+      const sessionParsed = parseSession(String(request.body?.session || ''))
+      if (!sessionParsed.ok) {
+        return response.status(400).json({ error: 'Select a valid admission session.' })
+      }
+      if (!sessionParsed.session) {
+        return response.status(400).json({ error: 'Select a valid admission session.' })
+      }
+
+      const yearNumber = parseStudyYear(String(request.body?.year || ''))
+      if (!yearNumber) {
+        return response.status(400).json({ error: 'Select a valid year of study (1–6).' })
+      }
+
+      const dryRun = ['1', 'true', 'yes'].includes(String(request.body?.dryRun || '').trim().toLowerCase())
+      const report = await importStudentsFromBuffer(file.buffer, {
+        mode: dryRun ? 'dry-run' : 'upsert',
+        universityCode: assigned.university.code,
+        session: sessionParsed.session,
+        year: String(clampStudyYear(yearNumber)),
+        applyPlacement: true,
+        sourceFileName: originalName,
+        actor: user.name || user.email || 'admin',
+        actorEmail: user.email || '',
+      })
+
+      response.json({
+        ...report,
+        university: assigned.university.name,
+        session: sessionParsed.session,
+        year: formatStudyYearLabel(clampStudyYear(yearNumber)),
+        invalidRows: report.invalidRows.slice(0, 50),
+        missingRequired: report.missingRequired.slice(0, 50),
+        warnings: report.warnings.slice(0, 50),
+        wouldChange: report.wouldChange.slice(0, 50),
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : ''
+      if (message && /header row|Worksheet|Unknown --university|Could not find/i.test(message)) {
+        return response.status(400).json({ error: message })
+      }
+      handleUploadError(error, response, next)
+    }
+  },
+)
+
+app.post(
+  '/api/students/master-import',
+  authenticate(['admin', 'super-admin']),
+  requirePermission('canEditStudents'),
+  uploadSingle('file'),
+  async (request, response, next) => {
+    try {
+      const file = (request as Request & { file?: Express.Multer.File }).file
+      if (!file?.buffer?.length) {
+        return response.status(400).json({ error: 'Choose a CSV or Excel file to import.' })
+      }
+      const originalName = String(file.originalname || 'master-data.csv')
+      const ext = path.extname(originalName).toLowerCase()
+      if (!IMPORT_FILE_EXT.has(ext)) {
+        return response.status(400).json({ error: 'File must be .csv, .xlsx, or .xls' })
+      }
+
+      const user = getAuthUser(response)
+      let universityCode: string | undefined
+      const universityBody = String(request.body?.university || request.body?.universityCode || '').trim()
+      if (universityBody) {
+        const assigned = assignUniversityForCreate(user, {
+          university: request.body?.university,
+          universityCode: request.body?.universityCode,
+          universityId: request.body?.universityId,
+        })
+        if (!assigned.ok) {
+          return response.status(assigned.status).json({ error: assigned.error, code: assigned.code })
+        }
+        universityCode = assigned.university.code
+      }
+
+      let session: string | undefined
+      const sessionRaw = String(request.body?.session || '').trim()
+      if (sessionRaw) {
+        const sessionParsed = parseSession(sessionRaw)
+        if (!sessionParsed.ok || !sessionParsed.session) {
+          return response.status(400).json({ error: 'Select a valid admission session.' })
+        }
+        session = sessionParsed.session
+      }
+
+      let year: string | undefined
+      const yearRaw = String(request.body?.year || '').trim()
+      if (yearRaw) {
+        const yearNumber = parseStudyYear(yearRaw)
+        if (!yearNumber) {
+          return response.status(400).json({ error: 'Select a valid year of study (1–6).' })
+        }
+        year = String(clampStudyYear(yearNumber))
+      }
+
+      const dryRun = ['1', 'true', 'yes'].includes(String(request.body?.dryRun || '').trim().toLowerCase())
+      const report = await importMasterDataFromBuffer(file.buffer, {
+        dryRun,
+        universityCode,
+        session,
+        year,
+        sourceFileName: originalName,
+        actor: user.name || user.email || 'admin',
+        actorEmail: user.email || '',
+        actorId: user.id,
+      })
+
+      response.json({
+        ...report,
+        invalidRows: report.invalidRows.slice(0, 50),
+        warnings: report.warnings.slice(0, 50),
+        errors: report.errors.slice(0, 50),
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : ''
+      if (message && /header row|Worksheet|Unknown university|Could not find/i.test(message)) {
+        return response.status(400).json({ error: message })
+      }
+      handleUploadError(error, response, next)
+    }
+  },
+)
+
+/** Notification channel configuration status. */
+app.get('/api/notify/channels', authenticate(['admin', 'super-admin']), (_request, response) => {
+  response.json(getChannelStatus())
+})
+
+/** Count matching students for select-all notify preview. */
+app.post('/api/students/notify-count', authenticate(['admin', 'super-admin']), requirePermission('canUpdateFees'), async (request, response, next) => {
+  try {
+    const { scopeFilter } = scopedStudentFilter(request, response)
+    const filterParams = request.body?.filterParams
+    let match = scopeFilter
+    if (filterParams) {
+      const parsed = parseStudentListParams(filterParams)
+      const filterMatch = buildStudentMatch(parsed)
+      match = Object.keys(filterMatch).length ? { $and: [scopeFilter, filterMatch] } : scopeFilter
+    }
+    const count = await Student.countDocuments({ ...match, pendingFee: { $gt: 0 } })
+    response.json({ count })
+  } catch (error) { next(error) }
+})
+
+/** Bulk notify selected students about pending fees (email, SMS, WhatsApp). Max 50; 24h cooldown. */
+app.post('/api/students/notify', authenticate(['admin', 'super-admin']), requirePermission('canUpdateFees'), async (request, response, next) => {
+  try {
+    const NOTIFY_BATCH_LIMIT = 50
+    const COOLDOWN_MS = 24 * 60 * 60 * 1000
+    const cooldownCutoff = new Date(Date.now() - COOLDOWN_MS)
+    const notInCooldown = {
+      $or: [
+        { lastFeeReminderAt: { $exists: false } },
+        { lastFeeReminderAt: null },
+        { lastFeeReminderAt: { $lte: cooldownCutoff } },
+      ],
+    }
+
+    const selectAll = Boolean(request.body?.selectAll)
+    const studentIds = Array.isArray(request.body?.studentIds)
+      ? request.body.studentIds.map((id: unknown) => String(id)).filter(Boolean)
+      : []
+    const channels: string[] = Array.isArray(request.body?.channels)
+      ? request.body.channels.map((c: unknown) => String(c).toLowerCase())
+      : ['email']
+    const note = request.body?.note ? String(request.body.note).slice(0, 500) : undefined
+    const { authUser, scopeFilter } = scopedStudentFilter(request, response)
+
+    const wantEmail = channels.includes('email')
+    const wantSms = channels.includes('sms')
+    const wantWhatsapp = channels.includes('whatsapp')
+    if (!wantEmail && !wantSms && !wantWhatsapp) {
+      return response.status(400).json({ error: 'Choose email, SMS, and/or WhatsApp' })
+    }
+
+    if (wantSms) {
+      const smsConfigured = Boolean(env.SMS_PROVIDER && env.SMS_API_KEY)
+      if (!smsConfigured) {
+        return response.status(400).json({
+          error: 'SMS provider is not configured. Set SMS_PROVIDER and SMS_API_KEY in environment variables.',
+          code: 'SMS_NOT_CONFIGURED',
+        })
+      }
+    }
+
+    let docs: any[]
+    let cooldownSkipped = 0
+    if (selectAll) {
+      const filterParams = request.body?.filterParams
+      let match = scopeFilter
+      if (filterParams) {
+        const parsed = parseStudentListParams(filterParams)
+        const filterMatch = buildStudentMatch(parsed)
+        match = Object.keys(filterMatch).length ? { $and: [scopeFilter, filterMatch] } : scopeFilter
+      }
+      const pendingMatch = { ...match, pendingFee: { $gt: 0 } }
+      const eligibleMatch = { $and: [pendingMatch, notInCooldown] }
+      const [eligible, cooled] = await Promise.all([
+        Student.find(eligibleMatch).limit(NOTIFY_BATCH_LIMIT).lean(),
+        Student.countDocuments({
+          $and: [
+            pendingMatch,
+            {
+              lastFeeReminderAt: { $gt: cooldownCutoff },
+            },
+          ],
+        }),
+      ])
+      docs = eligible
+      cooldownSkipped = cooled
+    } else {
+      if (studentIds.length === 0) {
+        return response.status(400).json({ error: 'Select at least one student' })
+      }
+      if (studentIds.length > NOTIFY_BATCH_LIMIT) {
+        return response.status(400).json({
+          error: `You can notify at most ${NOTIFY_BATCH_LIMIT} students at once`,
+          code: 'NOTIFY_BATCH_LIMIT',
+        })
+      }
+
+      const objectIds = studentIds.filter((id: string) => /^[a-f\d]{24}$/i.test(id))
+      const otherIds = studentIds.filter((id: string) => !/^[a-f\d]{24}$/i.test(id))
+      const orClauses: Record<string, unknown>[] = []
+      if (objectIds.length) orClauses.push({ _id: { $in: objectIds } })
+      if (otherIds.length) {
+        orClauses.push({ sdmId: { $in: otherIds } })
+        orClauses.push({ sdmId: { $in: otherIds.map((id: string) => id.replace(/^rus-sdm-/i, '')) } })
+      }
+      if (orClauses.length === 0) {
+        return response.status(400).json({ error: 'No valid student ids' })
+      }
+      const selected = await Student.find({
+        $and: [scopeFilter, { $or: orClauses }],
+      }).limit(NOTIFY_BATCH_LIMIT).lean()
+
+      docs = []
+      for (const doc of selected) {
+        const last = doc.lastFeeReminderAt ? new Date(doc.lastFeeReminderAt).getTime() : 0
+        if (last && last > cooldownCutoff.getTime()) {
+          cooldownSkipped += 1
+          continue
+        }
+        docs.push(doc)
+      }
+    }
+
+    if (docs.length === 0) {
+      return response.json({
+        smtpConfigured: isSmtpConfigured(),
+        whatsappConfigured: isWhatsAppConfigured(),
+        smsConfigured: isSmsConfigured(),
+        requested: selectAll ? 0 : studentIds.length,
+        matched: 0,
+        sent: 0,
+        failed: 0,
+        skipped: cooldownSkipped,
+        cooldownSkipped,
+        notifiedInApp: 0,
+        emailResults: [],
+        whatsappResults: [],
+        message: cooldownSkipped > 0
+          ? 'All selected students were notified within the last 24 hours.'
+          : 'No eligible students to notify.',
+      })
+    }
+
+    const notifyStudents = docs.map((doc) => toNotifyStudent(doc as Record<string, unknown>))
+    const emailResults = wantEmail
+      ? await sendPendingFeeEmails(notifyStudents, note)
+      : []
+
+    const smsResults: Array<{ id: string; phone: string; status: 'sent' | 'skipped' | 'failed'; error?: string }> = []
+
+    const whatsappResults = wantWhatsapp
+      ? await sendPendingFeeWhatsApp(notifyStudents, note)
+      : []
+
+    // Always create in-app notifications so students see fee reminders on dashboard
+    const notificationDocs = notifyStudents
+      .filter((s) => Number(s.pendingFee) > 0)
+      .map((s) => {
+        const mail = buildPendingFeeEmail(s, note)
+        return {
+          studentId: s.id,
+          sdmId: s.sdmId || '',
+          title: mail.subject,
+          message: mail.text,
+          type: 'warning' as const,
+          kind: 'fee_reminder',
+          amount: Number(s.pendingFee) || 0,
+          currency: s.currency || 'USD',
+          note: note || '',
+          read: false,
+          date: new Date().toISOString(),
+        }
+      })
+
+    if (notificationDocs.length > 0) {
+      await StudentNotification.insertMany(notificationDocs)
+    }
+
+    const remindedIds = docs.map((d) => d._id).filter(Boolean)
+    if (remindedIds.length > 0) {
+      await Student.updateMany(
+        { _id: { $in: remindedIds } },
+        { $set: { lastFeeReminderAt: new Date() } },
+      )
+    }
+
+    const allResults = [...emailResults, ...smsResults, ...whatsappResults]
+    const sent = allResults.filter((r) => r.status === 'sent').length
+    const failed = allResults.filter((r) => r.status === 'failed').length
+    const skipped = allResults.filter((r) => r.status === 'skipped').length + cooldownSkipped
+
+    const admin = await User.findById(authUser.id).select('name email').lean()
+    await ActivityLog.create({
+      id: `act-${Date.now()}`,
+      adminName: admin?.name || 'Administrator',
+      adminEmail: admin?.email || '',
+      action: 'NOTIFY_STUDENTS',
+      description: `Bulk notify (${channels.join('+')}): ${sent} sent, ${failed} failed, ${skipped} skipped (${cooldownSkipped} in 24h cooldown), ${notificationDocs.length} in-app for ${notifyStudents.length} student(s)${selectAll ? ' [select-all]' : ''}`,
+      timestamp: new Date().toISOString(),
+      meta: {
+        channels,
+        recipientCount: notifyStudents.length,
+        selectAll,
+        sent,
+        failed,
+        skipped,
+        cooldownSkipped,
+        inApp: notificationDocs.length,
+        batchLimit: NOTIFY_BATCH_LIMIT,
+      },
+    })
+
+    response.json({
+      smtpConfigured: isSmtpConfigured(),
+      whatsappConfigured: isWhatsAppConfigured(),
+      smsConfigured: isSmsConfigured(),
+      requested: selectAll ? notifyStudents.length : studentIds.length,
+      matched: notifyStudents.length,
+      sent,
+      failed,
+      skipped,
+      cooldownSkipped,
+      notifiedInApp: notificationDocs.length,
+      emailResults,
+      whatsappResults,
+    })
+  } catch (error) { next(error) }
+})
+
+app.patch('/api/students/:id', authenticate(['admin', 'super-admin']), requirePermission('canEditStudents'), async (request, response, next) => {
   try {
     studentBodySchema.parse(request.body)
-    const payload = mapFrontendToDb(request.body)
-    let updated = await updateStudentDocument(Student, request.params.id, payload, studentListFilter)
-    if (!updated && request.body.sdmId) {
-      updated = await updateStudentDocument(Student, String(request.body.sdmId), payload, studentListFilter)
+    const { user, doc, access } = await loadAuthorizedStudent(request, response)
+    if (!access.ok || !doc) {
+      return response.status(access.ok ? 404 : access.status).json({
+        error: access.ok ? 'Student not found' : access.error,
+        code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
+      })
     }
+    const payload = {
+      ...mapFrontendToDb(request.body),
+      ...universityFieldsForUpdate(user, request.body, doc as Record<string, unknown>),
+    }
+    const updated = await Student.findByIdAndUpdate(doc._id, { $set: payload }, { new: true, runValidators: false }).lean()
     if (!updated) return response.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' })
     response.json(mapDbStudentToFrontend(updated))
   } catch (error) { next(error) }
 })
 
-app.patch('/api/students/:id/fees', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+/** Manual year change for fail/back cases — freezes auto Aug-10 progression. */
+app.patch('/api/students/:id/year', authenticate(['admin', 'super-admin']), requirePermission('canUpdateFees'), async (request, response, next) => {
+  try {
+    const { calculateAutoYearOfStudy, getBillingAcademicYearLabel } = await import('./academicYear.js')
+    const { applyUniversityFeeForStudyYear } = await import('./yearFeeAdvance.js')
+    const clearOverride = Boolean(request.body?.clearOverride)
+    const addFees = request.body?.addFees !== false
+    const reason = String(request.body?.reason || 'Manual year adjustment (fail/back)')
+    const { user, doc: target, access } = await loadAuthorizedStudent(request, response)
+    if (!access.ok || !target) {
+      return response.status(access.ok ? 404 : access.status).json({
+        error: access.ok ? 'Student not found' : access.error,
+        code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
+      })
+    }
+
+    const previousYear = Number(target.currentYearOfStudy) || 0
+    let nextYear: number
+    let patch: Record<string, unknown>
+
+    if (clearOverride) {
+      nextYear = calculateAutoYearOfStudy({
+        session: target.session,
+        enrollmentYearOfStudy: Number(target.enrollmentYearOfStudy) || 1,
+      })
+      patch = {
+        yearManualOverride: null,
+        yearManualReason: '',
+        currentYearOfStudy: nextYear,
+        yearOfStudy: formatStudyYearLabel(nextYear),
+        course: formatStudyYearLabel(nextYear),
+      }
+    } else {
+      nextYear = clampStudyYear(Number(request.body?.year))
+      patch = {
+        yearManualOverride: nextYear,
+        yearManualReason: reason,
+        currentYearOfStudy: nextYear,
+        yearOfStudy: formatStudyYearLabel(nextYear),
+        course: formatStudyYearLabel(nextYear),
+      }
+    }
+
+    // When year increases, add university fee for that year into Fixed + yearFees
+    if (addFees && nextYear > previousYear && previousYear > 0) {
+      const feeResult = await applyUniversityFeeForStudyYear(target as unknown as Record<string, unknown>, nextYear, {
+        academicYearLabel: getBillingAcademicYearLabel(),
+      })
+      if (feeResult.applied && feeResult.patch) {
+        Object.assign(patch, feeResult.patch)
+      }
+    }
+
+    const updated = await Student.findByIdAndUpdate(target._id, { $set: patch }, { new: true })
+    if (!updated) return response.status(404).json({ error: 'Student not found' })
+
+    const admin = await User.findById(user.id).select('name email').lean()
+    const yearLabel = formatStudyYearLabel(Number(updated.currentYearOfStudy) || 1)
+    await ActivityLog.create({
+      id: `act-${Date.now()}`,
+      adminName: admin?.name || 'Administrator',
+      adminEmail: admin?.email || '',
+      action: clearOverride ? 'RESUME_AUTO_YEAR' : 'MANUAL_YEAR_CHANGE',
+      description: clearOverride
+        ? `Resumed automatic year for ${updated.name || updated.studentName} (${updated.sdmId}) → ${yearLabel}`
+        : `Manually set year to ${yearLabel} for ${updated.name || updated.studentName} (${updated.sdmId}). Reason: ${reason}`,
+      timestamp: new Date().toISOString(),
+    })
+
+    response.json(mapDbStudentToFrontend(updated.toObject()))
+  } catch (error) { next(error) }
+})
+
+app.patch('/api/students/:id/fees', authenticate(['admin', 'super-admin']), requirePermission('canUpdateFees'), async (request, response, next) => {
   try {
     const body = feeUpdateBodySchema.parse(request.body)
-    const adminUser = response.locals.user as { id: string; role: string }
+    const { user, doc, access } = await loadAuthorizedStudent(request, response)
+    if (!access.ok || !doc) {
+      return response.status(access.ok ? 404 : access.status).json({
+        error: access.ok ? 'Student not found' : access.error,
+        code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
+      })
+    }
 
     const result = await applyFeeUpdate(
       Student,
       Payment,
-      request.params.id,
+      String(doc._id),
       {
         sdmId: body.sdmId,
         academicFee: body.academicFee,
@@ -264,9 +1034,10 @@ app.patch('/api/students/:id/fees', authenticate(['admin', 'super-admin']), asyn
         exchangeRate: body.exchangeRate,
         paymentHistory: body.paymentHistory,
         installments: body.installments,
+        clientRequestId: body.clientRequestId,
       },
-      { id: adminUser.id, role: adminUser.role, name: body.adminName, email: body.adminEmail },
-      studentListFilter,
+      { id: user.id, role: user.role, name: body.adminName, email: body.adminEmail },
+      studentScopeFilter(user),
     )
 
     if (!result.ok) {
@@ -277,26 +1048,157 @@ app.patch('/api/students/:id/fees', authenticate(['admin', 'super-admin']), asyn
   } catch (error) { next(error) }
 })
 
-app.delete('/api/students/:id', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+app.patch('/api/students/:id/passout', authenticate(['admin', 'super-admin']), requirePermission('canEditStudents'), async (request, response, next) => {
   try {
-    const deleted = await deleteStudentDocument(Student, request.params.id, studentListFilter)
+    const { buildPassoutUpdate } = await import('./passout.js')
+    const { user, doc, access } = await loadAuthorizedStudent(request, response)
+    if (!access.ok || !doc) {
+      return response.status(access.ok ? 404 : access.status).json({
+        error: access.ok ? 'Student not found' : access.error,
+        code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
+      })
+    }
+
+    const plain = doc as Record<string, unknown>
+    const built = buildPassoutUpdate(
+      plain,
+      'manual',
+      { id: user.id, name: user.name },
+      { force: true },
+    )
+    if (!built.ok) {
+      return response.status(400).json({ error: built.error, code: 'PASSOUT_NOT_ALLOWED' })
+    }
+
+    const updated = await Student.findByIdAndUpdate(
+      doc._id,
+      { $set: built.patch },
+      { new: true, runValidators: false },
+    ).lean()
+    if (!updated) return response.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' })
+
+    const admin = await User.findById(user.id).select('name email').lean()
+    await ActivityLog.create({
+      id: `act-${Date.now()}`,
+      adminName: admin?.name || user.name || 'Administrator',
+      adminEmail: admin?.email || user.email || '',
+      action: 'MARK_PASSOUT',
+      description: `Marked ${updated.name || updated.studentName} (${updated.sdmId}) as Passed Out (manual).`,
+      timestamp: new Date().toISOString(),
+    })
+
+    response.json(mapDbStudentToFrontend(updated))
+  } catch (error) { next(error) }
+})
+
+app.patch('/api/students/:id/status', authenticate(['admin', 'super-admin']), requirePermission('canEditStudents'), async (request, response, next) => {
+  try {
+    const { buildAcademicStatusUpdate } = await import('./studentStatus.js')
+    const { user, doc, access } = await loadAuthorizedStudent(request, response)
+    if (!access.ok || !doc) {
+      return response.status(access.ok ? 404 : access.status).json({
+        error: access.ok ? 'Student not found' : access.error,
+        code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
+      })
+    }
+
+    const built = buildAcademicStatusUpdate(
+      doc as Record<string, unknown>,
+      String(request.body?.status || ''),
+    )
+    if (!built.ok) {
+      return response.status(400).json({ error: built.error, code: 'STATUS_NOT_ALLOWED' })
+    }
+
+    const updated = await Student.findByIdAndUpdate(
+      doc._id,
+      { $set: built.patch },
+      { new: true, runValidators: false },
+    ).lean()
+    if (!updated) return response.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' })
+
+    const admin = await User.findById(user.id).select('name email').lean()
+    await ActivityLog.create({
+      id: `act-${Date.now()}`,
+      adminName: admin?.name || user.name || 'Administrator',
+      adminEmail: admin?.email || user.email || '',
+      action: 'MARK_STUDENT_STATUS',
+      description: `Marked ${updated.name || updated.studentName} (${updated.sdmId}) as ${built.patch.status}.`,
+      timestamp: new Date().toISOString(),
+    })
+
+    response.json(mapDbStudentToFrontend(updated))
+  } catch (error) { next(error) }
+})
+
+app.delete('/api/students/:id', authenticate(['admin', 'super-admin']), requirePermission('canDeleteStudents'), async (request, response, next) => {
+  try {
+    const { doc, access } = await loadAuthorizedStudent(request, response)
+    if (!access.ok || !doc) {
+      return response.status(access.ok ? 404 : access.status).json({
+        error: access.ok ? 'Student not found' : access.error,
+        code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
+      })
+    }
+    const deleted = await deleteStudentDocument(Student, String(doc._id))
     if (!deleted) return response.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' })
     response.json({ success: true })
   } catch (error) { next(error) }
 })
 
-app.get('/api/students/:id/payments', authenticate(), async (request, response, next) => {
+app.get('/api/students/:id/payments', requireAuth, async (request, response, next) => {
   try {
-    const student = await findStudentDocument(Student, request.params.id, studentListFilter)
-    if (!student) return response.status(404).json({ error: 'Student not found' })
-    response.json(await Payment.find({ studentId: student._id }).sort({ createdAt: -1 }))
+    const { doc, access } = await loadAuthorizedStudent(request, response)
+    if (!access.ok || !doc) {
+      return response.status(access.ok ? 404 : access.status).json({
+        error: access.ok ? 'Student not found' : access.error,
+        code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
+      })
+    }
+    response.json(await Payment.find({ studentId: doc._id }).sort({ createdAt: -1 }))
   } catch (error) { next(error) }
 })
 
-app.post('/api/students/:id/payments', authenticate(['admin', 'super-admin']), upload.single('proof'), async (request, response, next) => {
+app.get('/api/students/:id/documents', requireAuth, async (request, response, next) => {
   try {
-    const student = await findStudentDocument(Student, request.params.id, studentListFilter)
-    if (!student) return response.status(404).json({ error: 'Student not found' })
+    const { doc, access } = await loadAuthorizedStudent(request, response)
+    if (!access.ok || !doc) {
+      return response.status(access.ok ? 404 : access.status).json({
+        error: access.ok ? 'Student not found' : access.error,
+        code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
+      })
+    }
+    const payments = await Payment.find({ studentId: doc._id }).sort({ createdAt: -1 }).lean()
+    response.json({ items: paymentDocuments(payments) })
+  } catch (error) { next(error) }
+})
+
+app.post('/api/students/:id/payments', authenticate(['admin', 'super-admin']), requirePermission('canUpdateFees'), uploadSingle('proof'), async (request, response, next) => {
+  try {
+    const { doc: student, access } = await loadAuthorizedStudent(request, response)
+    if (!access.ok || !student) {
+      return response.status(access.ok ? 404 : access.status).json({
+        error: access.ok ? 'Student not found' : access.error,
+        code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
+      })
+    }
+
+    let proof: { fileName: string; fileId: string; mimeType: string } | undefined
+    if (request.file) {
+      const stored = await persistUploadedFile({
+        buffer: request.file.buffer,
+        originalName: request.file.originalname,
+        declaredMime: request.file.mimetype,
+        studentId: String(student._id),
+        uploadedBy: getAuthUser(response).id,
+        category: 'payment_proof',
+      })
+      proof = {
+        fileName: stored.originalName,
+        fileId: String(stored._id),
+        mimeType: stored.mimeType,
+      }
+    }
 
     const amountUsd = request.body.amountUsd ? Number(request.body.amountUsd) : undefined
     const exchangeRate = request.body.exchangeRate ? Number(request.body.exchangeRate) : undefined
@@ -308,33 +1210,129 @@ app.post('/api/students/:id/payments', authenticate(['admin', 'super-admin']), u
       amountUsd,
       exchangeRate,
       amountInr,
-      mode: request.body.mode || 'Online',
+      mode: request.body.mode || 'Quick',
       status: request.body.status ?? 'success',
-      proof: request.file && { fileName: request.file.originalname, filePath: `/uploads/${request.file.filename}`, mimeType: request.file.mimetype },
+      proof,
       collectedBy: response.locals.user?.id,
       description: request.body.description,
     })
     response.status(201).json(payment)
+  } catch (error) { handleUploadError(error, response, next) }
+})
+
+app.get('/api/activities', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+  try {
+    const query: Record<string, unknown> = {}
+    const fromDate = String(request.query.fromDate || '').trim()
+    const toDate = String(request.query.toDate || '').trim()
+    if (fromDate || toDate) {
+      const dateFilter: Record<string, Date> = {}
+      if (fromDate) {
+        const d = new Date(fromDate)
+        if (Number.isNaN(d.getTime())) return response.status(400).json({ error: 'Invalid fromDate' })
+        d.setHours(0, 0, 0, 0)
+        dateFilter.$gte = d
+      }
+      if (toDate) {
+        const d = new Date(toDate)
+        if (Number.isNaN(d.getTime())) return response.status(400).json({ error: 'Invalid toDate' })
+        d.setHours(23, 59, 59, 999)
+        dateFilter.$lte = d
+      }
+      if (dateFilter.$gte && dateFilter.$lte && dateFilter.$gte > dateFilter.$lte) {
+        return response.status(400).json({ error: 'fromDate must not be after toDate' })
+      }
+      query.createdAt = dateFilter
+    }
+    const actionFilter = String(request.query.action || '').trim()
+    if (actionFilter) query.action = actionFilter
+    response.json(await ActivityLog.find(query).sort({ createdAt: -1 }).limit(500).lean())
   } catch (error) { next(error) }
 })
 
-app.get('/api/activities', authenticate(['admin', 'super-admin']), async (_request, response, next) => {
+app.get('/api/notifications', requireAuth, async (request, response, next) => {
   try {
-    response.json(await ActivityLog.find().sort({ createdAt: -1 }).limit(200))
+    const user = getAuthUser(response)
+    let studentId = String(request.query.studentId || '')
+
+    if (user.role === 'student') {
+      studentId = String(user.studentId || '')
+      if (!studentId) return response.status(400).json({ error: 'No student profile linked' })
+    } else if (!studentId) {
+      return response.status(400).json({ error: 'studentId is required' })
+    } else {
+      const doc = await findStudentDocument(Student, studentId)
+      const access = authorizeStudentRecord(user, doc as Record<string, unknown> | null)
+      if (!access.ok) return response.status(access.status).json({ error: access.error, code: access.code })
+    }
+
+    const docs = await StudentNotification.find({ studentId }).sort({ createdAt: -1 }).limit(100).lean()
+    response.json(docs.map((doc) => ({
+      id: String(doc._id),
+      studentId: String(doc.studentId),
+      sdmId: doc.sdmId || '',
+      title: doc.title,
+      message: doc.message,
+      type: doc.type || 'warning',
+      kind: doc.kind || 'fee_reminder',
+      amount: Number(doc.amount || 0),
+      currency: doc.currency || 'USD',
+      note: doc.note || '',
+      read: Boolean(doc.read),
+      date: doc.date || doc.createdAt,
+    })))
+  } catch (error) { next(error) }
+})
+
+app.patch('/api/notifications/:id/read', requireAuth, async (request, response, next) => {
+  try {
+    const user = getAuthUser(response)
+    const notification = await StudentNotification.findById(request.params.id)
+    if (!notification) return response.status(404).json({ error: 'Notification not found' })
+
+    if (user.role === 'student') {
+      if (String(user.studentId || '') !== String(notification.studentId)) {
+        return response.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' })
+      }
+    } else {
+      const doc = await findStudentDocument(Student, String(notification.studentId))
+      const access = authorizeStudentRecord(user, doc as Record<string, unknown> | null)
+      if (!access.ok) return response.status(access.status).json({ error: access.error, code: access.code })
+    }
+
+    notification.read = true
+    await notification.save()
+    response.json({
+      id: String(notification._id),
+      read: true,
+    })
+  } catch (error) { next(error) }
+})
+
+app.post('/api/notifications/read-all', authenticate(['student']), async (_request, response, next) => {
+  try {
+    const user = getAuthUser(response)
+    const studentId = String(user.studentId || '')
+    if (!studentId) return response.status(400).json({ error: 'No student profile linked' })
+    const result = await StudentNotification.updateMany({ studentId, read: false }, { $set: { read: true } })
+    response.json({ updated: result.modifiedCount || 0 })
   } catch (error) { next(error) }
 })
 
 app.post('/api/activities', authenticate(['admin', 'super-admin']), async (request, response, next) => {
   try {
+    const actor = getAuthUser(response)
+    // Always derive identity and IP from the verified server context — never
+    // from the request body, to prevent audit log spoofing.
     const log = await ActivityLog.create({
-      id: request.body.id || `act-${Date.now()}`,
-      adminName: request.body.adminName || 'Administrator',
-      adminEmail: request.body.adminEmail || 'admin@ruseducation.in',
-      action: request.body.action || 'ACTIVITY',
-      description: request.body.description || '',
-      timestamp: request.body.timestamp || new Date().toISOString(),
-      ipAddress: request.body.ipAddress || request.ip || 'unknown',
-      location: request.body.location || 'unknown',
+      id: `act-${Date.now()}`,
+      adminName: actor.name || 'Administrator',
+      adminEmail: actor.email || '',
+      action: String(request.body?.action || 'ACTIVITY').slice(0, 64),
+      description: String(request.body?.description || '').slice(0, 1000),
+      timestamp: new Date().toISOString(),
+      ipAddress: request.ip || 'unknown',
+      location: String(request.body?.location || 'unknown').slice(0, 200),
     })
     response.status(201).json(log)
   } catch (error) { next(error) }
@@ -342,14 +1340,83 @@ app.post('/api/activities', authenticate(['admin', 'super-admin']), async (reque
 
 app.get('/api/payments', authenticate(['admin', 'super-admin']), async (_request, response, next) => {
   try {
-    const payments = await Payment.find().sort({ createdAt: -1 }).limit(500).populate('studentId', 'name sdmId')
+    const user = getAuthUser(response)
+    const scope = studentScopeFilter(user)
+
+    // Use $lookup to avoid loading all scoped student IDs into memory
+    const scopeHasFilter = Object.keys(scope).length > 0
+    const pipeline: Record<string, unknown>[] = [
+      { $sort: { createdAt: -1 } },
+      { $limit: 500 },
+      {
+        $lookup: {
+          from: 'students',
+          localField: 'studentId',
+          foreignField: '_id',
+          as: '_student',
+          pipeline: [{ $project: { name: 1, sdmId: 1, currency: 1, university: 1, universityName: 1, universityCode: 1 } }],
+        },
+      },
+      ...(scopeHasFilter ? [{ $match: Object.fromEntries(Object.entries(scope).map(([k, v]) => [`_student.${k}`, v])) }] : []),
+      { $addFields: { studentId: { $ifNull: [{ $arrayElemAt: ['$_student', 0] }, null] } } },
+      { $project: { _student: 0 } },
+    ]
+    const payments = await Payment.aggregate(pipeline).exec()
     response.json(payments)
   } catch (error) { next(error) }
 })
 
-app.get('/api/fee-update-logs', authenticate(['admin', 'super-admin']), async (_request, response, next) => {
+app.get('/api/fee-update-logs', authenticate(['admin', 'super-admin']), async (request, response, next) => {
   try {
-    const logs = await FeeUpdateLog.find().sort({ createdAt: -1 }).limit(200)
+    const user = getAuthUser(response)
+    const scope = studentScopeFilter(user)
+    const query: Record<string, unknown> = {}
+
+    // Replace fan-out distinct() with a bounded scope query:
+    // FeeUpdateLog.studentId is an ObjectId — we need to restrict to scoped students.
+    // We cap the id list at 2000 to avoid unbounded $in; super-admins have no scope.
+    if (Object.keys(scope).length > 0) {
+      const ids = await Student.find(scope).select('_id').limit(2000).lean()
+      query.studentId = { $in: ids.map((d) => d._id) }
+    }
+
+    const studentId = String(request.query.studentId || '').trim()
+    if (studentId) {
+      let targetId = studentId
+      if (!mongoose.Types.ObjectId.isValid(studentId)) {
+        const match = canonicalSdmId(studentId)
+        const scopedQuery = Object.keys(scope).length > 0
+          ? { $and: [scope, { $or: [{ sdmId: match }, { sdmId: studentId }] }] }
+          : { $or: [{ sdmId: match }, { sdmId: studentId }] }
+        const student = await Student.findOne(scopedQuery).select('_id').lean()
+        if (!student) return response.json([])
+        targetId = String(student._id)
+      }
+      query.studentId = new mongoose.Types.ObjectId(targetId)
+    }
+
+    const fromDate = String(request.query.fromDate || '').trim()
+    const toDate = String(request.query.toDate || '').trim()
+    if (fromDate || toDate) {
+      const dateFilter: Record<string, Date> = {}
+      if (fromDate) {
+        const d = new Date(fromDate)
+        if (Number.isNaN(d.getTime())) return response.status(400).json({ error: 'Invalid fromDate' })
+        d.setHours(0, 0, 0, 0)
+        dateFilter.$gte = d
+      }
+      if (toDate) {
+        const d = new Date(toDate)
+        if (Number.isNaN(d.getTime())) return response.status(400).json({ error: 'Invalid toDate' })
+        d.setHours(23, 59, 59, 999)
+        dateFilter.$lte = d
+      }
+      if (dateFilter.$gte && dateFilter.$lte && dateFilter.$gte > dateFilter.$lte) {
+        return response.status(400).json({ error: 'fromDate must not be after toDate' })
+      }
+      query.createdAt = dateFilter
+    }
+    const logs = await FeeUpdateLog.find(query).sort({ createdAt: -1 }).limit(500).lean()
     response.json(logs)
   } catch (error) { next(error) }
 })
@@ -388,9 +1455,22 @@ app.post('/api/sessions', authenticate(['admin', 'super-admin']), async (request
 
 app.patch('/api/sessions/:id', authenticate(['admin', 'super-admin']), async (request, response, next) => {
   try {
+    // Allowlist fields to prevent arbitrary writes to SessionBatch documents
+    const { name, startYear, endYear, status } = request.body as Record<string, unknown>
+    const patch: Record<string, unknown> = {}
+    if (name !== undefined) patch.name = String(name)
+    if (startYear !== undefined) patch.startYear = Number(startYear)
+    if (endYear !== undefined) patch.endYear = Number(endYear)
+    if (status !== undefined) {
+      const validStatuses = ['active', 'upcoming', 'completed']
+      if (!validStatuses.includes(String(status))) {
+        return response.status(400).json({ error: `status must be one of: ${validStatuses.join(', ')}` })
+      }
+      patch.status = String(status)
+    }
     const updated = await SessionBatch.findOneAndUpdate(
       { name: request.params.id },
-      request.body,
+      { $set: patch },
       { new: true },
     )
     if (!updated) return response.status(404).json({ error: 'Session not found' })
@@ -429,21 +1509,158 @@ app.put('/api/settings', authenticate(['admin', 'super-admin']), async (request,
 
 app.get('/api/clearances', authenticate(['admin', 'super-admin']), async (_request, response, next) => {
   try {
-    response.json(await Clearance.find().sort({ createdAt: -1 }).limit(200))
+    const user = getAuthUser(response)
+    const scope = studentScopeFilter(user)
+    const query: Record<string, unknown> = {}
+    if (Object.keys(scope).length > 0) {
+      // Cap at 2000 IDs to avoid unbounded $in; clearances are a small auxiliary collection
+      const students = await Student.find(scope).select('_id sdmId').limit(2000).lean()
+      query.$or = [
+        { studentId: { $in: students.map((row) => row._id) } },
+        { sdmId: { $in: students.map((row) => String(row.sdmId || '')).filter(Boolean) } },
+      ]
+    }
+    response.json(await Clearance.find(query).sort({ createdAt: -1 }).limit(200).lean())
   } catch (error) { next(error) }
 })
 
-app.post('/api/clearances', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+app.post('/api/clearances', authenticate(['admin', 'super-admin']), requirePermission('canProcessClearance'), async (request, response, next) => {
   try {
-    const created = await Clearance.create(request.body)
+    const user = getAuthUser(response)
+    const studentId = String(request.body?.studentId || '')
+    if (studentId) {
+      const doc = await findStudentDocument(Student, studentId)
+      const access = authorizeStudentRecord(user, doc as Record<string, unknown> | null)
+      if (!access.ok) return response.status(access.status).json({ error: access.error, code: access.code })
+    }
+    // Allowlist fields to prevent mass assignment
+    const { studentId: sid, studentName, sdmId, feeType, amount, currency, requestDate, status, exchangeRate, inrAmount, clearedDate, requestType, notes, requestedBy } = request.body || {}
+    const created = await Clearance.create({ studentId: sid, studentName, sdmId, feeType, amount, currency, requestDate, status: status === 'approved' || status === 'rejected' ? 'pending' : (status || 'pending'), exchangeRate, inrAmount, clearedDate, requestType, notes, requestedBy })
     response.status(201).json(created)
   } catch (error) { next(error) }
 })
 
-app.patch('/api/clearances/:id', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+app.patch('/api/clearances/:id', authenticate(['admin', 'super-admin']), requirePermission('canProcessClearance'), async (request, response, next) => {
   try {
-    const updated = await Clearance.findByIdAndUpdate(request.params.id, request.body, { new: true })
+    // Allowlist only fields that the approval workflow legitimately updates
+    const { status, exchangeRate, inrAmount, clearedDate, processedBy, notes } = request.body || {}
+    const validStatuses = ['pending', 'approved', 'rejected']
+    if (status !== undefined && !validStatuses.includes(String(status))) {
+      return response.status(400).json({ error: `status must be one of: ${validStatuses.join(', ')}` })
+    }
+    const patch: Record<string, unknown> = {}
+    if (status !== undefined) patch.status = String(status)
+    if (exchangeRate !== undefined) patch.exchangeRate = Number(exchangeRate)
+    if (inrAmount !== undefined) patch.inrAmount = Number(inrAmount)
+    if (clearedDate !== undefined) patch.clearedDate = String(clearedDate)
+    if (processedBy !== undefined) patch.processedBy = String(processedBy)
+    if (notes !== undefined) patch.notes = String(notes).slice(0, 1000)
+    const updated = await Clearance.findByIdAndUpdate(request.params.id, { $set: patch }, { new: true })
     if (!updated) return response.status(404).json({ error: 'Clearance not found' })
+    response.json(updated)
+  } catch (error) { next(error) }
+})
+
+app.get('/api/edit-requests', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+  try {
+    const filter: Record<string, unknown> = {}
+    if (request.query.status) filter.status = request.query.status
+    if (request.query.studentId) filter.studentId = String(request.query.studentId)
+    response.json(await EditRequest.find(filter).sort({ createdAt: -1 }).limit(300).lean())
+  } catch (error) { next(error) }
+})
+
+app.post('/api/edit-requests', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+  try {
+    const user = response.locals.user as { id: string; role: string }
+    const { studentId, studentName, sdmId, notes } = request.body || {}
+    if (!studentId || !studentName) {
+      return response.status(400).json({ error: 'studentId and studentName are required' })
+    }
+    const doc = await findStudentDocument(Student, String(studentId))
+    const access = authorizeStudentRecord(getAuthUser(response), doc as Record<string, unknown> | null)
+    if (!access.ok) return response.status(access.status).json({ error: access.error, code: access.code })
+
+    const existing = await EditRequest.findOne({ studentId: String(studentId), status: 'pending' })
+    if (existing) {
+      return response.status(409).json({ error: 'An edit request is already pending for this student', request: existing })
+    }
+
+    const requester = await User.findById(user.id).select('name email').lean()
+    const created = await EditRequest.create({
+      studentId: String(studentId),
+      studentName: String(studentName),
+      sdmId: String(sdmId || ''),
+      notes: notes ? String(notes) : undefined,
+      requestedById: user.id,
+      requestedByName: requester?.name || 'Administrator',
+      requestedByEmail: requester?.email || '',
+      requestDate: new Date().toISOString(),
+      status: 'pending',
+    })
+
+    await ActivityLog.create({
+      id: `act-${Date.now()}`,
+      adminName: requester?.name || 'Administrator',
+      adminEmail: requester?.email || '',
+      action: 'REQUEST_EDIT',
+      description: `Requested edit access for ${studentName} (${sdmId || studentId})`,
+      timestamp: new Date().toISOString(),
+    })
+
+    response.status(201).json(created)
+  } catch (error) { next(error) }
+})
+
+app.patch('/api/edit-requests/:id', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+  try {
+    const user = response.locals.user as { id: string; role: string }
+    const status = String(request.body?.status || '')
+    if (!['approved', 'rejected', 'used'].includes(status)) {
+      return response.status(400).json({ error: 'status must be approved, rejected, or used' })
+    }
+
+    if (user.role !== 'super-admin' && status !== 'used') {
+      return response.status(403).json({ error: 'Only super admin can approve or reject edit requests' })
+    }
+
+    const processor = await User.findById(user.id).select('name email').lean()
+    const existing = await EditRequest.findById(request.params.id)
+    if (!existing) return response.status(404).json({ error: 'Edit request not found' })
+
+    if (status === 'used' && user.role !== 'super-admin') {
+      if (existing.status !== 'approved') {
+        return response.status(400).json({ error: 'Only approved requests can be marked used' })
+      }
+      if (existing.requestedById && existing.requestedById !== user.id) {
+        return response.status(403).json({ error: 'You can only consume your own edit approval' })
+      }
+    }
+
+    const updated = await EditRequest.findByIdAndUpdate(
+      request.params.id,
+      {
+        status,
+        processedAt: status === 'used' ? existing.processedAt : new Date().toISOString(),
+        processedBy: status === 'used'
+          ? existing.processedBy
+          : (processor?.name || processor?.email || 'Super Admin'),
+        notes: request.body?.notes ?? existing.notes,
+      },
+      { new: true },
+    )
+
+    if (status === 'approved' || status === 'rejected') {
+      await ActivityLog.create({
+        id: `act-${Date.now()}`,
+        adminName: processor?.name || 'Super Admin',
+        adminEmail: processor?.email || '',
+        action: status === 'approved' ? 'APPROVE_EDIT' : 'REJECT_EDIT',
+        description: `${status === 'approved' ? 'Approved' : 'Rejected'} edit request for ${updated!.studentName} (${updated!.sdmId || updated!.studentId})`,
+        timestamp: new Date().toISOString(),
+      })
+    }
+
     response.json(updated)
   } catch (error) { next(error) }
 })
@@ -488,41 +1705,5 @@ if (!isVercel && process.env.NODE_ENV === 'production') {
 }
 
 app.use(errorHandler)
-
-export async function seedDefaultAdmins() {
-  try {
-    const defaultAdmins = [
-      { name: 'Administrator', email: 'admin@ruseducation.in', password: 'admin', role: 'admin' as const },
-      { name: 'Super Administrator', email: 'superadmin@ruseducation.in', password: 'superadmin', role: 'super-admin' as const },
-    ]
-    for (const adminData of defaultAdmins) {
-      const exists = await User.exists({ email: adminData.email })
-      if (!exists) {
-        await User.create({
-          name: adminData.name,
-          email: adminData.email,
-          passwordHash: await bcrypt.hash(adminData.password, 12),
-          role: adminData.role,
-        })
-        console.log(`[seed] default admin: ${adminData.email}`)
-      }
-    }
-  } catch (error: any) {
-    console.error('[seed] error:', error.message)
-  }
-}
-
-if (!isVercel) {
-  connectDatabase()
-    .then(async () => {
-      await ensureIndexes()
-      await seedDefaultAdmins()
-      app.listen(env.PORT, () => console.log(`FeeFlow API running on port ${env.PORT}`))
-    })
-    .catch((error) => {
-      console.error('[db] startup failed:', error.message)
-      process.exit(1)
-    })
-}
 
 export default app

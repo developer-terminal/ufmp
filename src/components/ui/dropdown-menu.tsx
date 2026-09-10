@@ -2,6 +2,7 @@ import * as React from 'react'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import { Check, ChevronRight, Circle } from 'lucide-react'
 import { cn } from '@/utils/cn'
+import { titleCaseNode } from '@/utils/titleCase'
 
 export const DropdownMenu = DropdownMenuPrimitive.Root
 export const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
@@ -31,16 +32,20 @@ DropdownMenuContent.displayName = 'DropdownMenuContent'
 export const DropdownMenuItem = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.Item>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item> & { inset?: boolean }
->(({ className, inset, ...props }, ref) => (
+>(({ className, inset, children, asChild, ...props }, ref) => (
   <DropdownMenuPrimitive.Item
     ref={ref}
+    asChild={asChild}
     className={cn(
       'relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4',
       inset && 'pl-8',
       className
     )}
     {...props}
-  />
+  >
+    {/* asChild needs a single element child — titleCaseNode uses Children.map (array) and breaks Slot */}
+    {asChild ? children : titleCaseNode(children)}
+  </DropdownMenuPrimitive.Item>
 ))
 DropdownMenuItem.displayName = 'DropdownMenuItem'
 
@@ -55,8 +60,15 @@ DropdownMenuSeparator.displayName = 'DropdownMenuSeparator'
 export const DropdownMenuLabel = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.Label>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Label> & { inset?: boolean }
->(({ className, inset, ...props }, ref) => (
-  <DropdownMenuPrimitive.Label ref={ref} className={cn('px-2 py-1.5 text-sm font-semibold', inset && 'pl-8', className)} {...props} />
+>(({ className, inset, children, asChild, ...props }, ref) => (
+  <DropdownMenuPrimitive.Label
+    ref={ref}
+    asChild={asChild}
+    className={cn('px-2 py-1.5 text-sm font-semibold', inset && 'pl-8', className)}
+    {...props}
+  >
+    {asChild ? children : titleCaseNode(children)}
+  </DropdownMenuPrimitive.Label>
 ))
 DropdownMenuLabel.displayName = 'DropdownMenuLabel'
 

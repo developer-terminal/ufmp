@@ -1,12 +1,13 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { DashboardLayout } from '@/layouts/DashboardLayout'
-import { STUDENT_NAV, ADMIN_NAV, SUPER_ADMIN_NAV } from '@/constants'
+import { STUDENT_NAV, ADMIN_NAV, SUPER_ADMIN_NAV, UNIVERSITY_NAV } from '@/constants'
 
 import ErrorPage from '@/pages/public/ErrorPage'
 import LoginPage from '@/pages/public/LoginPage'
+import ForgotPasswordPage from '@/pages/public/ForgotPasswordPage'
+import ResetPasswordPage from '@/pages/public/ResetPasswordPage'
 import NotFoundPage from '@/pages/public/NotFoundPage'
 
-import StudentDashboard from '@/pages/student/StudentDashboard'
 import StudentProfile from '@/pages/student/StudentProfile'
 import StudentFeeDetails from '@/pages/student/StudentFeeDetails'
 import StudentPaymentHistory from '@/pages/student/StudentPaymentHistory'
@@ -23,6 +24,7 @@ import AdminUniversities from '@/pages/admin/AdminUniversities'
 import AdminSessions from '@/pages/admin/AdminSessions'
 import AdminReports from '@/pages/admin/AdminReports'
 import AdminSettingsPage from '@/pages/admin/AdminSettingsPage'
+import AdminMasterData from '@/pages/admin/AdminMasterData'
 import AdminClearancePage from '@/pages/admin/AdminClearancePage'
 import AdminPaymentHistory from '@/pages/admin/AdminPaymentHistory'
 
@@ -30,12 +32,19 @@ import SuperAdminDashboard from '@/pages/super-admin/SuperAdminDashboard'
 import SuperAdminAnalytics from '@/pages/super-admin/SuperAdminAnalytics'
 import SuperAdminStudents from '@/pages/super-admin/SuperAdminStudents'
 import SuperAdminAdmins from '@/pages/super-admin/SuperAdminAdmins'
+import SuperAdminUniversityUsers from '@/pages/super-admin/SuperAdminUniversityUsers'
+import SuperAdminEditRequests from '@/pages/super-admin/SuperAdminEditRequests'
 import SuperAdminReports from '@/pages/super-admin/SuperAdminReports'
 import SuperAdminLogs from '@/pages/super-admin/SuperAdminLogs'
+
+import UniversityDashboard from '@/pages/university/UniversityDashboard'
+import UniversityStudents from '@/pages/university/UniversityStudents'
 
 export const router = createBrowserRouter([
   { path: '/', element: <Navigate to="/login" replace />, errorElement: <ErrorPage /> },
   { path: '/login', element: <LoginPage />, errorElement: <ErrorPage /> },
+  { path: '/forgot-password', element: <ForgotPasswordPage />, errorElement: <ErrorPage /> },
+  { path: '/reset-password', element: <ResetPasswordPage />, errorElement: <ErrorPage /> },
 
   {
     path: '/student',
@@ -50,7 +59,7 @@ export const router = createBrowserRouter([
     ),
     errorElement: <ErrorPage />,
     children: [
-      { index: true, element: <StudentDashboard /> },
+      { index: true, element: <Navigate to="/student/profile" replace /> },
       { path: 'profile', element: <StudentProfile /> },
       { path: 'fees', element: <StudentFeeDetails /> },
       { path: 'payments', element: <StudentPaymentHistory /> },
@@ -81,6 +90,7 @@ export const router = createBrowserRouter([
       { path: 'sessions', element: <AdminSessions /> },
       { path: 'reports', element: <AdminReports /> },
       { path: 'settings', element: <AdminSettingsPage /> },
+      { path: 'master-data', element: <AdminMasterData /> },
       { path: 'clearance', element: <AdminClearancePage /> },
       { path: 'payments', element: <AdminPaymentHistory /> },
     ],
@@ -102,9 +112,29 @@ export const router = createBrowserRouter([
       { path: 'analytics', element: <SuperAdminAnalytics /> },
       { path: 'students', element: <SuperAdminStudents /> },
       { path: 'admins', element: <SuperAdminAdmins /> },
+      { path: 'university-users', element: <SuperAdminUniversityUsers /> },
+      { path: 'edit-requests', element: <SuperAdminEditRequests /> },
       { path: 'reports', element: <SuperAdminReports /> },
       { path: 'logs', element: <SuperAdminLogs /> },
       { path: 'payments', element: <AdminPaymentHistory /> },
+    ],
+  },
+
+  {
+    path: '/university',
+    element: (
+      <DashboardLayout
+        navItems={UNIVERSITY_NAV}
+        roleLabel="University Portal"
+        userName="University"
+        userRole="University Viewer"
+      />
+    ),
+    errorElement: <ErrorPage />,
+    children: [
+      { index: true, element: <UniversityDashboard /> },
+      { path: 'students', element: <UniversityStudents /> },
+      { path: 'students/:id', element: <AdminViewStudent /> },
     ],
   },
 

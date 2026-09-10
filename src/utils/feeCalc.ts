@@ -42,9 +42,11 @@ export function derivePaymentStatusFromFees(
   fixed: number,
   received: number,
   pending: number,
-): 'paid' | 'pending' | 'partial' | 'overdue' {
-  if (fixed <= 0 && received <= 0) return 'pending'
+  overdueAmount = 0,
+): 'paid' | 'pending' | 'partial' | 'overdue' | 'none' {
+  if (fixed <= 0 && received <= 0) return 'none'
   if (pending <= 0 && received > 0) return 'paid'
+  if (overdueAmount > 0 && pending > 0) return 'overdue'
   if (received > 0 && pending > 0) return 'partial'
   if (received <= 0 && pending > 0) return 'pending'
   return 'paid'

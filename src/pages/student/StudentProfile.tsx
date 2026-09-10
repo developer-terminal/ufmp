@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { EmptyState } from '@/components/common/EmptyState'
-import { getInitials, maskPassport } from '@/utils/format'
+import { getInitials, maskPassport, displayText } from '@/utils/format'
 import { useStudentSelf } from '@/hooks/useStudentSelf'
 
 export default function StudentProfile() {
@@ -17,11 +17,11 @@ export default function StudentProfile() {
   }
 
   const fields = [
-    { icon: Building, label: 'University', value: student.university },
-    { icon: Calendar, label: 'Admission Session', value: student.session },
-    { icon: Mail, label: 'Email', value: student.email },
-    { icon: Phone, label: 'Phone', value: student.phone },
-    { icon: MapPin, label: 'Address', value: student.address },
+    { icon: Building, label: 'University', value: displayText(student.university) },
+    { icon: Calendar, label: 'Admission Session', value: displayText(student.session) },
+    { icon: Mail, label: 'Email', value: displayText(student.email) },
+    { icon: Phone, label: 'Phone', value: displayText(student.phone) },
+    { icon: MapPin, label: 'Address', value: displayText(student.address) },
   ]
 
   return (
@@ -39,7 +39,8 @@ export default function StudentProfile() {
                 <p className="text-muted-foreground mt-1">SDM ID: {student.sdmId}</p>
                 <div className="flex flex-wrap gap-2 mt-3 justify-center sm:justify-start">
                   <Badge variant="outline">{student.session}</Badge>
-                  <Badge variant={student.status === 'active' ? 'success' : 'destructive'}>{student.status}</Badge>
+                  <Badge variant="secondary">{student.course || 'Student'}</Badge>
+                  <Badge variant={student.status === 'active' || student.status === 'Studying' ? 'success' : 'destructive'}>{student.status}</Badge>
                 </div>
               </div>
             </div>
@@ -76,23 +77,23 @@ export default function StudentProfile() {
           <CardContent className="space-y-4">
             <div className="flex justify-between py-2 border-b">
               <span className="text-sm text-muted-foreground">Hostel Block</span>
-              <span className="text-sm font-medium">Block {student.hostelBlock}</span>
+              <span className="text-sm font-medium">{displayText(student.hostelBlock)}</span>
             </div>
             <div className="flex justify-between py-2 border-b">
               <span className="text-sm text-muted-foreground">Room Number</span>
-              <span className="text-sm font-medium">{student.hostelRoom}</span>
+              <span className="text-sm font-medium">{displayText(student.hostelRoom)}</span>
             </div>
             <div className="flex justify-between py-2 border-b">
               <span className="text-sm text-muted-foreground">Guardian Name</span>
-              <span className="text-sm font-medium">{student.guardianName}</span>
+              <span className="text-sm font-medium">{displayText(student.guardianName)}</span>
             </div>
             <div className="flex justify-between py-2 border-b">
               <span className="text-sm text-muted-foreground">Relation</span>
-              <span className="text-sm font-medium">{student.guardianRelation}</span>
+              <span className="text-sm font-medium">{displayText(student.guardianRelation)}</span>
             </div>
             <div className="flex justify-between py-2">
               <span className="text-sm text-muted-foreground">Guardian Phone</span>
-              <span className="text-sm font-medium">{student.guardianPhone}</span>
+              <span className="text-sm font-medium">{displayText(student.guardianPhone)}</span>
             </div>
           </CardContent>
         </Card>

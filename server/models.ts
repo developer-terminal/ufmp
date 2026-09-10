@@ -4,15 +4,25 @@ const userSchema = new Schema({
   name: { type: String, required: true, trim: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true, select: false },
-  role: { type: String, enum: ['student', 'admin', 'super-admin'], required: true },
+  role: { type: String, enum: ['student', 'admin', 'super-admin', 'university'], required: true },
   studentId: { type: Schema.Types.ObjectId, ref: 'Student' },
+  universityId: String,
+  universityCode: { type: String, index: true, uppercase: true, trim: true },
+  universityName: { type: String },
+  managedUniversityCodes: [{ type: String, uppercase: true, trim: true }],
   permissions: { type: Schema.Types.Mixed, default: {} },
-  status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+  status: { type: String, enum: ['active', 'inactive', 'suspended'], default: 'active' },
+  tokenVersion: { type: Number, default: 0 },
+  mustChangePassword: { type: Boolean, default: false },
+  passwordResetTokenHash: { type: String, select: false },
+  passwordResetExpires: { type: Date, select: false },
 }, { timestamps: true })
+
+userSchema.index({ studentId: 1 }, { unique: true, sparse: true })
 
 const studentSchema = new Schema({
   srNo: String,
-  sdmId: { type: String, trim: true, index: true },
+  sdmId: { type: String, trim: true, lowercase: true },
   name: String,
   studentName: String,
   email: String,
@@ -37,13 +47,19 @@ const studentSchema = new Schema({
   guardianRelation: String,
   university: String,
   universityId: String,
-  universityCode: String,
+  universityCode: { type: String, uppercase: true, trim: true, index: true },
   session: String,
   sessionId: String,
   course: String,
+  program: String,
+  sourceCourse: String,
+  sourceYearOfStudy: String,
   yearOfStudy: String,
   enrollmentYearOfStudy: Number,
   currentYearOfStudy: Number,
+  yearManualOverride: Number,
+  yearManualReason: String,
+  yearLastAutoAdvancedOn: String,
   branch: String,
   branchName: String,
   counsellor: String,
@@ -53,6 +69,7 @@ const studentSchema = new Schema({
   packageType: String,
   currency: String,
   status: String,
+  accountSetupRequired: { type: Boolean, default: false },
   remark: String,
   adminId: String,
   hostelBlock: String,
@@ -64,6 +81,7 @@ const studentSchema = new Schema({
   totalFee: Number,
   paidFee: Number,
   pendingFee: Number,
+  overdueFee: { type: Number, default: 0 },
   paymentStatus: { type: String, enum: ['paid', 'pending', 'partial', 'overdue'], default: 'pending' },
   paidInUniv_1stSem: Number,
   paidInUniv_2ndSem: Number,
@@ -82,7 +100,14 @@ const studentSchema = new Schema({
   feeOverrides: { type: Schema.Types.Mixed, default: {} },
   feeUpdatedAt: Date,
   lastPaymentDate: String,
-}, { timestamps: true, strict: false })
+  /** Last pending-fee reminder sent (email/SMS/WhatsApp/in-app). Used for 24h cooldown. */
+  lastFeeReminderAt: Date,
+  /** When the student graduated / completed the programme. */
+  passedOutAt: Date,
+  passoutReason: { type: String, enum: ['auto', 'manual'] },
+  passoutByAdminId: String,
+  passoutByAdminName: String,
+}, { timestamps: true, strict: true })
 
 const universitySchema = new Schema({
   name: { type: String, required: true, trim: true },
@@ -105,6 +130,13 @@ const universitySchema = new Schema({
     totalFee: { usd: Number, rub: Number },
   }],
   notes: [String],
+  feeCatalogs: [{
+    session: String,
+    currencyNote: String,
+    grandTotal: { usd: Number, rub: Number },
+    years: [{ type: Schema.Types.Mixed }],
+    notes: [String],
+  }],
   active: { type: Boolean, default: true },
 }, { timestamps: true })
 
@@ -116,7 +148,7 @@ const paymentSchema = new Schema({
   amountInr: { type: Number, required: true, min: 0 },
   mode: { type: String, default: 'Online' },
   status: { type: String, enum: ['pending', 'success', 'failed'], default: 'pending' },
-  proof: { fileName: String, filePath: String, mimeType: String },
+  proof: { fileName: String, filePath: String, fileId: String, mimeType: String },
   paymentLinkToken: { type: String, unique: true, sparse: true },
   paymentLinkExpiresAt: Date,
   paymentLinkSentAt: Date,
@@ -133,6 +165,7 @@ const activitySchema = new Schema({
   timestamp: { type: String, required: true },
   ipAddress: { type: String, default: '103.21.124.89' },
   location: { type: String, default: 'New Delhi, India' },
+  meta: { type: Schema.Types.Mixed },
 }, { timestamps: true })
 
 const sessionBatchSchema = new Schema({
@@ -166,6 +199,34 @@ const clearanceSchema = new Schema({
   processedBy: String,
 }, { timestamps: true })
 
+const editRequestSchema = new Schema({
+  studentId: { type: String, required: true, index: true },
+  studentName: { type: String, required: true },
+  sdmId: { type: String, default: '' },
+  requestedByName: { type: String, default: 'Administrator' },
+  requestedByEmail: { type: String, default: '' },
+  requestedById: { type: String, default: '' },
+  status: { type: String, enum: ['pending', 'approved', 'rejected', 'used'], default: 'pending', index: true },
+  requestDate: { type: String, default: () => new Date().toISOString() },
+  processedAt: String,
+  processedBy: String,
+  notes: String,
+}, { timestamps: true })
+
+const studentNotificationSchema = new Schema({
+  studentId: { type: String, required: true, index: true },
+  sdmId: { type: String, default: '' },
+  title: { type: String, required: true },
+  message: { type: String, required: true },
+  type: { type: String, enum: ['info', 'warning', 'success', 'error'], default: 'warning' },
+  kind: { type: String, default: 'fee_reminder' },
+  amount: { type: Number, default: 0 },
+  currency: { type: String, default: 'USD' },
+  note: String,
+  read: { type: Boolean, default: false, index: true },
+  date: { type: String, default: () => new Date().toISOString() },
+}, { timestamps: true })
+
 export const User = mongoose.models.User || mongoose.model('User', userSchema)
 export const Student = mongoose.models.Student || mongoose.model('Student', studentSchema)
 export const University = mongoose.models.University || mongoose.model('University', universitySchema)
@@ -174,5 +235,43 @@ export const ActivityLog = mongoose.models.Activity || mongoose.model('Activity'
 export const SessionBatch = mongoose.models.SessionBatch || mongoose.model('SessionBatch', sessionBatchSchema)
 export const AppSettings = mongoose.models.AppSettings || mongoose.model('AppSettings', appSettingsSchema)
 export const Clearance = mongoose.models.Clearance || mongoose.model('Clearance', clearanceSchema)
+export const EditRequest = mongoose.models.EditRequest || mongoose.model('EditRequest', editRequestSchema)
+export const StudentNotification = mongoose.models.StudentNotification || mongoose.model('StudentNotification', studentNotificationSchema)
 
-export default { User, Student, University, Payment, ActivityLog, SessionBatch, AppSettings, Clearance }
+const importRunSchema = new Schema({
+  startedBy: String,
+  startedByEmail: String,
+  startedAt: String,
+  finishedAt: String,
+  durationMs: Number,
+  sourceFileName: String,
+  mode: String,
+  universityCode: String,
+  rows: Number,
+  inserted: Number,
+  updated: Number,
+  skipped: Number,
+  invalid: Number,
+  duplicate: Number,
+  unchanged: Number,
+  failed: Number,
+  deleted: Number,
+}, { timestamps: true })
+
+export const ImportRun = mongoose.models.ImportRun || mongoose.model('ImportRun', importRunSchema)
+
+const storedFileSchema = new Schema({
+  storageName: { type: String, required: true, unique: true, index: true },
+  originalName: { type: String, required: true },
+  mimeType: { type: String, required: true },
+  size: { type: Number, required: true, min: 0 },
+  studentId: { type: Schema.Types.ObjectId, ref: 'Student', index: true },
+  uploadedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  category: { type: String, enum: ['receipt', 'payment_proof', 'document'], required: true },
+}, { timestamps: true })
+
+export const StoredFile = mongoose.models.StoredFile || mongoose.model('StoredFile', storedFileSchema)
+
+export default {
+  User, Student, University, Payment, ActivityLog, SessionBatch, AppSettings, Clearance, EditRequest, StudentNotification, ImportRun, StoredFile,
+}

@@ -1,7 +1,8 @@
 import { universities as REAL_UNIVERSITIES } from '@/data/universities'
 
-export const APP_NAME = 'UFM'
-export const APP_DESCRIPTION = 'University Fee Management'
+export const APP_NAME = 'UFMP'
+export const APP_DESCRIPTION = 'University Fee Management Portal'
+export const APP_LOGO = '/loho.png'
 
 export const UNIVERSITIES = REAL_UNIVERSITIES
 
@@ -29,37 +30,80 @@ export const FEE_TYPES = [
   'Development Fee',
 ]
 
-export const PAYMENT_MODES = ['Online', 'Cash', 'Cheque', 'UPI', 'Bank Transfer'] as const
+export const PAYMENT_MODES = ['Quick', 'Meduhub', 'Other', 'Direct-U', 'Direct-I', 'Direct-E'] as const
 
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-export const STUDENT_NAV = [
-  { title: 'Dashboard', href: '/student', icon: 'LayoutDashboard' },
+export type NavChildItem = {
+  title: string
+  href: string
+  icon: string
+  badge?: number
+}
+
+export type NavItem = {
+  title: string
+  href: string
+  icon: string
+  badge?: number
+  children?: NavChildItem[]
+}
+
+export const STUDENT_NAV: NavItem[] = [
   { title: 'My Profile', href: '/student/profile', icon: 'User' },
   { title: 'Fee Details', href: '/student/fees', icon: 'Receipt' },
   { title: 'Payment History', href: '/student/payments', icon: 'History' },
-  { title: 'Notifications', href: '/student/notifications', icon: 'Bell', badge: 3 },
+  { title: 'Notifications', href: '/student/notifications', icon: 'Bell' },
   { title: 'Settings', href: '/student/settings', icon: 'Settings' },
 ]
 
-export const ADMIN_NAV = [
-  { title: 'Dashboard', href: '/admin', icon: 'LayoutDashboard' },
-  { title: 'Students', href: '/admin/students', icon: 'Users' },
-  { title: 'Add Student', href: '/admin/students/add', icon: 'UserPlus' },
-  { title: 'Universities', href: '/admin/universities', icon: 'Building2' },
-  { title: 'Sessions', href: '/admin/sessions', icon: 'Calendar' },
-  { title: 'Reports', href: '/admin/reports', icon: 'BarChart3' },
-  { title: 'Modifications', href: '/admin/settings', icon: 'Wrench' },
-  { title: 'Clearance Section', href: '/admin/clearance', icon: 'FileCheck' },
-  { title: 'Payment History', href: '/admin/payments', icon: 'History' },
+export const UNIVERSITY_NAV: NavItem[] = [
+  { title: 'Dashboard', href: '/university', icon: 'LayoutDashboard' },
+  { title: 'Students', href: '/university/students', icon: 'Users' },
 ]
 
-export const SUPER_ADMIN_NAV = [
-  { title: 'Executive Dashboard', href: '/super-admin', icon: 'LayoutDashboard' },
+export const ADMIN_NAV: NavItem[] = [
+  { title: 'Dashboard', href: '/admin', icon: 'LayoutDashboard' },
+  {
+    title: 'Students',
+    href: '/admin/students',
+    icon: 'Users',
+    children: [
+      { title: 'Students', href: '/admin/students', icon: 'Users' },
+      { title: 'Add Student', href: '/admin/students/add', icon: 'UserPlus' },
+    ],
+  },
+  { title: 'University Fee Structure', href: '/admin/universities', icon: 'Building2' },
+  { title: 'Academic Session', href: '/admin/sessions', icon: 'Calendar' },
+  {
+    title: 'Report Generation',
+    href: '/admin/reports',
+    icon: 'BarChart3',
+    children: [
+      { title: 'Report Generation', href: '/admin/reports', icon: 'BarChart3' },
+      { title: 'Payment History', href: '/admin/payments', icon: 'History' },
+    ],
+  },
+  { title: 'Modifications', href: '/admin/settings', icon: 'Wrench' },
+  { title: 'Master Data', href: '/admin/master-data', icon: 'Database' },
+  // { title: 'Clearance Section', href: '/admin/clearance', icon: 'FileCheck' },
+]
+
+export const SUPER_ADMIN_NAV: NavItem[] = [
+  { title: 'Management Dashboard', href: '/super-admin', icon: 'LayoutDashboard' },
   { title: 'Analytics', href: '/super-admin/analytics', icon: 'TrendingUp' },
   { title: 'All Students', href: '/super-admin/students', icon: 'Users' },
   { title: 'Admins', href: '/super-admin/admins', icon: 'Shield' },
-  { title: 'Reports', href: '/super-admin/reports', icon: 'FileBarChart' },
+  { title: 'University Users', href: '/super-admin/university-users', icon: 'Building2' },
+  { title: 'Edit Requests', href: '/super-admin/edit-requests', icon: 'Lock' },
+  {
+    title: 'Report Generation',
+    href: '/super-admin/reports',
+    icon: 'FileBarChart',
+    children: [
+      { title: 'Report Generation', href: '/super-admin/reports', icon: 'FileBarChart' },
+      { title: 'Payment History', href: '/super-admin/payments', icon: 'History' },
+    ],
+  },
   { title: 'Activity Audit Logs', href: '/super-admin/logs', icon: 'ShieldAlert' },
-  { title: 'Payment History', href: '/super-admin/payments', icon: 'History' },
 ]

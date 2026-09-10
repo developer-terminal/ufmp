@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { ChevronLeft, ChevronRight, Save, Eye, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,8 +11,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useUniversities } from '@/context/UniversityContext'
 import { useSessions } from '@/context/SessionContext'
 import { useApp } from '@/context/AppContext'
-import { useStudents } from '@/context/StudentContext'
+import { apiRequest } from '@/utils/api'
 import { cn } from '@/utils/cn'
+import { displayText } from '@/utils/format'
 import type { Student, University } from '@/types'
 import type { ICity } from 'country-state-city'
 
@@ -30,6 +31,47 @@ function formatTotal(total: { usd?: number; rub?: number }) {
   return [formatAmount(total.usd, 'USD'), formatAmount(total.rub, 'RUB')].filter(Boolean).join(' + ')
 }
 
+function normalizePackageType(raw?: string | null): 'yearly' | 'one-time' | '' {
+  const value = String(raw || '').trim().toLowerCase()
+  if (!value) return ''
+  if (value.includes('one') || value === 'package') return 'one-time'
+  if (value.includes('year')) return 'yearly'
+  return ''
+}
+
+function normalizeAdmissionType(raw?: string | null): string {
+  const value = String(raw || '').trim().toLowerCase()
+  if (!value) return ''
+  if (value.includes('transfer')) return 'transferred'
+  if (value.includes('re-ad') || value.includes('readmit')) return 're-admission'
+  return 'fresh'
+}
+
+function formatSdmInput(raw?: string | null): string {
+  return String(raw || '').trim()
+}
+
+function formatSdmForSubmit(raw?: string | null): string {
+  const value = String(raw || '').trim()
+  if (!value) return ''
+  if (/^rus-/i.test(value)) return value
+  return `rus-sdm-${value.replace(/^rus-sdm-/i, '')}`
+}
+
+function selectValue(value?: string | null) {
+  return value ? String(value) : undefined
+}
+
+const FIELD_STEPS: Record<string, number> = {
+  name: 0, email: 0, phone: 0, sdmId: 0, passportNumber: 0, state: 0, city: 0, pinCode: 0, address: 0,
+  fatherName: 0, fatherPhone: 0, fatherEmail: 0, motherName: 0, motherPhone: 0, motherEmail: 0,
+  country: 1, university: 1, session: 1, admissionType: 1, packageType: 1, enrollmentYearOfStudy: 1,
+  branchName: 1, agentName: 1,
+  academicFee: 2, hostelFee: 2, medicalInsurance: 2, otac: 2, messCharges: 2, adminCharge: 2, packageTotal: 2,
+  hostelBlock: 3, hostelRoom: 3,
+  guardianName: 4, guardianRelation: 4, guardianPhone: 4,
+}
+
 interface StudentFormProps {
   defaultValues?: Partial<Student>
   mode: 'add' | 'edit'
@@ -45,7 +87,6 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
   const [previewOpen, setPreviewOpen] = useState(false)
   const { universities } = useUniversities()
   const { sessions: sessionList } = useSessions()
-  const { students } = useStudents()
   const { countries, branchCounsellors, addToast } = useApp()
   const steps = mode === 'add' ? ADD_STEPS : EDIT_STEPS
   const { register, handleSubmit, setValue, watch, trigger, formState: { errors } } = useForm({
@@ -53,7 +94,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
       name: defaultValues?.name ?? '',
       email: defaultValues?.email ?? '',
       phone: defaultValues?.phone ?? '',
-      sdmId: defaultValues?.sdmId ? defaultValues.sdmId.replace(/^rus-sdm-/i, '') : '',
+      sdmId: formatSdmInput(defaultValues?.sdmId),
       passportNumber: defaultValues?.passportNumber ?? '',
       address: defaultValues?.address ?? '',
       state: defaultValues?.state ?? '',
@@ -61,12 +102,14 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
       pinCode: defaultValues?.pinCode ?? '',
       country: defaultValues?.universityId
         ? universities.find(u => u.id === defaultValues.universityId || u.name === defaultValues.university)?.location ?? ''
-        : '',
-      university: defaultValues?.universityId ?? '',
+        : universities.find(u => u.name === defaultValues?.university)?.location ?? '',
+      university: defaultValues?.universityId
+        || universities.find(u => u.name === defaultValues?.university)?.id
+        || '',
       course: defaultValues?.course ?? 'MBBS',
-      session: defaultValues?.sessionId ?? '',
-      admissionType: defaultValues?.admissionType ?? '',
-      packageType: defaultValues?.packageType ?? '',
+      session: defaultValues?.sessionId || defaultValues?.session || '',
+      admissionType: normalizeAdmissionType(defaultValues?.admissionType),
+      packageType: normalizePackageType(defaultValues?.packageType || defaultValues?.feeMode),
       enrollmentYearOfStudy: defaultValues?.enrollmentYearOfStudy ?? defaultValues?.currentYearOfStudy ?? 1,
       branchName: defaultValues?.branchName ?? defaultValues?.branch ?? '',
       agentName: defaultValues?.agentName ?? defaultValues?.counsellor ?? '',
@@ -99,18 +142,23 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
   const selectedSessionId = watch('session')
   const selectedEnrollmentYear = Number(watch('enrollmentYearOfStudy')) || 1
   const selectedBranch = watch('branchName')
+  const skipAgentReset = useRef(true)
+  const skipFreshEnrollmentReset = useRef(true)
+  const applyCatalogFees = useRef(false)
+  const isEdit = mode === 'edit'
+  const createOnly = !isEdit
 
   useEffect(() => {
-    register('state', { required: 'State is required' })
-    register('city', { required: 'City is required' })
-    register('country', { required: 'Country is required' })
-    register('university', { required: 'University is required' })
-    register('session', { required: 'Admission session is required' })
-    register('admissionType', { required: 'Admission type is required' })
-    register('packageType', { required: 'Package type is required' })
-    register('enrollmentYearOfStudy', { required: 'Enrollment year of study is required' })
-    register('branchName', { required: 'Branch name is required' })
-    register('agentName', { required: 'Agent name is required' })
+    register('state')
+    register('city')
+    register('country')
+    register('university')
+    register('session')
+    register('admissionType')
+    register('packageType')
+    register('enrollmentYearOfStudy')
+    register('branchName')
+    register('agentName')
   }, [register])
 
   const calculatedCurrentYear = useMemo(() => {
@@ -122,13 +170,13 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
     const startYear = sessionObj.startYear
     const today = new Date()
     const currentYear = today.getFullYear()
-    
-    // Check if today is after August 1st of currentYear
-    const isAfterAug1 = today.getMonth() > 7 || (today.getMonth() === 7 && today.getDate() >= 1)
-    
-    const yearsElapsed = isAfterAug1 ? (currentYear - startYear) : (currentYear - startYear - 1)
+
+    // Advance after 10 August (from 11 Aug onward)
+    const isAfterAug10 = today.getMonth() > 7 || (today.getMonth() === 7 && today.getDate() > 10)
+
+    const yearsElapsed = isAfterAug10 ? (currentYear - startYear) : (currentYear - startYear - 1)
     const elapsed = Math.max(0, yearsElapsed)
-    
+
     const currentStudyYear = selectedEnrollmentYear + elapsed
     return Math.min(6, currentStudyYear)
   }, [selectedSessionId, selectedEnrollmentYear, sessionList])
@@ -153,6 +201,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
   useEffect(() => {
     const university = universities.find((item) => item.id === selectedUniversityId)
     if (!university || !selectedPackageType) return
+    if (isEdit && !applyCatalogFees.current) return
 
     if (selectedPackageType === 'one-time') {
       setValue('academicFee', 'Included in package')
@@ -163,7 +212,8 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
       setValue('adminCharge', 'Included in package')
       setValue('packageTotal', formatTotal(university.grandTotal))
     } else {
-      const yearOne = university.years[0]
+      const yearOne = university.years?.[0]
+      if (!yearOne) return
       const tuition = typeof yearOne.tuitionFee === 'number'
         ? formatAmount(yearOne.tuitionFee, 'USD')
         : formatTotal(yearOne.tuitionFee ?? { rub: yearOne.tuitionFeeRub })
@@ -181,36 +231,105 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
   const countriesList = countries
 
   const branchNames = useMemo(() => {
-    return [...Object.keys(branchCounsellors), 'Accociate'].sort()
-  }, [branchCounsellors])
+    const names = new Set([...Object.keys(branchCounsellors), 'Accociate', 'Other Branch'])
+    if (defaultValues?.branchName) names.add(defaultValues.branchName)
+    if (defaultValues?.branch) names.add(defaultValues.branch)
+    return [...names].sort()
+  }, [branchCounsellors, defaultValues?.branch, defaultValues?.branchName])
+
+  const agentOptions = useMemo(() => {
+    const names = new Set(branchCounsellors[selectedBranch] || [])
+    names.add('Other Agent')
+    if (defaultValues?.agentName) names.add(defaultValues.agentName)
+    if (defaultValues?.counsellor) names.add(defaultValues.counsellor)
+    return [...names]
+  }, [branchCounsellors, selectedBranch, defaultValues?.agentName, defaultValues?.counsellor])
+
+  const agentIsFreeText =
+    selectedBranch === 'Accociate' ||
+    selectedBranch === 'Other Branch' ||
+    !(branchCounsellors[selectedBranch] || []).length
+
+  const stateOptions = useMemo(() => {
+    const names = new Set(INDIAN_STATES)
+    if (defaultValues?.state) names.add(defaultValues.state)
+    if (selectedState) names.add(selectedState)
+    return [...names]
+  }, [defaultValues?.state, selectedState])
+
+  const sessionOptions = useMemo(() => {
+    const list = [...sessionList]
+    const current = String(selectedSessionId || defaultValues?.sessionId || defaultValues?.session || '')
+    if (current && !list.some((s) => s.id === current || s.name === current)) {
+      const startYear = Number(String(current).match(/^(\d{4})/)?.[1] || new Date().getFullYear())
+      list.push({ id: current, name: current, startYear, endYear: startYear + 6, status: 'active' } as (typeof sessionList)[number])
+    }
+    return list.sort((a, b) => b.startYear - a.startYear)
+  }, [sessionList, defaultValues?.session, defaultValues?.sessionId, selectedSessionId])
 
   const filteredUniversities = useMemo(() => {
-    if (!selectedCountry) return []
-    return universities.filter((u) => u.location.toLowerCase() === selectedCountry.toLowerCase())
-  }, [selectedCountry, universities])
+    const matched = selectedCountry
+      ? universities.filter((u) => u.location.toLowerCase() === selectedCountry.toLowerCase())
+      : []
+    const currentId = selectedUniversityId || defaultValues?.universityId
+    const current = universities.find((u) => u.id === currentId || u.name === defaultValues?.university)
+    if (current && !matched.some((u) => u.id === current.id)) return [current, ...matched]
+    return matched
+  }, [selectedCountry, universities, selectedUniversityId, defaultValues?.university, defaultValues?.universityId])
 
   useEffect(() => {
-    if (selectedCountry) {
-      const currentUni = universities.find((u) => u.id === selectedUniversityId)
-      if (currentUni && currentUni.location.toLowerCase() !== selectedCountry.toLowerCase()) {
-        setValue('university', '')
-      }
-    } else {
+    if (!selectedCountry) return
+    const currentUni = universities.find((u) => u.id === selectedUniversityId)
+    if (currentUni && currentUni.location.toLowerCase() !== selectedCountry.toLowerCase()) {
       setValue('university', '')
     }
   }, [selectedCountry, setValue, universities, selectedUniversityId])
 
   useEffect(() => {
+    if (!defaultValues) return
+    const uni = universities.find((u) =>
+      u.id === defaultValues.universityId || u.name === defaultValues.university,
+    )
+    if (uni) {
+      if (!watch('university')) setValue('university', uni.id)
+      if (!watch('country')) setValue('country', uni.location)
+    }
+    if (!watch('session') && (defaultValues.sessionId || defaultValues.session)) {
+      const raw = String(defaultValues.sessionId || defaultValues.session || '')
+      const match = sessionList.find((s) => s.id === raw || s.name === raw)
+      setValue('session', match?.id || raw)
+    }
+    if (!watch('packageType')) {
+      setValue('packageType', normalizePackageType(defaultValues.packageType || defaultValues.feeMode))
+    }
+    if (!watch('admissionType')) {
+      setValue('admissionType', normalizeAdmissionType(defaultValues.admissionType))
+    }
+  }, [universities, defaultValues, setValue, sessionList])
+
+  useEffect(() => {
+    if (skipFreshEnrollmentReset.current) {
+      skipFreshEnrollmentReset.current = false
+      return
+    }
     if (selectedAdmissionType === 'fresh') {
       setValue('enrollmentYearOfStudy', 1, { shouldValidate: true })
     }
   }, [selectedAdmissionType, setValue])
 
   useEffect(() => {
+    if (skipAgentReset.current) {
+      skipAgentReset.current = false
+      return
+    }
     setValue('agentName', '')
   }, [selectedBranch, setValue])
 
   const next = async () => {
+    if (isEdit) {
+      setStep((s) => Math.min(s + 1, steps.length - 1))
+      return
+    }
     let fieldsToValidate: any[] = []
     if (step === 0) {
       fieldsToValidate = [
@@ -221,10 +340,6 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
       ]
     } else if (step === 1) {
       fieldsToValidate = ['country', 'university', 'session', 'admissionType', 'packageType', 'enrollmentYearOfStudy', 'branchName', 'agentName']
-    } else if (step === 3 && mode === 'edit') {
-      fieldsToValidate = ['hostelBlock', 'hostelRoom']
-    } else if (step === 4 && mode === 'edit') {
-      fieldsToValidate = ['guardianName', 'guardianPhone', 'guardianRelation']
     }
 
     const isValid = await trigger(fieldsToValidate)
@@ -233,6 +348,44 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
     }
   }
   const prev = () => setStep((s) => Math.max(s - 1, 0))
+
+  const buildPayload = (data: Record<string, any>) => {
+    const uni = universities.find((u) => u.id === data.university || u.name === data.university)
+    const payload: Record<string, any> = {
+      ...data,
+      sdmId: formatSdmForSubmit(data.sdmId),
+      universityId: uni?.id || data.university,
+      university: uni?.name || defaultValues?.university || data.university,
+      universityCode: uni?.code || defaultValues?.universityCode,
+      session: data.session,
+      sessionId: data.session,
+      enrollmentYearOfStudy: Number(data.enrollmentYearOfStudy) || defaultValues?.enrollmentYearOfStudy || 1,
+    }
+    if (isEdit) {
+      payload.currentYearOfStudy = defaultValues?.currentYearOfStudy
+      payload.status = defaultValues?.status
+      if (defaultValues?.yearManualOverride != null) {
+        payload.yearManualOverride = defaultValues.yearManualOverride
+        payload.yearManualReason = defaultValues.yearManualReason
+      }
+    } else {
+      payload.currentYearOfStudy = calculatedCurrentYear
+      payload.status = 'Studying'
+    }
+    return payload
+  }
+
+  const submitForm = (data: Record<string, any>) => {
+    onSubmit(buildPayload(data))
+  }
+
+  const onInvalid = (formErrors: Record<string, any>) => {
+    const firstField = Object.keys(formErrors)[0]
+    const targetStep = FIELD_STEPS[firstField] ?? 0
+    setStep(targetStep)
+    const message = String(formErrors[firstField]?.message || 'Please review the highlighted fields and try again.')
+    addToast({ title: isEdit ? 'Could not update student' : 'Could not submit student', description: message, variant: 'error' })
+  }
 
   return (
     <div className="space-y-6">
@@ -253,13 +406,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
         ))}
       </div>
 
-      <form onSubmit={handleSubmit((data) => {
-        const formattedData = {
-          ...data,
-          sdmId: data.sdmId ? (data.sdmId.startsWith('rus-sdm-') ? data.sdmId : `rus-sdm-${data.sdmId}`) : ''
-        }
-        onSubmit(formattedData)
-      })}>
+      <form noValidate onSubmit={handleSubmit(submitForm, onInvalid)}>
         {step === 0 && (
           <Card>
             <CardHeader><CardTitle>Personal Details</CardTitle><CardDescription>Basic student information</CardDescription></CardHeader>
@@ -267,11 +414,11 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
               <div className="space-y-2">
                 <Label>Full Name</Label>
                 <Input
-                  {...register('name', {
+                  {...register('name', createOnly ? {
                     required: 'Full name is required',
                     minLength: { value: 2, message: 'Full name must be at least 2 characters' },
                     pattern: { value: /^[a-zA-Z\s'.]+$/, message: 'Full name can only contain letters and spaces' }
-                  })}
+                  } : { required: 'Full name is required' })}
                   placeholder="Enter full name"
                 />
                 {errors.name && <p className="text-[11px] text-destructive mt-0.5">{errors.name.message}</p>}
@@ -280,10 +427,10 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                 <Label>Email</Label>
                 <Input
                   type="email"
-                  {...register('email', {
+                  {...register('email', createOnly ? {
                     required: 'Email is required',
                     pattern: { value: /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/i, message: 'Invalid email address format' }
-                  })}
+                  } : {})}
                   placeholder="student@sdm.ac.in"
                 />
                 {errors.email && <p className="text-[11px] text-destructive mt-0.5">{errors.email.message}</p>}
@@ -291,74 +438,72 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
               <div className="space-y-2">
                 <Label>Phone</Label>
                 <Input
-                  {...register('phone', {
+                  {...register('phone', createOnly ? {
                     required: 'Phone number is required',
                     pattern: { value: /^\+?[0-9]{10,15}$/, message: 'Invalid phone number (10-15 digits)' }
-                  })}
+                  } : {})}
                   placeholder="+91 XXXXX XXXXX"
                 />
                 {errors.phone && <p className="text-[11px] text-destructive mt-0.5">{errors.phone.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label>SDM ID</Label>
-                <div className="flex rounded-md shadow-sm max-w-[220px]">
-                  <span className="inline-flex items-center rounded-l-md border border-r-0 border-input bg-muted px-2.5 text-xs font-mono text-muted-foreground select-none whitespace-nowrap shrink-0">
-                    rus-sdm-
-                  </span>
-                  <Input
-                    className="rounded-l-none font-mono"
-                    maxLength={7}
-                    {...register('sdmId', {
-                      required: 'SDM ID is required',
-                      maxLength: { value: 7, message: 'SDM ID cannot exceed 7 digits' },
-                      pattern: {
-                        value: /^[a-zA-Z0-9_-]+$/,
-                        message: 'SDM ID can only contain letters, numbers, hyphens, and underscores'
-                      },
-                      onChange: (e) => {
-                        e.target.value = e.target.value.slice(0, 7)
-                      },
-                      validate: (value) => {
-                        const fullSdmId = `rus-sdm-${value}`
-                        if (mode === 'add') {
-                          const exists = students.some((s) => s.sdmId.toLowerCase() === fullSdmId.toLowerCase())
-                          if (exists) return 'This SDM ID is already assigned to another student'
-                        } else {
-                          const exists = students.some((s) => s.id !== defaultValues?.id && s.sdmId.toLowerCase() === fullSdmId.toLowerCase())
-                          if (exists) return 'This SDM ID is already assigned to another student'
-                        }
+                <Input
+                  className="font-mono"
+                  {...register('sdmId', {
+                    ...(createOnly ? { required: 'SDM ID is required' } : {}),
+                    validate: async (value) => {
+                      const bare = String(value || '').trim()
+                      if (!bare) return true
+                      if (isEdit && formatSdmInput(defaultValues?.sdmId).toLowerCase() === bare.toLowerCase()) return true
+                      try {
+                        const found = await apiRequest<Student>(`/api/students/${encodeURIComponent(bare)}`)
+                        const sameRecord =
+                          (defaultValues?.id && found.id === defaultValues.id) ||
+                          (defaultValues?.sdmId &&
+                            formatSdmInput(found.sdmId).toLowerCase() ===
+                              formatSdmInput(defaultValues.sdmId).toLowerCase())
+                        if (isEdit && sameRecord) return true
+                        return 'This SDM ID is already assigned to another student'
+                      } catch (err: any) {
+                        if (String(err?.message || '').toLowerCase().includes('not found')) return true
                         return true
                       }
-                    })}
-                    placeholder="12345"
-                  />
-                </div>
+                    }
+                  })}
+                  placeholder="rus-sdm-12345"
+                />
                 {errors.sdmId && <p className="text-[11px] text-destructive mt-0.5">{errors.sdmId.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label>Passport Number</Label>
                 <Input
-                  {...register('passportNumber', {
+                  {...register('passportNumber', createOnly ? {
                     required: 'Passport number is required',
                     pattern: { value: /^[a-zA-Z0-9]{6,12}$/, message: 'Passport number must be 6-12 alphanumeric characters' }
-                  })}
+                  } : {})}
                   placeholder="Enter passport number"
                 />
                 {errors.passportNumber && <p className="text-[11px] text-destructive mt-0.5">{errors.passportNumber.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label>State</Label>
-                <Select value={selectedState} onValueChange={(v) => { setValue('state', v, { shouldValidate: true }); setValue('city', '') }}>
+                <Select value={selectValue(selectedState)} onValueChange={(v) => { setValue('state', v, { shouldValidate: true }); setValue('city', '') }}>
                   <SelectTrigger><SelectValue placeholder="Select state" /></SelectTrigger>
-                  <SelectContent>{INDIAN_STATES.map((state) => <SelectItem key={state} value={state}>{state}</SelectItem>)}</SelectContent>
+                  <SelectContent>{stateOptions.map((state) => <SelectItem key={state} value={state}>{state}</SelectItem>)}</SelectContent>
                 </Select>
                 {errors.state && <p className="text-[11px] text-destructive mt-0.5">{errors.state.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label>City</Label>
-                <Select value={watch('city')} onValueChange={(v) => setValue('city', v, { shouldValidate: true })} disabled={!selectedState || cities.length === 0}>
+                <Select value={selectValue(watch('city'))} onValueChange={(v) => setValue('city', v, { shouldValidate: true })} disabled={!selectedState || (cities.length === 0 && !watch('city'))}>
                   <SelectTrigger><SelectValue placeholder="Select city" /></SelectTrigger>
-                  <SelectContent>{cities.map((city) => <SelectItem key={`${city.stateCode}-${city.name}`} value={city.name}>{city.name}</SelectItem>)}</SelectContent>
+                  <SelectContent>
+                    {watch('city') && !cities.some((city) => city.name === watch('city')) && (
+                      <SelectItem value={watch('city')}>{watch('city')}</SelectItem>
+                    )}
+                    {cities.map((city) => <SelectItem key={`${city.stateCode}-${city.name}`} value={city.name}>{city.name}</SelectItem>)}
+                  </SelectContent>
                 </Select>
                 {errors.city && <p className="text-[11px] text-destructive mt-0.5">{errors.city.message}</p>}
               </div>
@@ -366,25 +511,25 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                 <Label>PIN Code</Label>
                 <Input
                   inputMode="numeric"
-                  maxLength={6}
-                  {...register('pinCode', {
+                  maxLength={createOnly ? 6 : undefined}
+                  {...register('pinCode', createOnly ? {
                     required: 'PIN code is required',
                     pattern: { value: /^\d{6}$/, message: 'PIN code must be exactly 6 digits' },
                     onChange: (e) => {
                       e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6)
                     }
-                  })}
-                  placeholder="Enter 6-digit PIN code"
+                  } : {})}
+                  placeholder="Enter PIN code"
                 />
                 {errors.pinCode && <p className="text-[11px] text-destructive mt-0.5">{errors.pinCode.message}</p>}
               </div>
               <div className="space-y-2 sm:col-span-2">
                 <Label>Residential Address</Label>
                 <Textarea
-                  {...register('address', {
+                  {...register('address', createOnly ? {
                     required: 'Residential address is required',
                     minLength: { value: 5, message: 'Address must be at least 5 characters' }
-                  })}
+                  } : {})}
                   placeholder="Enter residential address"
                 />
                 {errors.address && <p className="text-[11px] text-destructive mt-0.5">{errors.address.message}</p>}
@@ -393,11 +538,11 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                 <div className="space-y-2">
                   <Label>Father's Name</Label>
                   <Input
-                    {...register('fatherName', {
+                    {...register('fatherName', createOnly ? {
                       required: "Father's name is required",
                       minLength: { value: 2, message: "Father's name must be at least 2 characters" },
                       pattern: { value: /^[a-zA-Z\s'.]+$/, message: "Father's name can only contain letters and spaces" }
-                    })}
+                    } : {})}
                     placeholder="Enter father's name"
                   />
                   {errors.fatherName && <p className="text-[11px] text-destructive mt-0.5">{errors.fatherName.message}</p>}
@@ -405,10 +550,10 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                 <div className="space-y-2">
                   <Label>Father's Contact Number</Label>
                   <Input
-                    {...register('fatherPhone', {
+                    {...register('fatherPhone', createOnly ? {
                       required: "Father's contact number is required",
                       pattern: { value: /^\+?[0-9]{10,15}$/, message: 'Invalid phone number (10-15 digits)' }
-                    })}
+                    } : {})}
                     placeholder="+91 XXXXX XXXXX"
                   />
                   {errors.fatherPhone && <p className="text-[11px] text-destructive mt-0.5">{errors.fatherPhone.message}</p>}
@@ -417,10 +562,10 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                   <Label>Father's Email</Label>
                   <Input
                     type="email"
-                    {...register('fatherEmail', {
+                    {...register('fatherEmail', createOnly ? {
                       required: "Father's email is required",
                       pattern: { value: /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/i, message: 'Invalid email address' }
-                    })}
+                    } : {})}
                     placeholder="father@example.com"
                   />
                   {errors.fatherEmail && <p className="text-[11px] text-destructive mt-0.5">{errors.fatherEmail.message}</p>}
@@ -430,11 +575,11 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                 <div className="space-y-2">
                   <Label>Mother's Name</Label>
                   <Input
-                    {...register('motherName', {
+                    {...register('motherName', createOnly ? {
                       required: "Mother's name is required",
                       minLength: { value: 2, message: "Mother's name must be at least 2 characters" },
                       pattern: { value: /^[a-zA-Z\s'.]+$/, message: "Mother's name can only contain letters and spaces" }
-                    })}
+                    } : {})}
                     placeholder="Enter mother's name"
                   />
                   {errors.motherName && <p className="text-[11px] text-destructive mt-0.5">{errors.motherName.message}</p>}
@@ -442,10 +587,10 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                 <div className="space-y-2">
                   <Label>Mother's Contact Number</Label>
                   <Input
-                    {...register('motherPhone', {
+                    {...register('motherPhone', createOnly ? {
                       required: "Mother's contact number is required",
                       pattern: { value: /^\+?[0-9]{10,15}$/, message: 'Invalid phone number (10-15 digits)' }
-                    })}
+                    } : {})}
                     placeholder="+91 XXXXX XXXXX"
                   />
                   {errors.motherPhone && <p className="text-[11px] text-destructive mt-0.5">{errors.motherPhone.message}</p>}
@@ -454,10 +599,10 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                   <Label>Mother's Email</Label>
                   <Input
                     type="email"
-                    {...register('motherEmail', {
+                    {...register('motherEmail', createOnly ? {
                       required: "Mother's email is required",
                       pattern: { value: /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/i, message: 'Invalid email address' }
-                    })}
+                    } : {})}
                     placeholder="mother@example.com"
                   />
                   {errors.motherEmail && <p className="text-[11px] text-destructive mt-0.5">{errors.motherEmail.message}</p>}
@@ -473,9 +618,12 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Country</Label>
-                <Select value={selectedCountry} onValueChange={(v) => setValue('country', v, { shouldValidate: true })}>
+                <Select value={selectValue(selectedCountry)} onValueChange={(v) => setValue('country', v, { shouldValidate: true })}>
                   <SelectTrigger><SelectValue placeholder="Select country" /></SelectTrigger>
                   <SelectContent>
+                    {selectedCountry && !countriesList.includes(selectedCountry) && (
+                      <SelectItem value={selectedCountry}>{selectedCountry}</SelectItem>
+                    )}
                     {countriesList.map((country: string) => <SelectItem key={country} value={country}>{country}</SelectItem>)}
                   </SelectContent>
                 </Select>
@@ -484,8 +632,11 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
               <div className="space-y-2">
                 <Label>University</Label>
                 <Select
-                  value={watch('university')}
-                  onValueChange={(v) => setValue('university', v, { shouldValidate: true })}
+                  value={selectValue(watch('university'))}
+                  onValueChange={(v) => {
+                    applyCatalogFees.current = true
+                    setValue('university', v, { shouldValidate: true })
+                  }}
                   disabled={!selectedCountry}
                 >
                   <SelectTrigger><SelectValue placeholder={selectedCountry ? "Select university" : "Select a country first"} /></SelectTrigger>
@@ -497,15 +648,19 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
               </div>
               <div className="space-y-2">
                 <Label>Admission Session</Label>
-                <Select value={watch('session')} onValueChange={(v) => setValue('session', v, { shouldValidate: true })}>
+                <Select value={selectValue(watch('session'))} onValueChange={(v) => setValue('session', v, { shouldValidate: true })}>
                   <SelectTrigger><SelectValue placeholder="Select session" /></SelectTrigger>
-                  <SelectContent>{[...sessionList].sort((a, b) => b.startYear - a.startYear).map((s) => <SelectItem key={s.id} value={s.id}>{s.name} ({s.endYear - s.startYear}-year batch)</SelectItem>)}</SelectContent>
+                  <SelectContent>
+                    {sessionOptions.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>{s.name} ({s.endYear - s.startYear}-year batch)</SelectItem>
+                    ))}
+                  </SelectContent>
                 </Select>
                 {errors.session && <p className="text-[11px] text-destructive mt-0.5">{errors.session.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label>Admission Type</Label>
-                <Select value={watch('admissionType')} onValueChange={(v) => setValue('admissionType', v, { shouldValidate: true })}>
+                <Select value={selectValue(watch('admissionType'))} onValueChange={(v) => setValue('admissionType', v, { shouldValidate: true })}>
                   <SelectTrigger><SelectValue placeholder="Select admission type" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="fresh">Fresh</SelectItem>
@@ -517,7 +672,13 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
               </div>
               <div className="space-y-2">
                 <Label>Package Type</Label>
-                <Select value={watch('packageType')} onValueChange={(v) => setValue('packageType', v, { shouldValidate: true })}>
+                <Select
+                  value={selectValue(watch('packageType'))}
+                  onValueChange={(v) => {
+                    applyCatalogFees.current = true
+                    setValue('packageType', v as 'yearly' | 'one-time', { shouldValidate: true })
+                  }}
+                >
                   <SelectTrigger><SelectValue placeholder="Select package type" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="yearly">Yearly</SelectItem>
@@ -531,7 +692,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                 <Select
                   value={String(selectedEnrollmentYear)}
                   onValueChange={(v) => setValue('enrollmentYearOfStudy', Number(v), { shouldValidate: true })}
-                  disabled={selectedAdmissionType === 'fresh'}
+                  disabled={createOnly && selectedAdmissionType === 'fresh'}
                 >
                   <SelectTrigger><SelectValue placeholder="Select enrollment year" /></SelectTrigger>
                   <SelectContent>
@@ -554,12 +715,12 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                   {formatYearOfStudy(calculatedCurrentYear)}
                 </div>
                 <p className="text-[10px] text-muted-foreground mt-1">
-                  Automatically advances on August 1st based on admission session.
+                  Automatically advances by +1 after every 10 August (from 11 Aug). Use student profile to override for fail/back cases.
                 </p>
               </div>
               <div className="space-y-2">
                 <Label>Branch Name</Label>
-                <Select value={selectedBranch} onValueChange={(v) => setValue('branchName', v, { shouldValidate: true })}>
+                <Select value={selectValue(selectedBranch)} onValueChange={(v) => setValue('branchName', v, { shouldValidate: true })}>
                   <SelectTrigger><SelectValue placeholder="Select branch" /></SelectTrigger>
                   <SelectContent>
                     {branchNames.map((branch: string) => <SelectItem key={branch} value={branch}>{branch}</SelectItem>)}
@@ -569,20 +730,20 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
               </div>
               <div className="space-y-2">
                 <Label>Agent Name</Label>
-                {selectedBranch === 'Accociate' ? (
+                {agentIsFreeText ? (
                   <Input
-                    {...register('agentName', { required: 'Agent name is required' })}
+                    {...register('agentName', createOnly ? { required: 'Agent name is required' } : {})}
                     placeholder="Enter agent name"
                   />
                 ) : (
                   <Select
-                    value={watch('agentName')}
+                    value={selectValue(watch('agentName'))}
                     onValueChange={(v) => setValue('agentName', v, { shouldValidate: true })}
                     disabled={!selectedBranch}
                   >
                     <SelectTrigger><SelectValue placeholder={selectedBranch ? "Select agent" : "Select a branch first"} /></SelectTrigger>
                     <SelectContent>
-                      {(branchCounsellors[selectedBranch] || []).map((agent: string) => (
+                      {agentOptions.map((agent: string) => (
                         <SelectItem key={agent} value={agent}>{agent}</SelectItem>
                       ))}
                     </SelectContent>
@@ -630,12 +791,12 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Hostel Block</Label>
-                <Input {...register('hostelBlock', { required: 'Hostel block is required' })} placeholder="Block A" />
+                <Input {...register('hostelBlock')} placeholder="Block A" />
                 {errors.hostelBlock && <p className="text-[11px] text-destructive mt-0.5">{errors.hostelBlock.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label>Room Number</Label>
-                <Input {...register('hostelRoom', { required: 'Room number is required' })} placeholder="A-101" />
+                <Input {...register('hostelRoom')} placeholder="A-101" />
                 {errors.hostelRoom && <p className="text-[11px] text-destructive mt-0.5">{errors.hostelRoom.message}</p>}
               </div>
             </CardContent>
@@ -648,17 +809,17 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Guardian Name</Label>
-                <Input {...register('guardianName', { required: 'Guardian name is required' })} />
+                <Input {...register('guardianName')} />
                 {errors.guardianName && <p className="text-[11px] text-destructive mt-0.5">{errors.guardianName.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label>Relation</Label>
-                <Input {...register('guardianRelation', { required: 'Relation is required' })} placeholder="Father / Mother" />
+                <Input {...register('guardianRelation')} placeholder="Father / Mother" />
                 {errors.guardianRelation && <p className="text-[11px] text-destructive mt-0.5">{errors.guardianRelation.message}</p>}
               </div>
               <div className="space-y-2 sm:col-span-2">
                 <Label>Guardian Phone</Label>
-                <Input {...register('guardianPhone', { required: 'Guardian phone is required', pattern: { value: /^\+?[0-9]{10,15}$/, message: 'Invalid phone number (10-15 digits)' } })} />
+                <Input {...register('guardianPhone')} />
                 {errors.guardianPhone && <p className="text-[11px] text-destructive mt-0.5">{errors.guardianPhone.message}</p>}
               </div>
             </CardContent>
@@ -698,7 +859,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
             <Button
               type="button"
               variant="outline"
-              onClick={() => addToast({ title: 'Draft Saved', description: 'Student form progress has been saved as draft.', variant: 'info' })}
+              onClick={() => addToast({ title: 'Draft saving unavailable', description: 'Draft saving is not yet implemented. Please complete the form and submit.', variant: 'warning' })}
             >
               <Save className="h-4 w-4 mr-2" /> Save Draft
             </Button>
@@ -709,9 +870,9 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
             >
               <Eye className="h-4 w-4 mr-2" /> Preview
             </Button>
-            {step === steps.length - 1 && (
+            {isEdit || step === steps.length - 1 ? (
               <Button type="submit"><Send className="h-4 w-4 mr-2" /> {mode === 'add' ? 'Submit' : 'Update'}</Button>
-            )}
+            ) : null}
           </div>
         </div>
       </form>
@@ -758,7 +919,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
               <div>
                 <h3 className="text-lg font-bold">{watch('name') || 'Unnamed Student'}</h3>
                 <p className="text-xs text-muted-foreground font-mono mt-0.5">
-                  SDM ID: {watch('sdmId') ? (watch('sdmId').startsWith('rus-sdm-') ? watch('sdmId') : `rus-sdm-${watch('sdmId')}`) : 'Not set'}
+                  SDM ID: {watch('sdmId') ? formatSdmForSubmit(watch('sdmId')) : 'Not set'}
                 </p>
               </div>
               <div className="text-left sm:text-right">
@@ -773,13 +934,13 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
             <div className="space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-1">Personal Details</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                <div><span className="text-muted-foreground">Full Name:</span> <span className="font-medium">{watch('name') || '—'}</span></div>
-                <div><span className="text-muted-foreground">Email:</span> <span className="font-medium">{watch('email') || '—'}</span></div>
-                <div><span className="text-muted-foreground">Phone:</span> <span className="font-medium">{watch('phone') || '—'}</span></div>
-                <div><span className="text-muted-foreground">Passport Number:</span> <span className="font-medium font-mono">{watch('passportNumber') || '—'}</span></div>
-                <div><span className="text-muted-foreground">State / City:</span> <span className="font-medium">{[watch('city'), watch('state')].filter(Boolean).join(', ') || '—'}</span></div>
-                <div><span className="text-muted-foreground">PIN Code:</span> <span className="font-medium">{watch('pinCode') || '—'}</span></div>
-                <div className="sm:col-span-2"><span className="text-muted-foreground">Address:</span> <span className="font-medium">{watch('address') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Full Name:</span> <span className="font-medium">{displayText(watch('name'))}</span></div>
+                <div><span className="text-muted-foreground">Email:</span> <span className="font-medium">{displayText(watch('email'))}</span></div>
+                <div><span className="text-muted-foreground">Phone:</span> <span className="font-medium">{displayText(watch('phone'))}</span></div>
+                <div><span className="text-muted-foreground">Passport Number:</span> <span className="font-medium font-mono">{displayText(watch('passportNumber'))}</span></div>
+                <div><span className="text-muted-foreground">State / City:</span> <span className="font-medium">{displayText([watch('city'), watch('state')].filter(Boolean).join(', '))}</span></div>
+                <div><span className="text-muted-foreground">PIN Code:</span> <span className="font-medium">{displayText(watch('pinCode'))}</span></div>
+                <div className="sm:col-span-2"><span className="text-muted-foreground">Address:</span> <span className="font-medium">{displayText(watch('address'))}</span></div>
               </div>
             </div>
 
@@ -787,13 +948,13 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
             <div className="space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-1">Parents Information</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                <div><span className="text-muted-foreground">Father's Name:</span> <span className="font-medium">{watch('fatherName') || '—'}</span></div>
-                <div><span className="text-muted-foreground">Father's Phone:</span> <span className="font-medium">{watch('fatherPhone') || '—'}</span></div>
-                <div><span className="text-muted-foreground">Father's Email:</span> <span className="font-medium">{watch('fatherEmail') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Father's Name:</span> <span className="font-medium">{displayText(watch('fatherName'))}</span></div>
+                <div><span className="text-muted-foreground">Father's Phone:</span> <span className="font-medium">{displayText(watch('fatherPhone'))}</span></div>
+                <div><span className="text-muted-foreground">Father's Email:</span> <span className="font-medium">{displayText(watch('fatherEmail'))}</span></div>
                 <div className="hidden sm:block"></div>
-                <div><span className="text-muted-foreground">Mother's Name:</span> <span className="font-medium">{watch('motherName') || '—'}</span></div>
-                <div><span className="text-muted-foreground">Mother's Phone:</span> <span className="font-medium">{watch('motherPhone') || '—'}</span></div>
-                <div><span className="text-muted-foreground">Mother's Email:</span> <span className="font-medium">{watch('motherEmail') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Mother's Name:</span> <span className="font-medium">{displayText(watch('motherName'))}</span></div>
+                <div><span className="text-muted-foreground">Mother's Phone:</span> <span className="font-medium">{displayText(watch('motherPhone'))}</span></div>
+                <div><span className="text-muted-foreground">Mother's Email:</span> <span className="font-medium">{displayText(watch('motherEmail'))}</span></div>
               </div>
             </div>
 
@@ -801,11 +962,11 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
             <div className="space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-1">Admission Details</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                <div><span className="text-muted-foreground">Country:</span> <span className="font-medium">{watch('country') || '—'}</span></div>
-                <div><span className="text-muted-foreground">University:</span> <span className="font-medium">{watch('university') || '—'}</span></div>
-                <div><span className="text-muted-foreground">Admission Session:</span> <span className="font-medium">{watch('session') || '—'}</span></div>
-                <div><span className="text-muted-foreground">Admission Type:</span> <span className="font-medium capitalize">{watch('admissionType') || '—'}</span></div>
-                <div><span className="text-muted-foreground">Package Type:</span> <span className="font-medium capitalize">{watch('packageType') || '—'}</span></div>
+                <div><span className="text-muted-foreground">Country:</span> <span className="font-medium">{displayText(watch('country'))}</span></div>
+                <div><span className="text-muted-foreground">University:</span> <span className="font-medium">{displayText(watch('university'))}</span></div>
+                <div><span className="text-muted-foreground">Admission Session:</span> <span className="font-medium">{displayText(watch('session'))}</span></div>
+                <div><span className="text-muted-foreground">Admission Type:</span> <span className="font-medium capitalize">{displayText(watch('admissionType'))}</span></div>
+                <div><span className="text-muted-foreground">Package Type:</span> <span className="font-medium capitalize">{displayText(watch('packageType'))}</span></div>
                 <div><span className="text-muted-foreground">Branch / Counsellor:</span> <span className="font-medium">{watch('branchName')} {watch('agentName') ? `(${watch('agentName')})` : ''}</span></div>
               </div>
             </div>
@@ -832,13 +993,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
             <Button type="button" variant="outline" onClick={() => setPreviewOpen(false)}>Close Preview</Button>
             <Button type="button" onClick={() => {
               setPreviewOpen(false)
-              handleSubmit((data) => {
-                const formattedData = {
-                  ...data,
-                  sdmId: data.sdmId ? (data.sdmId.startsWith('rus-sdm-') ? data.sdmId : `rus-sdm-${data.sdmId}`) : ''
-                }
-                onSubmit(formattedData)
-              })()
+              handleSubmit(submitForm, onInvalid)()
             }}>
               <Send className="h-4 w-4 mr-2" /> Confirm & {mode === 'add' ? 'Submit Student' : 'Update Student'}
             </Button>

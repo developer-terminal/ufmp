@@ -10,11 +10,14 @@ import {
   CreditCard,
   Shield,
   AlertTriangle,
-  ExternalLink,
   FileImage,
   Loader2,
+  Lock,
+  GraduationCap,
+  AlertOctagon,
 } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
+import { SecureFileLink } from '@/components/common/SecureFileLink'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -22,20 +25,26 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { useStudents } from '@/context/StudentContext'
+import { useApp } from '@/context/AppContext'
 import { studentRouteId, resolveStudentApiKey } from '@/utils/studentId'
 import {
   formatCurrency,
   formatUSD,
-  formatINR,
   formatDate,
   getInitials,
   maskPassport,
+  displayText,
   DEFAULT_EXCHANGE_RATE,
   formatStudentAmount,
+  getStudentYearLabel,
 } from '@/utils/format'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { apiRequest } from '@/utils/api'
 import { normalizeCurrency } from '@/utils/feeCalc'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Student, YearFeeRecord } from '@/types'
 
 function fmtFee(v: number | undefined | null, allowNegative = false): string {
@@ -65,13 +74,203 @@ export default function AdminViewStudent() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { getStudentById, refreshStudents } = useStudents()
+  const { addToast, role } = useApp()
+  const isUniversityView = role === 'university'
+  const studentsBase = isUniversityView ? '/university/students' : '/admin/students'
   const contextStudent = id ? getStudentById(id) : undefined
   const [liveStudent, setLiveStudent] = useState<Student | null>(null)
   const [loading, setLoading] = useState(true)
   const [fetchError, setFetchError] = useState<string | null>(null)
+  const [editState, setEditState] = useState<'locked' | 'pending' | 'approved'>('locked')
+  const [requestingEdit, setRequestingEdit] = useState(false)
+  const [yearDialogOpen, setYearDialogOpen] = useState(false)
+  const [manualYear, setManualYear] = useState('1')
+  const [yearReason, setYearReason] = useState('Failed / backlog — hold in current year')
+  const [savingYear, setSavingYear] = useState(false)
+  const [markingPassout, setMarkingPassout] = useState(false)
+  const [markingStatus, setMarkingStatus] = useState<string | null>(null)
   const defaultTab = searchParams.get('tab') || 'profile'
 
   const student = liveStudent || contextStudent
+
+  useEffect(() => {
+    if (!student || isUniversityView) return
+    const ids = new Set([student.id, studentRouteId(student)].filter(Boolean))
+    apiRequest<Record<string, unknown>[]>('/api/edit-requests')
+      .then((data) => {
+        const rows = (Array.isArray(data) ? data : []).map((doc) => ({
+          studentId: String(doc.studentId || ''),
+          status: String(doc.status || ''),
+        }))
+        const forStudent = rows.filter((r) => ids.has(r.studentId))
+        if (forStudent.some((r) => r.status === 'approved')) setEditState('approved')
+        else if (forStudent.some((r) => r.status === 'pending')) setEditState('pending')
+        else setEditState('locked')
+      })
+      .catch(() => setEditState('locked'))
+  }, [student?.id, student?.sdmId, isUniversityView])
+
+  const handleRequestEdit = async () => {
+    if (!student) return
+    setRequestingEdit(true)
+    try {
+      await apiRequest('/api/edit-requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          studentId: student.id,
+          studentName: student.name,
+          sdmId: student.sdmId,
+        }),
+      })
+      setEditState('pending')
+      addToast({
+        title: 'Edit request sent',
+        description: 'Super Admin must approve before you can edit this student.',
+        variant: 'success',
+      })
+    } catch (err: any) {
+      addToast({ title: 'Request failed', description: err.message || 'Could not raise edit request.', variant: 'error' })
+    } finally {
+      setRequestingEdit(false)
+    }
+  }
+
+  const openYearDialog = () => {
+    if (!student) return
+    setManualYear(String(student.currentYearOfStudy || student.enrollmentYearOfStudy || 1))
+    setYearReason(student.yearManualReason || 'Failed / backlog — hold in current year')
+    setYearDialogOpen(true)
+  }
+
+  const handleMarkPassout = async () => {
+    if (!student) return
+    const confirmed = window.confirm(
+      `Mark ${student.name} as Passed Out?\n\nTheir full record (payments and fee updates) will appear in Reports → Passout Student, and they will leave the active student list.`,
+    )
+    if (!confirmed) return
+    setMarkingPassout(true)
+    try {
+      const updated = await apiRequest<Student>(
+        `/api/students/${encodeURIComponent(resolveStudentApiKey(student, student.id))}/passout`,
+        { method: 'PATCH' },
+      )
+      setLiveStudent(updated)
+      await refreshStudents()
+      addToast({
+        title: 'Marked as Passed Out',
+        description: 'Student moved to the Passout Student report.',
+        variant: 'success',
+      })
+    } catch (err: any) {
+      addToast({
+        title: 'Passout failed',
+        description: err?.message || 'Could not mark student as passout.',
+        variant: 'error',
+      })
+    } finally {
+      setMarkingPassout(false)
+    }
+  }
+
+  const handleMarkStatus = async (status: 'Rusticated' | 'Studying') => {
+    if (!student) return
+    const messages: Record<typeof status, string> = {
+      Rusticated: `Mark ${student.name} as Rusticated?\n\nThey will be excluded from the dashboard total student count.`,
+      Studying: `Restore ${student.name} to Studying?\n\nThey will be included in the dashboard total student count again.`,
+    }
+    const confirmed = window.confirm(messages[status])
+    if (!confirmed) return
+    setMarkingStatus(status)
+    try {
+      const updated = await apiRequest<Student>(
+        `/api/students/${encodeURIComponent(resolveStudentApiKey(student, student.id))}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status }),
+        },
+      )
+      setLiveStudent(updated)
+      await refreshStudents()
+      addToast({
+        title: `Marked as ${status}`,
+        description: `${student.name} is now ${status}.`,
+        variant: 'success',
+      })
+    } catch (err: any) {
+      addToast({
+        title: 'Status update failed',
+        description: err?.message || 'Could not update student status.',
+        variant: 'error',
+      })
+    } finally {
+      setMarkingStatus(null)
+    }
+  }
+
+  const saveManualYear = async () => {
+    if (!student) return
+    const confirmed = window.confirm(
+      `ALERT: You are manually changing ${student.name}'s year of study.\n\n` +
+      `This is intended for FAIL / BACKLOG cases and will STOP automatic +1 advancement after 10 August until you resume auto year.\n\n` +
+      `If the new year is higher than the current year, university fee for that year will be added to Fixed and Pending.\n\n` +
+      `Continue?`,
+    )
+    if (!confirmed) return
+
+    setSavingYear(true)
+    try {
+      const apiKey = resolveStudentApiKey(student, id)
+      const updated = await apiRequest<Student>(`/api/students/${encodeURIComponent(apiKey)}/year`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          year: Number(manualYear),
+          reason: yearReason.trim() || 'Manual year adjustment (fail/back)',
+          sdmId: student.sdmId,
+        }),
+      })
+      setLiveStudent(updated)
+      await refreshStudents()
+      setYearDialogOpen(false)
+      addToast({
+        title: 'Year updated',
+        description: `${student.name} set to ${getStudentYearLabel(updated)}. Auto progression is frozen.`,
+        variant: 'success',
+      })
+    } catch (err: any) {
+      addToast({ title: 'Year update failed', description: err.message || 'Could not update year.', variant: 'error' })
+    } finally {
+      setSavingYear(false)
+    }
+  }
+
+  const resumeAutoYear = async () => {
+    if (!student) return
+    const confirmed = window.confirm(
+      `Resume automatic year progression for ${student.name}?\n\n` +
+      `Their year will follow the Aug 10 rollover rule again.`,
+    )
+    if (!confirmed) return
+
+    setSavingYear(true)
+    try {
+      const apiKey = resolveStudentApiKey(student, id)
+      const updated = await apiRequest<Student>(`/api/students/${encodeURIComponent(apiKey)}/year`, {
+        method: 'PATCH',
+        body: JSON.stringify({ clearOverride: true, sdmId: student.sdmId }),
+      })
+      setLiveStudent(updated)
+      await refreshStudents()
+      addToast({
+        title: 'Auto year resumed',
+        description: `${student.name} is now on ${getStudentYearLabel(updated)}.`,
+        variant: 'success',
+      })
+    } catch (err: any) {
+      addToast({ title: 'Failed', description: err.message || 'Could not resume auto year.', variant: 'error' })
+    } finally {
+      setSavingYear(false)
+    }
+  }
 
   useEffect(() => {
     if (!id) {
@@ -115,14 +314,14 @@ export default function AdminViewStudent() {
   if (!student) {
     return (
       <div className="space-y-6">
-        <Breadcrumb items={[{ label: 'Students', href: '/admin/students' }, { label: 'View Student' }]} />
+        <Breadcrumb items={[{ label: 'Students', href: studentsBase }, { label: 'View Student' }]} />
         <Card className="flex flex-col items-center justify-center p-12 text-center">
           <AlertTriangle className="h-12 w-12 text-destructive mb-4" />
           <h2 className="text-xl font-semibold">Student Not Found</h2>
           <p className="text-muted-foreground mt-1 max-w-md">
             {fetchError || `We couldn't find a student with ID "${id}". The record may have been merged after a data re-import — open the student from the list using their SDM ID.`}
           </p>
-          <Button className="mt-4" onClick={() => navigate('/admin/students')}>
+          <Button className="mt-4" onClick={() => navigate(studentsBase)}>
             Back to Student List
           </Button>
         </Card>
@@ -142,21 +341,73 @@ export default function AdminViewStudent() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Button variant="outline" size="icon" asChild>
-            <Link to="/admin/students"><ArrowLeft className="h-4 w-4" /></Link>
+            <Link to={studentsBase}><ArrowLeft className="h-4 w-4" /></Link>
           </Button>
           <div>
-            <Breadcrumb items={[{ label: 'Students', href: '/admin/students' }, { label: student.name }]} />
+            <Breadcrumb items={[{ label: 'Students', href: studentsBase }, { label: student.name }]} />
             <h1 className="text-2xl font-bold mt-1">Student Details</h1>
           </div>
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" asChild>
-            <Link to={`/admin/students/${studentRouteId(student)}/fees`}><CreditCard className="h-4 w-4 mr-2" /> Update Fee</Link>
-          </Button>
-          <Button asChild>
-            <Link to={`/admin/students/${studentRouteId(student)}/edit`}><Pencil className="h-4 w-4 mr-2" /> Edit Student</Link>
-          </Button>
-        </div>
+        {isUniversityView ? (
+          <Badge variant="secondary" className="w-fit">View only</Badge>
+        ) : (
+          <div className="flex gap-2 flex-wrap">
+            <Button variant="outline" onClick={openYearDialog}>
+              <GraduationCap className="h-4 w-4 mr-2" /> Change Year
+            </Button>
+            {student.status !== 'Passed Out' ? (
+              <>
+                {student.status !== 'Rusticated' ? (
+                  <Button
+                    variant="outline"
+                    className="border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                    disabled={markingStatus != null}
+                    onClick={() => void handleMarkStatus('Rusticated')}
+                  >
+                    <AlertOctagon className="h-4 w-4 mr-2" />
+                    {markingStatus === 'Rusticated' ? 'Marking…' : 'Mark Rusticated'}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    disabled={markingStatus != null}
+                    onClick={() => void handleMarkStatus('Studying')}
+                  >
+                    <GraduationCap className="h-4 w-4 mr-2" />
+                    {markingStatus === 'Studying' ? 'Restoring…' : 'Mark Studying'}
+                  </Button>
+                )}
+                {student.status !== 'Rusticated' && student.status !== 'Withdrawn' ? (
+                  <Button
+                    variant="outline"
+                    disabled={markingPassout}
+                    onClick={() => void handleMarkPassout()}
+                  >
+                    <GraduationCap className="h-4 w-4 mr-2" />
+                    {markingPassout ? 'Marking…' : 'Mark Passout'}
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
+            <Button variant="outline" asChild>
+              <Link to={`/admin/students/${studentRouteId(student)}/fees`}><CreditCard className="h-4 w-4 mr-2" /> Update Fee</Link>
+            </Button>
+            {editState === 'approved' ? (
+              <Button asChild>
+                <Link to={`/admin/students/${studentRouteId(student)}/edit`}><Pencil className="h-4 w-4 mr-2" /> Edit Student</Link>
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                disabled={editState === 'pending' || requestingEdit}
+                onClick={() => void handleRequestEdit()}
+              >
+                <Lock className="h-4 w-4 mr-2" />
+                {editState === 'pending' ? 'Edit Requested' : 'Request Edit'}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       <Card>
@@ -169,13 +420,30 @@ export default function AdminViewStudent() {
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-xl font-bold">{student.name}</h2>
-                  <Badge variant={student.status === 'active' ? 'success' : 'secondary'}>{student.status}</Badge>
+                  <Badge variant={
+                    student.status === 'Passed Out' ? 'default'
+                      : student.status === 'Rusticated' ? 'destructive'
+                        : student.status === 'Withdrawn' ? 'secondary'
+                          : student.status === 'active' || student.status === 'Studying' ? 'success'
+                            : 'secondary'
+                  }>
+                    {student.status}
+                  </Badge>
+                  {student.passedOutAt && (
+                    <Badge variant="outline" className="text-[10px]">
+                      Passout {formatDate(student.passedOutAt)}
+                      {student.passoutReason === 'auto' ? ' · Auto' : ' · Manual'}
+                    </Badge>
+                  )}
                   <StatusBadge status={student.paymentStatus} />
                   <Badge variant="outline">{currency}</Badge>
                 </div>
                 <p className="text-sm font-mono text-muted-foreground mt-0.5">{student.sdmId}</p>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Course: <span className="font-semibold text-foreground">{student.course}</span>
+                  Year: <span className="font-semibold text-foreground">{getStudentYearLabel(student)}</span>
+                  {student.yearManualOverride ? (
+                    <Badge className="ml-2 bg-amber-500/15 text-amber-700 dark:text-amber-400 border-0 text-[10px]">Manual Hold</Badge>
+                  ) : null}
                   {' | '}
                   Session: <span className="font-semibold text-foreground">{student.session}</span>
                 </p>
@@ -191,17 +459,17 @@ export default function AdminViewStudent() {
 
             <div className="w-full md:w-72 space-y-3">
               <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-lg bg-secondary/60 p-2">
-                  <div className="text-[10px] uppercase text-muted-foreground">Fixed</div>
-                  <div className="font-bold text-sm">{formatStudentAmount(student.totalFee, currency)}</div>
+                <div className="rounded-lg bg-blue-500/10 p-2">
+                  <div className="text-[10px] uppercase text-blue-700 dark:text-blue-400">Total Due</div>
+                  <div className="font-bold text-sm text-blue-700 dark:text-blue-400">{formatStudentAmount(currency === 'INR' ? student.totalFee / DEFAULT_EXCHANGE_RATE : student.totalFee, currency === 'INR' ? 'USD' : currency)}</div>
                 </div>
                 <div className="rounded-lg bg-emerald-500/10 p-2">
-                  <div className="text-[10px] uppercase text-emerald-700">Received</div>
-                  <div className="font-bold text-sm text-emerald-700">{formatStudentAmount(student.paidFee, currency)}</div>
+                  <div className="text-[10px] uppercase text-emerald-700 dark:text-emerald-400">Received</div>
+                  <div className="font-bold text-sm text-emerald-700 dark:text-emerald-400">{formatStudentAmount(currency === 'INR' ? student.paidFee / DEFAULT_EXCHANGE_RATE : student.paidFee, currency === 'INR' ? 'USD' : currency)}</div>
                 </div>
-                <div className="rounded-lg bg-amber-500/10 p-2">
-                  <div className="text-[10px] uppercase text-amber-700">Pending</div>
-                  <div className="font-bold text-sm text-amber-700">{formatStudentAmount(student.pendingFee, currency)}</div>
+                <div className="rounded-lg bg-red-500/10 p-2">
+                  <div className="text-[10px] uppercase text-red-700 dark:text-red-400">Pending</div>
+                  <div className="font-bold text-sm text-red-700 dark:text-red-400">{formatStudentAmount(currency === 'INR' ? student.pendingFee / DEFAULT_EXCHANGE_RATE : student.pendingFee, currency === 'INR' ? 'USD' : currency)}</div>
                 </div>
               </div>
               <div className="space-y-1">
@@ -230,22 +498,46 @@ export default function AdminViewStudent() {
           <Card>
             <CardHeader><CardTitle className="text-base">Personal Information</CardTitle></CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2 text-sm">
-              <div><span className="text-muted-foreground">Email</span><p className="font-medium">{student.email || '—'}</p></div>
-              <div><span className="text-muted-foreground">Phone</span><p className="font-medium">{student.phone || student.contactNumber || '—'}</p></div>
+              <div><span className="text-muted-foreground">Email</span><p className="font-medium">{displayText(student.email)}</p></div>
+              <div><span className="text-muted-foreground">Phone</span><p className="font-medium">{displayText(student.phone || student.contactNumber)}</p></div>
               <div><span className="text-muted-foreground">Passport</span><p className="font-medium font-mono">{maskPassport(student.passportNumber)}</p></div>
-              <div><span className="text-muted-foreground">Guardian</span><p className="font-medium">{student.guardianName || student.fatherName || '—'}</p></div>
+              <div><span className="text-muted-foreground">Guardian</span><p className="font-medium">{displayText(student.guardianName || student.fatherName)}</p></div>
             </CardContent>
           </Card>
         </TabsContent>
 
         <TabsContent value="academic" className="mt-6 space-y-4">
           <Card>
-            <CardHeader><CardTitle className="text-base">Academic Details</CardTitle></CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between gap-3">
+              <CardTitle className="text-base">Academic Details</CardTitle>
+              {!isUniversityView ? (
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" onClick={openYearDialog}>Change Year</Button>
+                  {student.yearManualOverride ? (
+                    <Button size="sm" variant="secondary" disabled={savingYear} onClick={() => void resumeAutoYear()}>
+                      Resume Auto Year
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2 text-sm">
               <div><span className="text-muted-foreground">University</span><p className="font-medium">{student.university}</p></div>
-              <div><span className="text-muted-foreground">Course / Year</span><p className="font-medium">{student.course}</p></div>
+              <div>
+                <span className="text-muted-foreground">Current Year of Study</span>
+                <p className="font-medium">{getStudentYearLabel(student)}</p>
+                {student.yearManualOverride ? (
+                  <p className="text-[11px] text-amber-600 mt-1">
+                    Manual override active{student.yearManualReason ? `: ${student.yearManualReason}` : ''}. Auto +1 after 10 Aug is paused.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Auto-advances +1 after every 10 August, and university fee for the new year is added to Fixed / Pending.
+                  </p>
+                )}
+              </div>
               <div><span className="text-muted-foreground">Session</span><p className="font-medium">{student.session}</p></div>
-              <div><span className="text-muted-foreground">Branch</span><p className="font-medium">{student.branch || student.branchName || '—'}</p></div>
+              <div><span className="text-muted-foreground">Branch</span><p className="font-medium">{displayText(student.branch || student.branchName)}</p></div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -256,20 +548,20 @@ export default function AdminViewStudent() {
             <Card className="border-l-4 border-l-primary">
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Fixed Fee</p>
-                <p className="text-2xl font-bold mt-1">{formatStudentAmount(student.totalFee, currency)}</p>
+                <p className="text-2xl font-bold mt-1">{formatStudentAmount(currency === 'INR' ? student.totalFee / DEFAULT_EXCHANGE_RATE : student.totalFee, currency === 'INR' ? 'USD' : currency)}</p>
               </CardContent>
             </Card>
             <Card className="border-l-4 border-l-emerald-500">
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Received</p>
-                <p className="text-2xl font-bold mt-1 text-emerald-600">{formatStudentAmount(student.paidFee, currency)}</p>
+                <p className="text-2xl font-bold mt-1 text-emerald-600">{formatStudentAmount(currency === 'INR' ? student.paidFee / DEFAULT_EXCHANGE_RATE : student.paidFee, currency === 'INR' ? 'USD' : currency)}</p>
               </CardContent>
             </Card>
             <Card className="border-l-4 border-l-amber-500">
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Pending</p>
                 <p className={`text-2xl font-bold mt-1 ${student.pendingFee < 0 ? 'text-blue-600' : 'text-amber-600'}`}>
-                  {formatStudentAmount(student.pendingFee, currency)}
+                  {formatStudentAmount(currency === 'INR' ? student.pendingFee / DEFAULT_EXCHANGE_RATE : student.pendingFee, currency === 'INR' ? 'USD' : currency)}
                 </p>
                 {student.pendingFee < 0 && (
                   <p className="text-[11px] text-blue-600 mt-1">Credit / excess received</p>
@@ -348,8 +640,7 @@ export default function AdminViewStudent() {
                       <TableHead>#</TableHead>
                       <TableHead>Date</TableHead>
                       <TableHead className="text-center">Rate</TableHead>
-                      <TableHead className="text-right">Amount ({currency})</TableHead>
-                      <TableHead className="text-right">INR</TableHead>
+                      <TableHead className="text-right">Amount (USD)</TableHead>
                       <TableHead>Mode</TableHead>
                       <TableHead>Retain By</TableHead>
                       <TableHead className="text-center">Proof</TableHead>
@@ -359,8 +650,7 @@ export default function AdminViewStudent() {
                   <TableBody>
                     {student.paymentHistory.map((pay, idx) => {
                       const rate = pay.exchangeRate || pay.rate || DEFAULT_EXCHANGE_RATE
-                      const usdAmt = pay.amountUsd ?? (currency === 'INR' ? 0 : pay.amount)
-                      const inrAmt = pay.inrAmount ?? (currency === 'INR' ? pay.amount : Math.round((usdAmt || 0) * rate))
+                      const usdAmt = pay.amountUsd ?? (currency === 'INR' ? (Number(pay.amount || 0) / rate) : pay.amount)
                       const instNo = pay.installmentNumber || pay.installmentNo || idx + 1
                       return (
                         <TableRow key={pay.id || `inst-${idx}`}>
@@ -377,29 +667,22 @@ export default function AdminViewStudent() {
                             ₹{Number(rate).toFixed(2)}/$
                           </TableCell>
                           <TableCell className="text-right font-semibold text-emerald-600 whitespace-nowrap">
-                            {currency === 'INR'
-                              ? formatINR(inrAmt || 0)
-                              : formatStudentAmount(usdAmt || 0, currency)}
+                            {formatStudentAmount(usdAmt || 0, 'USD')}
                           </TableCell>
-                          <TableCell className="text-right text-xs text-muted-foreground whitespace-nowrap">
-                            {formatINR(inrAmt || 0)}
-                          </TableCell>
-                          <TableCell className="text-xs font-medium whitespace-nowrap">{pay.mode}</TableCell>
+                          <TableCell className="text-xs font-medium whitespace-nowrap">{displayText(pay.mode)}</TableCell>
                           <TableCell className="text-xs text-muted-foreground max-w-[140px] truncate">
-                            {pay.retainBy || '—'}
+                            {displayText(pay.retainBy)}
                           </TableCell>
                           <TableCell className="text-center">
                             {pay.receiptUrl ? (
-                              <a
+                              <SecureFileLink
                                 href={pay.receiptUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                                fileName={`receipt-${pay.installmentNo || ''}.pdf`}
                                 className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline bg-primary/5 px-2 py-1 rounded border border-primary/20"
                               >
                                 <FileImage className="h-3 w-3" />
                                 View
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
+                              </SecureFileLink>
                             ) : (
                               <span className="text-muted-foreground text-xs">No proof</span>
                             )}
@@ -426,12 +709,11 @@ export default function AdminViewStudent() {
               </CardHeader>
               <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {proofs.map((pay, idx) => (
-                  <a
+                  <SecureFileLink
                     key={pay.id || idx}
-                    href={pay.receiptUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-start gap-3 rounded-lg border p-3 hover:bg-secondary/40 transition-colors"
+                    href={pay.receiptUrl || ''}
+                    fileName={`proof-${pay.installmentNo || idx + 1}.pdf`}
+                    className="flex items-start gap-3 rounded-lg border p-3 hover:bg-secondary/40 transition-colors text-left w-full"
                   >
                     <div className="h-10 w-10 rounded-md bg-primary/10 flex items-center justify-center shrink-0">
                       <FileImage className="h-5 w-5 text-primary" />
@@ -442,10 +724,10 @@ export default function AdminViewStudent() {
                       </p>
                       <p className="text-xs text-muted-foreground">{formatDate(pay.date)} · {pay.mode}</p>
                       <p className="text-xs text-primary mt-1 inline-flex items-center gap-1">
-                        Open attachment <ExternalLink className="h-3 w-3" />
+                        Open attachment
                       </p>
                     </div>
-                  </a>
+                  </SecureFileLink>
                 ))}
               </CardContent>
             </Card>
@@ -492,11 +774,59 @@ export default function AdminViewStudent() {
               <CardDescription>Passport and other uploaded documents</CardDescription>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
-              Document vault coming soon. Payment proofs are listed under the Fee Structure tab.
+              Document vault is not yet available. Uploaded payment proofs can be viewed under the Fee Structure tab. A dedicated document management system requires additional infrastructure configuration.
             </CardContent>
           </Card>
         </TabsContent>
       </Tabs>
+
+      <Dialog open={yearDialogOpen} onOpenChange={setYearDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Manual Year Change
+            </DialogTitle>
+            <DialogDescription>
+              Use this for fail/backlog holds, or to move a student up a year.
+              Increasing the year adds that year&apos;s university fee into Fixed / Pending and creates a year fee row.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
+              Alert: Changing year manually will stop auto progression until you click Resume Auto Year.
+            </div>
+            <div className="space-y-2">
+              <Label>Current Year of Study</Label>
+              <Select value={manualYear} onValueChange={setManualYear}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="1">1st Year</SelectItem>
+                  <SelectItem value="2">2nd Year</SelectItem>
+                  <SelectItem value="3">3rd Year</SelectItem>
+                  <SelectItem value="4">4th Year</SelectItem>
+                  <SelectItem value="5">5th Year</SelectItem>
+                  <SelectItem value="6">6th Year</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Reason</Label>
+              <Input
+                value={yearReason}
+                onChange={(e) => setYearReason(e.target.value)}
+                placeholder="e.g. Failed exams / backlog"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setYearDialogOpen(false)}>Cancel</Button>
+            <Button disabled={savingYear} onClick={() => void saveManualYear()}>
+              {savingYear ? 'Saving…' : 'Confirm Year Change'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

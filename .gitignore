@@ -29,4 +29,16 @@ dist-ssr
 .vercel
 ~$*
 *.xlsx
+*.csv
+*.xls
+!student-import-sample.csv
+*.zip
+_backup_db/
+scripts/_tmp-fix-msu.mjs
+
+# Private uploaded files (never commit student documents)
+storage/private-uploads/
+storage/test-private-uploads/
+storage/test-legacy-uploads/
+uploads/
 

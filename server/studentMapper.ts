@@ -6,124 +6,49 @@ import {
   normalizeFixed,
   normalizeReceived,
 } from './feeCalc.js'
+import {
+  normalizeInstallments,
+} from './feeModel.js'
+import {
+  calculateStudentFee,
+} from './feeCalculationService.js'
+import {
+  formatStudyYearLabel,
+  getEffectiveYearOfStudy,
+} from './academicYear.js'
+import { normalizeReceiptUrl } from './fileStorage.js'
+import { canonicalSdmId } from './sdmId.js'
 
 export function formatYearLabel(year: number | string | undefined): string {
-  const n = Number(year)
-  if (!n || Number.isNaN(n)) return typeof year === 'string' ? year : 'MBBS'
-  const ordinals = ['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year', '6th Year']
-  return ordinals[n - 1] || `${n}th Year`
-}
-
-function derivePaymentStatus(paid: number, pending: number): PaymentStatus {
-  if (pending <= 0 && paid > 0) return 'paid'
-  if (paid > 0 && pending > 0) return 'partial'
-  if (paid <= 0 && pending > 0) return 'pending'
-  return 'paid'
-}
-
-function mapInstallments(doc: Record<string, unknown>) {
-  const raw = (doc.installments || doc.paymentHistory || []) as Array<Record<string, unknown>>
-  const currency = normalizeCurrency(doc.currency)
-  return raw.map((inst, idx) => {
-    const rate = Number(inst.rate || inst.exchangeRate || 85.50)
-    let amountUsd = Number(inst.amountUsd)
-    let inrAmount = Number(inst.inrAmount)
-    const inputAmount = Number(inst.amount || 0)
-
-    if (currency === 'INR') {
-      if (!Number.isFinite(inrAmount) || inrAmount <= 0) {
-        inrAmount = Number.isFinite(inputAmount) ? inputAmount : 0
-      }
-      if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
-        amountUsd = rate > 1 && inrAmount > 0
-          ? Math.round((inrAmount / rate) * 100) / 100
-          : inrAmount
-      }
-    } else {
-      if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
-        // amount is student currency for USD/RUB — do not divide by rate
-        amountUsd = Number.isFinite(inputAmount) ? inputAmount : 0
-      }
-      if (!Number.isFinite(inrAmount) || inrAmount <= 0) {
-        inrAmount = rate > 1 ? Math.round(amountUsd * rate) : Math.round(amountUsd)
-      }
-    }
-
-    const dateVal = inst.date
-    const dateStr = dateVal instanceof Date
-      ? dateVal.toISOString().split('T')[0]
-      : String(dateVal || '')
-
-    return {
-      id: String(inst.id || `pay-${doc._id || doc.id}-${idx}`),
-      installmentNo: Number(inst.installmentNo || inst.installmentNumber || idx + 1),
-      installmentNumber: Number(inst.installmentNo || inst.installmentNumber || idx + 1),
-      date: dateStr,
-      rate,
-      exchangeRate: rate,
-      amount: currency === 'INR' ? inrAmount : amountUsd,
-      inrAmount,
-      amountUsd,
-      mode: String(inst.mode || 'Online'),
-      retainBy: String(inst.retainBy || ''),
-      status: (inst.status as 'success' | 'pending' | 'failed') || 'success',
-      receiptUrl: String(inst.receiptUrl || ''),
-    }
-  })
-}
-
-function deriveFeeTotals(doc: Record<string, unknown>, yearFees: Array<Record<string, unknown>>, paymentHistory: ReturnType<typeof mapInstallments>) {
-  const hostelFee = Number(doc.hostelFee || 0)
-  const messCharges = Number(doc.messCharges || 0)
-  let academicFee = Number(doc.academicFee || 0)
-
-  let fixed = normalizeFixed(doc.totalFee)
-  if (!fixed && yearFees.length > 0) {
-    const latest = yearFees[yearFees.length - 1]
-    fixed = normalizeFixed(latest.combinedFixed || latest.tuitionFixed || 0)
-  }
-  if (!fixed && (academicFee || hostelFee || messCharges)) {
-    fixed = normalizeFixed(academicFee + hostelFee + messCharges)
-  }
-  if (!academicFee && fixed) {
-    academicFee = Math.max(0, fixed - hostelFee - messCharges)
-  }
-
-  const successfulInstallments = paymentHistory.filter((p) => p.status === 'success' || !p.status)
-  const currency = normalizeCurrency(doc.currency)
-  const paidFromInstallments = successfulInstallments.reduce((sum, p) => {
-    if (currency === 'INR') return sum + (p.inrAmount || p.amount || 0)
-    return sum + (p.amountUsd || p.amount || 0)
-  }, 0)
-  const storedPaidFee = normalizeReceived(doc.paidFee)
-
-  // Installment ledger drives Received when present (keeps Pending in sync after fee updates)
-  const received = successfulInstallments.length > 0
-    ? normalizeReceived(paidFromInstallments)
-    : storedPaidFee
-
-  const fees = calculateFees(fixed, received)
-  const paymentStatus = derivePaymentStatusFromFees(fees.fixed, fees.received, fees.pending) as PaymentStatus
-
-  return {
-    paidFee: fees.received,
-    pendingFee: fees.pending,
-    totalFee: fees.fixed,
-    academicFee,
-    paymentStatus,
-  }
+  return formatStudyYearLabel(year)
 }
 
 export function mapDbStudentToFrontend(doc: Record<string, any>) {
   const yearFees = (doc.yearFees || []) as Array<Record<string, unknown>>
-  const paymentHistory = mapInstallments(doc)
-  const feeTotals = deriveFeeTotals(doc, yearFees, paymentHistory)
+  const paymentHistory = normalizeInstallments(
+    (doc.installments || doc.paymentHistory || []) as Array<Record<string, unknown>>,
+    normalizeCurrency(doc.currency),
+  ).map((inst) => ({
+    ...inst,
+    receiptUrl: normalizeReceiptUrl(inst.receiptUrl, (inst as { fileId?: string }).fileId),
+  }))
+  const feeSnapshot = calculateStudentFee(doc)
+  const feeTotals = {
+    fixed: feeSnapshot.totalDue,
+    received: feeSnapshot.paid,
+    pending: feeSnapshot.pending,
+    academicFee: feeSnapshot.academicFee,
+    paymentStatus: feeSnapshot.paymentStatus,
+    currency: feeSnapshot.currency,
+  }
+  const paymentStatus = feeSnapshot.paymentStatus
 
   const rawSdm = String(doc.sdmId || '')
-  const sdmId = rawSdm.startsWith('rus-sdm-') ? rawSdm : (rawSdm ? `rus-sdm-${rawSdm}` : '')
+  const sdmId = canonicalSdmId(rawSdm)
 
-  const yearOfStudy = doc.yearOfStudy || doc.currentYearOfStudy || doc.enrollmentYearOfStudy
-  const course = doc.course || (yearOfStudy ? formatYearLabel(yearOfStudy) : 'MBBS')
+  const effectiveYear = getEffectiveYearOfStudy(doc)
+  const yearLabel = formatYearLabel(effectiveYear)
+  const course = yearLabel
 
   const paidInUniv = doc.paidInUniversity || {
     '1stSem': doc.paidInUniv_1stSem,
@@ -137,8 +62,9 @@ export function mapDbStudentToFrontend(doc: Record<string, any>) {
     email: String(doc.email || `${rawSdm || 'student'}@ruseducation.in`),
     phone: String(doc.phone || doc.contact || ''),
     passportNumber: String(doc.passportNumber || ''),
-    university: String(doc.university || 'Mari State University'),
-    universityId: String(doc.universityId || 'mari-state-university'),
+    university: String(doc.university || ''),
+    universityId: String(doc.universityId || ''),
+    universityCode: String(doc.universityCode || ''),
     course,
     session: String(doc.session || ''),
     sessionId: String(doc.sessionId || doc.session || '2024-2030'),
@@ -156,10 +82,13 @@ export function mapDbStudentToFrontend(doc: Record<string, any>) {
     scholarship: Number(doc.scholarship || 0),
     discount: Number(doc.discount || 0),
     fine: Number(doc.fine || 0),
-    totalFee: feeTotals.totalFee,
-    paidFee: feeTotals.paidFee,
-    pendingFee: feeTotals.pendingFee,
-    paymentStatus: feeTotals.paymentStatus,
+    totalFee: feeTotals.fixed,
+    paidFee: feeTotals.received,
+    pendingFee: feeTotals.pending,
+    overdueFee: feeSnapshot.overdue,
+    upcomingFee: feeSnapshot.upcomingFee,
+    feeMode: feeSnapshot.feeMode,
+    paymentStatus,
     lastPaymentDate: doc.lastPaymentDate,
     nextDueDate: doc.nextDueDate || '2026-09-01T00:00:00Z',
     hostelBlock: doc.hostelBlock || '',
@@ -174,30 +103,83 @@ export function mapDbStudentToFrontend(doc: Record<string, any>) {
     motherPhone: doc.motherPhone || doc.mother?.phone || '',
     motherEmail: doc.motherEmail || doc.mother?.email || '',
     status: String(doc.status || 'Studying'),
-    enrollmentYearOfStudy: Number(doc.enrollmentYearOfStudy || yearOfStudy || 1),
-    currentYearOfStudy: Number(doc.currentYearOfStudy || yearOfStudy || 1),
+    enrollmentYearOfStudy: Number(doc.enrollmentYearOfStudy || 1),
+    currentYearOfStudy: effectiveYear,
+    yearManualOverride: doc.yearManualOverride != null ? Number(doc.yearManualOverride) : null,
+    yearManualReason: doc.yearManualReason ? String(doc.yearManualReason) : undefined,
     branchName: String(doc.branchName || doc.branch || ''),
     branch: String(doc.branch || doc.branchName || ''),
     counsellor: String(doc.counsellor || doc.agentName || ''),
     contactNumber: String(doc.contactNumber || doc.contact || doc.phone || ''),
     agentName: String(doc.agentName || doc.counsellor || ''),
-    currency: normalizeCurrency(doc.currency),
+    currency: feeTotals.currency,
     paidInUniversity: paidInUniv,
     remark: String(doc.remark || ''),
     srNo: String(doc.srNo || ''),
+    lastFeeReminderAt: doc.lastFeeReminderAt
+      ? new Date(doc.lastFeeReminderAt).toISOString()
+      : undefined,
+    passedOutAt: doc.passedOutAt ? new Date(doc.passedOutAt).toISOString() : undefined,
+    passoutReason: doc.passoutReason ? String(doc.passoutReason) as 'auto' | 'manual' : undefined,
+    passoutByAdminName: doc.passoutByAdminName ? String(doc.passoutByAdminName) : undefined,
     yearFees,
     feeRecords: doc.feeRecords || [],
     paymentHistory,
   }
 }
 
-export function mapFrontendToDb(data: Record<string, any>) {
-  const yearLabel = data.enrollmentYearOfStudy
-    ? formatYearLabel(data.enrollmentYearOfStudy)
-    : data.course
+function parseFlexibleNumber(value: unknown): number | undefined {
+  if (value == null || value === '') return undefined
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined
+  const text = String(value).replace(/,/g, '').trim()
+  if (!text || /included|optional|n\/?a|not available|approx/i.test(text)) return undefined
+  const match = text.match(/-?\d+(\.\d+)?/)
+  if (!match) return undefined
+  const n = Number(match[0])
+  return Number.isFinite(n) ? n : undefined
+}
 
-  return {
-    sdmId: data.sdmId,
+function omitUndefined<T extends Record<string, unknown>>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T
+}
+
+export function mapFrontendToDb(data: Record<string, any>) {
+  const enrollment = parseFlexibleNumber(data.enrollmentYearOfStudy)
+  const overrideProvided = Object.prototype.hasOwnProperty.call(data, 'yearManualOverride')
+  const hasManual =
+    overrideProvided &&
+    data.yearManualOverride !== undefined &&
+    data.yearManualOverride !== null &&
+    data.yearManualOverride !== '' &&
+    Number(data.yearManualOverride) > 0
+  const hasCurrentYear =
+    data.currentYearOfStudy !== undefined &&
+    data.currentYearOfStudy !== null &&
+    data.currentYearOfStudy !== ''
+
+  const effectiveYear = hasManual
+    ? Number(data.yearManualOverride)
+    : hasCurrentYear
+      ? Number(data.currentYearOfStudy)
+      : enrollment
+        ? getEffectiveYearOfStudy({
+            session: data.session || data.sessionId,
+            enrollmentYearOfStudy: enrollment,
+            currentYearOfStudy: data.currentYearOfStudy,
+            yearManualOverride: null,
+          })
+        : undefined
+
+  const yearLabel = effectiveYear != null ? formatYearLabel(effectiveYear) : undefined
+  const academicFee = parseFlexibleNumber(data.academicFee)
+  const hostelFee = parseFlexibleNumber(data.hostelFee)
+  const messCharges = parseFlexibleNumber(data.messCharges)
+  const otherCharges = parseFlexibleNumber(data.otherCharges)
+  const totalFee = parseFlexibleNumber(data.totalFee ?? data.packageTotal)
+  const paidFee = parseFlexibleNumber(data.paidFee)
+
+  return omitUndefined({
+    sdmId: data.sdmId ? canonicalSdmId(String(data.sdmId)) : data.sdmId,
     name: data.name,
     studentName: data.name,
     email: data.email,
@@ -211,20 +193,22 @@ export function mapFrontendToDb(data: Record<string, any>) {
     session: data.session,
     sessionId: data.sessionId,
     admissionType: data.admissionType,
-    mode: data.packageType,
-    packageType: data.packageType,
+    mode: data.packageType || data.mode,
+    packageType: data.packageType || data.mode,
     branch: data.branchName || data.branch,
     branchName: data.branchName || data.branch,
     counsellor: data.agentName || data.counsellor,
     agentName: data.agentName || data.counsellor,
     yearOfStudy: yearLabel,
-    course: yearLabel,
-    enrollmentYearOfStudy: data.enrollmentYearOfStudy,
-    currentYearOfStudy: data.enrollmentYearOfStudy,
-    university: data.university || 'Mari State University',
-    universityId: data.universityId || 'mari-state-university',
-    universityCode: 'MSU',
-    status: data.status || 'Studying',
+    course: yearLabel || data.course,
+    enrollmentYearOfStudy: enrollment,
+    currentYearOfStudy: hasCurrentYear || hasManual ? effectiveYear : undefined,
+    yearManualOverride: overrideProvided ? (hasManual ? Number(data.yearManualOverride) : null) : undefined,
+    yearManualReason: overrideProvided ? (hasManual ? (data.yearManualReason || '') : '') : undefined,
+    university: data.university,
+    universityId: data.universityId,
+    universityCode: data.universityCode,
+    status: data.status,
     father: {
       name: data.fatherName,
       phone: data.fatherPhone,
@@ -235,27 +219,35 @@ export function mapFrontendToDb(data: Record<string, any>) {
       phone: data.motherPhone,
       email: data.motherEmail,
     },
+    fatherName: data.fatherName,
+    fatherPhone: data.fatherPhone,
+    fatherEmail: data.fatherEmail,
+    motherName: data.motherName,
+    motherPhone: data.motherPhone,
+    motherEmail: data.motherEmail,
     guardianName: data.guardianName,
     guardianPhone: data.guardianPhone,
     guardianRelation: data.guardianRelation,
     hostelBlock: data.hostelBlock,
     hostelRoom: data.hostelRoom,
-    academicFee: Number(data.academicFee) || 0,
-    hostelFee: Number(data.hostelFee) || 0,
-    messCharges: Number(data.messCharges) || 0,
-    otherCharges: Number(data.otherCharges) || 0,
-    currency: normalizeCurrency(data.currency),
-    yearFees: data.yearFees || [],
-    installments: data.paymentHistory || data.installments || [],
-    paymentHistory: data.paymentHistory || data.installments || [],
-    totalFee: normalizeFixed(data.totalFee),
-    paidFee: normalizeReceived(data.paidFee),
-    pendingFee: calculateFees(data.totalFee, data.paidFee).pending,
-    paymentStatus: data.paymentStatus || derivePaymentStatusFromFees(
-      normalizeFixed(data.totalFee),
-      normalizeReceived(data.paidFee),
-      calculateFees(data.totalFee, data.paidFee).pending,
-    ),
+    academicFee,
+    hostelFee,
+    messCharges,
+    otherCharges,
+    currency: data.currency ? normalizeCurrency(data.currency) : undefined,
+    ...(Array.isArray(data.yearFees) ? { yearFees: data.yearFees } : {}),
+    ...(Array.isArray(data.paymentHistory) || Array.isArray(data.installments)
+      ? {
+          installments: data.paymentHistory || data.installments,
+          paymentHistory: data.paymentHistory || data.installments,
+        }
+      : {}),
+    totalFee: totalFee != null ? normalizeFixed(totalFee) : undefined,
+    paidFee: paidFee != null ? normalizeReceived(paidFee) : undefined,
+    pendingFee: totalFee != null && paidFee != null
+      ? calculateFees(totalFee, paidFee).pending
+      : undefined,
+    paymentStatus: data.paymentStatus,
     remark: data.remark || data.remarks,
-  }
+  })
 }

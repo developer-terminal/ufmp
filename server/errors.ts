@@ -1,5 +1,8 @@
 import type { NextFunction, Request, Response } from 'express'
+import multer from 'multer'
 import { ZodError } from 'zod'
+import { UploadRejectedError } from './uploadSecurity.js'
+import { uploadConfig } from './uploadConfig.js'
 
 export class AppError extends Error {
   constructor(
@@ -25,6 +28,20 @@ export function errorHandler(error: unknown, _req: Request, res: Response, _next
     return res.status(error.statusCode).json({ error: error.message, code: error.code })
   }
 
+  if (error instanceof UploadRejectedError) {
+    return res.status(error.status).json({ error: error.message, code: error.code })
+  }
+
+  if (error instanceof multer.MulterError) {
+    if (error.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({
+        error: `File exceeds maximum upload size of ${uploadConfig.maxBytes} bytes`,
+        code: 'UPLOAD_TOO_LARGE',
+      })
+    }
+    return res.status(400).json({ error: error.message, code: 'UPLOAD_FAILED' })
+  }
+
   if (error instanceof ZodError) {
     const firstIssue = error.issues[0]
     const detail = firstIssue ? `${firstIssue.path.join('.')}: ${firstIssue.message}` : 'Invalid request body'
@@ -41,5 +58,9 @@ export function errorHandler(error: unknown, _req: Request, res: Response, _next
 
   const message = error instanceof Error ? error.message : 'Internal server error'
   console.error('[api] unhandled error:', message, error)
-  return res.status(500).json({ error: 'Internal server error', code: 'INTERNAL_ERROR' })
+  const isProduction = process.env.NODE_ENV === 'production'
+  return res.status(500).json({
+    error: isProduction ? 'Internal server error' : message,
+    code: 'INTERNAL_ERROR',
+  })
 }

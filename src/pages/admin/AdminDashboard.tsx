@@ -1,179 +1,306 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Users, Clock, Wallet, BookOpen, Globe } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { Users, Wallet, Clock, BookOpen, Globe, RotateCcw, AlertOctagon, CalendarDays } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StatCard } from '@/components/common/StatCard'
+import { SplitStatCard } from '@/components/common/SplitStatCard'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { formatCurrency, formatDate, getYearLabel } from '@/utils/format'
-import { useApp } from '@/context/AppContext'
-import { useStudents } from '@/context/StudentContext'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { useUniversities } from '@/context/UniversityContext'
+import { useSessions } from '@/context/SessionContext'
+import { useStudentStats } from '@/hooks/useStudentStats'
+import { formatCurrency } from '@/utils/format'
+import { dashboardFeeCardProps, activeStudentCount, rusticatedStudentCaption } from '@/utils/dashboardFees'
+import { normalizeToReportingCurrency } from '@/utils/currencyConversion'
+import { FEE_COLOR } from '@/utils/feeColors'
+import { formatStudyYearLabel, getCurrentAdmissionSessionName, getNowInIst } from '@/utils/academicYear'
+import { SESSION_DURATION_YEARS, SESSIONS } from '@/constants'
+import { cn } from '@/utils/cn'
+
+const STUDY_YEARS = [1, 2, 3, 4, 5, 6]
+
+function FeeAmountWithCount({
+  amount,
+  count,
+  amountClassName,
+  href,
+}: {
+  amount: number
+  count: number
+  amountClassName: string
+  href?: string
+}) {
+  const body = (
+    <div className="text-center">
+      <div className={cn('text-sm font-semibold whitespace-nowrap', amountClassName)}>
+        {formatCurrency(amount)}
+      </div>
+      <div className="text-[11px] italic text-muted-foreground whitespace-nowrap mt-0.5">
+        ({count.toLocaleString()} student{count === 1 ? '' : 's'})
+      </div>
+    </div>
+  )
+  if (!href) return body
+  return (
+    <Link to={href} className="block hover:opacity-80 transition-opacity">
+      {body}
+    </Link>
+  )
+}
 
 export default function AdminDashboard() {
-  const { activities } = useApp()
-  const { students: liveStudents } = useStudents()
+  const { catalogUniversities } = useUniversities()
+  const { sessions } = useSessions()
 
-  const adminStudents = useMemo(() => {
-    return liveStudents.filter((s) => !s.adminId || s.adminId === 'admin-1')
-  }, [liveStudents])
+  const defaultSession = useMemo(
+    () => getCurrentAdmissionSessionName(getNowInIst(), SESSION_DURATION_YEARS),
+    [],
+  )
 
-  const adminStats = useMemo(() => {
-    const totalStudents = adminStudents.length
+  const [selectedCountry, setSelectedCountry] = useState('all')
+  const [selectedSession, setSelectedSession] = useState('all')
+  const [overviewYear, setOverviewYear] = useState('all')
+  const [visibleCount, setVisibleCount] = useState(10)
 
-    // Split pending fees by currency
-    const pendingUSD = adminStudents
-      .filter(st => st.pendingFee > 0 && (st.currency || 'USD').toUpperCase() === 'USD')
-      .reduce((sum, st) => sum + st.pendingFee, 0)
-    const pendingINR = adminStudents
-      .filter(st => st.pendingFee > 0 && (st.currency || '').toUpperCase() === 'INR')
-      .reduce((sum, st) => sum + st.pendingFee, 0)
-    const pendingFees = pendingUSD + pendingINR
+  const { stats, loading: statsLoading } = useStudentStats({
+    session: selectedSession,
+    year: overviewYear,
+  })
 
-    // Total fixed fee split by currency
-    const totalFixed = adminStudents.reduce((sum, st) => sum + Math.abs(st.totalFee || 0), 0)
-    const fixedUSD = adminStudents
-      .filter(st => (st.currency || 'USD').toUpperCase() === 'USD')
-      .reduce((sum, st) => sum + Math.abs(st.totalFee || 0), 0)
-    const fixedINR = adminStudents
-      .filter(st => (st.currency || '').toUpperCase() === 'INR')
-      .reduce((sum, st) => sum + Math.abs(st.totalFee || 0), 0)
+  const activeCatalogUniversities = useMemo(
+    () =>
+      catalogUniversities
+        .filter((item) => item.status !== 'inactive')
+        .sort((a, b) => a.name.trim().localeCompare(b.name.trim(), 'en', { sensitivity: 'base', numeric: true })),
+    [catalogUniversities],
+  )
 
-    const totalExcess = adminStudents.reduce((sum, st) => sum + (st.pendingFee < 0 ? Math.abs(st.pendingFee) : 0), 0)
-    const totalCollection = adminStudents.reduce((sum, st) => sum + st.paidFee, 0)
+  const totalCountries = useMemo(
+    () => new Set(activeCatalogUniversities.map((item) => item.location).filter(Boolean)).size,
+    [activeCatalogUniversities],
+  )
 
-    const todayStr = new Date().toISOString().split('T')[0]
-    const todayCollection = adminStudents.reduce((sum, st) => {
-      const todayPayments = (st.paymentHistory || []).filter((p) => p.date && p.date.startsWith(todayStr))
-      return sum + todayPayments.reduce((pSum, p) => pSum + p.amount, 0)
-    }, 0)
+  const universityCount = activeCatalogUniversities.length
 
-    return {
-      totalStudents,
-      pendingFees,
-      pendingUSD,
-      pendingINR,
-      totalFixed,
-      fixedUSD,
-      fixedINR,
-      totalExcess,
-      totalCollection,
-      todayCollection,
-    }
-  }, [adminStudents])
+  const sessionOptions = useMemo(() => {
+    return Array.from(new Set([
+      defaultSession,
+      ...sessions.map((item) => item.name),
+      ...SESSIONS.map((item) => item.name),
+      ...stats.sessions,
+    ].filter(Boolean))).sort((a, b) => b.localeCompare(a))
+  }, [defaultSession, sessions, stats.sessions])
 
-  const [selectedCountry, setSelectedCountry] = useState<string>('Russia')
-  const [visibleCount, setVisibleCount] = useState<number>(10)
+  const pendingOtherUsd = Math.max(
+    0,
+    (stats.normalizedUsd?.pendingOutstanding ?? normalizeToReportingCurrency(stats.pending, 'USD'))
+      - normalizeToReportingCurrency(stats.feeBreakdown.pending.tuition, 'USD')
+      - normalizeToReportingCurrency(stats.feeBreakdown.pending.hostel, 'USD')
+      - normalizeToReportingCurrency(stats.feeBreakdown.pending.mess, 'USD'),
+  )
+
+  const totalFeeCard = dashboardFeeCardProps(stats.fixed, stats.feeBreakdown.fixed)
+  const receivedFeeCard = dashboardFeeCardProps(stats.paid, stats.feeBreakdown.paid)
+  const pendingFeeCard = dashboardFeeCardProps(
+    stats.pending,
+    stats.feeBreakdown.pending,
+    pendingOtherUsd,
+  )
+  const usd = stats.normalizedUsd
+  const rusticatedCount = stats.rusticatedCount || 0
+  const studentsCount = activeStudentCount(stats.totalStudents, rusticatedCount)
+
+  const overviewFiltersActive =
+    selectedCountry !== 'all' || selectedSession !== 'all' || overviewYear !== 'all'
+
+  const resetOverviewFilters = () => {
+    setSelectedCountry('all')
+    setSelectedSession('all')
+    setOverviewYear('all')
+    setVisibleCount(10)
+  }
+
+  const sessionLabel = selectedSession === 'all' ? 'All sessions' : selectedSession
+
+  const studentsSubtitle = selectedSession === 'all'
+    ? 'Across all universities & sessions'
+    : `Session ${selectedSession}`
 
   const universitySummary = useMemo(() => {
-    const groups: Record<
-      string,
-      {
-        university: string
-        session: string
-        pendingCount: number
-        pendingAmount: number
-        paidCount: number
-        paidAmount: number
-        country: string
-      }
-    > = {}
+    const statsByUniversity = new Map(
+      stats.byUniversity.map((row) => [row.university.toLowerCase(), row]),
+    )
 
-    adminStudents.forEach((st) => {
-      // Attribute existing universities dynamically
-      const country = st.university === 'Lincoln American University' ? 'Guyana' : 'Russia'
-      if (selectedCountry !== 'all' && country !== selectedCountry) return
-
-      const key = `${st.university}-${st.session}`
-      if (!groups[key]) {
-        groups[key] = {
-          university: st.university,
-          session: st.session || '—',
-          pendingCount: 0,
-          pendingAmount: 0,
-          paidCount: 0,
-          paidAmount: 0,
-          country,
+    return activeCatalogUniversities
+      .map((uni) => {
+        const row =
+          statsByUniversity.get(uni.name.toLowerCase()) ||
+          statsByUniversity.get(uni.code.toLowerCase())
+        return {
+          university: uni.name,
+          totalCount: row?.totalStudents || 0,
+          pendingCount: row?.pendingCount || 0,
+          overdueCount: row?.overdueCount || 0,
+          pendingAmount: row?.pendingAmount || 0,
+          paidCount: row?.paidCount || 0,
+          excessCount: row?.excessCount || 0,
+          collectedAmount: row?.collectedAmount || 0,
+          excessAmount: row?.excessAmount || 0,
+          overdueAmount: row?.overdueAmount || 0,
+          fixedAmount: row?.fixedAmount || 0,
+          country: uni.location,
         }
-      }
+      })
+      .filter((row) => selectedCountry === 'all' || row.country === selectedCountry)
+      .sort((a, b) =>
+        a.university.trim().localeCompare(b.university.trim(), 'en', { sensitivity: 'base', numeric: true }),
+      )
+  }, [activeCatalogUniversities, stats.byUniversity, selectedCountry])
 
-      if (st.pendingFee > 0) {
-        groups[key].pendingCount++
-        groups[key].pendingAmount += st.pendingFee
-      } else if (st.pendingFee <= 0 && st.totalFee > 0) {
-        groups[key].paidCount++
-        groups[key].paidAmount += st.paidFee || 0
-      }
-    })
-
-    return Object.values(groups).sort((a, b) => a.university.localeCompare(b.university))
-  }, [adminStudents, selectedCountry])
+  const studentsHref = (row: { university: string }, extra?: Record<string, string>) => {
+    const params = new URLSearchParams()
+    params.set('university', row.university)
+    if (selectedSession !== 'all') params.set('session', selectedSession)
+    if (overviewYear !== 'all') params.set('year', overviewYear)
+    Object.entries(extra || {}).forEach(([key, value]) => params.set(key, value))
+    return `/admin/students?${params.toString()}`
+  }
 
   return (
     <div className="space-y-6">
       <Breadcrumb items={[{ label: 'Dashboard' }]} />
-      <div>
-        <h1 className="text-2xl font-bold">Admin Dashboard</h1>
-        <p className="text-muted-foreground">Overview of your assigned students</p>
-      </div>
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+      >
+        <div>
+          <h1 className="text-2xl font-bold">Admin Dashboard</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            {sessionLabel} · {studentsCount.toLocaleString()} students in view
+          </p>
+        </div>
+        <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
+          <Label className="text-xs text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+            <CalendarDays className="h-3.5 w-3.5" />
+            Admission Session
+          </Label>
+          <Select
+            value={selectedSession}
+            onValueChange={(v) => { setSelectedSession(v); setVisibleCount(10) }}
+          >
+            <SelectTrigger className="w-full sm:w-[220px] h-9 font-medium">
+              <SelectValue placeholder="Select session" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All sessions</SelectItem>
+              {sessionOptions.map((name) => (
+                <SelectItem key={name} value={name}>{name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </motion.div>
 
+      {/* Row 1 — Countries/Universities · Students · Total Due Fees */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <SplitStatCard
+          leftLabel="Countries"
+          leftValue={totalCountries.toLocaleString()}
+          rightLabel="Universities"
+          rightValue={universityCount.toLocaleString()}
+          icon={Globe}
+        />
         <Link to="/admin/students" className="block transition-transform hover:-translate-y-0.5">
-          <StatCard title="Total Students" value={adminStats.totalStudents} icon={Users} variant="primary" />
-        </Link>
-        <Link to="/admin/students?filter=pending" className="block transition-transform hover:-translate-y-0.5">
           <StatCard
-            title="Pending Fee (USD)"
-            value={`$${adminStats.pendingUSD.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`}
-            icon={Clock}
-            variant="warning"
-          />
-        </Link>
-        <Link to="/admin/students?filter=pending" className="block transition-transform hover:-translate-y-0.5">
-          <StatCard
-            title="Pending Fee (INR)"
-            value={adminStats.pendingINR > 0 ? `₹${adminStats.pendingINR.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}` : '—'}
-            icon={Clock}
-            variant="warning"
+            title="Students"
+            value={studentsCount.toLocaleString()}
+            subtitle={studentsSubtitle}
+            caption={rusticatedStudentCaption(rusticatedCount)}
+            icon={Users}
+            variant="primary"
           />
         </Link>
         <Link to="/admin/reports" className="block transition-transform hover:-translate-y-0.5">
-          <StatCard title="Total Collection" value={formatCurrency(adminStats.totalCollection)} icon={Wallet} variant="success" />
+          <SplitStatCard
+            title="Total Due Fees"
+            leftLabel="Current Year Due"
+            leftValue={totalFeeCard.value}
+            rightLabel="6-Year / Package"
+            rightValue={formatCurrency(stats.programFeeUsd || 0)}
+            icon={BookOpen}
+            variant="info"
+            compactValues
+            breakdown={totalFeeCard.breakdown}
+          />
         </Link>
-        <Link to="/admin/students?filter=excess" className="block transition-transform hover:-translate-y-0.5">
-          <StatCard title="Excess Amount" value={formatCurrency(adminStats.totalExcess)} icon={Wallet} variant="primary" />
-        </Link>
-        <StatCard
-          title="Total Fixed Fee"
-          value={`$${adminStats.fixedUSD.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`}
-          subtitle={adminStats.fixedINR > 0 ? `+ ₹${adminStats.fixedINR.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} INR` : undefined}
-          icon={BookOpen}
-          variant="primary"
-        />
       </div>
 
-      {/* ── University Summary Section ── */}
+      {/* Row 2 — Received · Pending · Overdue */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Link to="/admin/students?filter=paid" className="block transition-transform hover:-translate-y-0.5">
+          <StatCard
+            title="Received Fees"
+            value={receivedFeeCard.value}
+            breakdown={receivedFeeCard.breakdown}
+            icon={Wallet}
+            variant="success"
+          />
+        </Link>
+        <Link to="/admin/students?filter=pending" className="block transition-transform hover:-translate-y-0.5">
+          <StatCard
+            title="Pending Fees"
+            value={pendingFeeCard.value}
+            breakdown={pendingFeeCard.breakdown}
+            icon={Clock}
+            variant="danger"
+          />
+        </Link>
+        <Link to="/admin/students?filter=overdue" className="block transition-transform hover:-translate-y-0.5">
+          <StatCard
+            title="Overdue"
+            value={formatCurrency(usd?.overdue ?? normalizeToReportingCurrency(stats.overdue, 'USD'))}
+            subtitle={`${stats.overdueCount.toLocaleString()} student${stats.overdueCount === 1 ? '' : 's'} · pending + this year's fee for year-wise`}
+            icon={AlertOctagon}
+            variant="warning"
+          />
+        </Link>
+      </div>
+
+      {/* University Wise Overview */}
       <Card className="border border-slate-100 dark:border-slate-800/80 shadow-sm">
         <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b">
           <div>
             <CardTitle className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
               <Globe className="h-5 w-5 text-indigo-500" />
-              University Wise Overview
+              University Report (Year-Wise)
             </CardTitle>
-            <CardDescription className="text-xs text-muted-foreground mt-1">
-              Live statistics grouped by university and academic session
-            </CardDescription>
+              <CardDescription className="text-xs text-muted-foreground mt-1">
+                One row per university. Amount with student count below. Stack: Total → Pending → Paid → Overdue → Excess. Session / Year filters narrow totals; click a fee cell to open matching students.
+              </CardDescription>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-muted-foreground whitespace-nowrap uppercase tracking-wider">Select Country:</span>
-            <Select value={selectedCountry} onValueChange={(v) => { setSelectedCountry(v); setVisibleCount(10); }}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={selectedCountry}
+              onValueChange={(v) => { setSelectedCountry(v); setVisibleCount(10) }}
+            >
               <SelectTrigger className="w-40 h-9 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Countries</SelectItem>
+                <SelectItem value="all">All countries</SelectItem>
                 <SelectItem value="Russia">Russia</SelectItem>
                 <SelectItem value="Guyana">Guyana</SelectItem>
               </SelectContent>
             </Select>
+            {overviewFiltersActive && (
+              <Button variant="ghost" size="sm" className="h-8 gap-1.5" onClick={resetOverviewFilters}>
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </Button>
+            )}
           </div>
         </CardHeader>
         <CardContent className="p-0">
@@ -182,44 +309,101 @@ export default function AdminDashboard() {
               <TableHeader>
                 <TableRow className="bg-slate-50/50 dark:bg-slate-900/30">
                   <TableHead className="font-semibold text-slate-700 dark:text-slate-300">University Name</TableHead>
-                  <TableHead className="font-semibold text-slate-700 dark:text-slate-300 text-center">Total Students, Count of pending amount</TableHead>
-                  <TableHead className="font-semibold text-slate-700 dark:text-slate-300 text-center">Total Students, Count of Paid Amount</TableHead>
                   <TableHead className="font-semibold text-slate-700 dark:text-slate-300">Session</TableHead>
                   <TableHead className="font-semibold text-slate-700 dark:text-slate-300 text-center">Year of Study</TableHead>
+                  <TableHead className={cn('font-semibold text-center min-w-[7.5rem]', FEE_COLOR.total)}>Total</TableHead>
+                  <TableHead className={cn('font-semibold text-center min-w-[7.5rem]', FEE_COLOR.pending)}>Pending</TableHead>
+                  <TableHead className={cn('font-semibold text-center min-w-[7.5rem]', FEE_COLOR.received)}>Paid</TableHead>
+                  <TableHead className={cn('font-semibold text-center min-w-[7.5rem]', FEE_COLOR.overdue)}>Overdue</TableHead>
+                  <TableHead className="font-semibold text-sky-700 dark:text-sky-400 text-center min-w-[7.5rem]">Excess</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {universitySummary.length === 0 ? (
+                {statsLoading ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center py-8 text-muted-foreground text-sm">
-                      No records found for the selected country filter.
+                    <TableCell colSpan={8} className="text-center py-8 text-muted-foreground text-sm">
+                      Loading overview…
+                    </TableCell>
+                  </TableRow>
+                ) : universitySummary.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="text-center py-8 text-muted-foreground text-sm">
+                      No records found for the selected filters.
                     </TableCell>
                   </TableRow>
                 ) : (
-                  universitySummary.slice(0, visibleCount).map((row, idx) => (
-                    <TableRow key={`${row.university}-${row.session}-${idx}`} className="hover:bg-slate-50/50 dark:hover:bg-slate-900/10">
+                  universitySummary.slice(0, visibleCount).map((row) => (
+                    <TableRow key={row.university} className="hover:bg-slate-50/50 dark:hover:bg-slate-900/10">
                       <TableCell className="font-semibold text-slate-800 dark:text-slate-200">{row.university}</TableCell>
-                      <TableCell className="text-center">
-                        <Link
-                          to={`/admin/students?university=${encodeURIComponent(row.university)}&session=${encodeURIComponent(row.session)}&filter=pending`}
-                          className="inline-flex items-center justify-center px-3 py-1.5 text-xs font-semibold rounded-full bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 dark:bg-amber-500/20 dark:text-amber-400 border border-amber-500/10 hover:border-amber-500/30 transition-all duration-200"
-                        >
-                          {row.pendingCount} | {formatCurrency(row.pendingAmount)}
-                        </Link>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <Link
-                          to={`/admin/students?university=${encodeURIComponent(row.university)}&session=${encodeURIComponent(row.session)}&filter=paid`}
-                          className="inline-flex items-center justify-center px-3 py-1.5 text-xs font-semibold rounded-full bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-500/10 hover:border-emerald-500/30 transition-all duration-200"
-                        >
-                          {row.paidCount} | {formatCurrency(row.paidAmount)}
-                        </Link>
-                      </TableCell>
-                      <TableCell className="text-slate-600 dark:text-slate-400 font-medium">{row.session}</TableCell>
-                      <TableCell className="text-center">
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 whitespace-nowrap">
-                          {getYearLabel(row.session)}
+                      <TableCell className="whitespace-nowrap">
+                        <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                          {sessionLabel}
                         </span>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <Select
+                          value={overviewYear}
+                          onValueChange={(v) => { setOverviewYear(v); setVisibleCount(10) }}
+                        >
+                          <SelectTrigger
+                            className={cn(
+                              'h-auto w-auto min-w-0 mx-auto border-0 px-2.5 py-1 text-[11px] font-bold shadow-none',
+                              'rounded-full bg-indigo-100 text-indigo-700 hover:bg-indigo-200',
+                              'dark:bg-indigo-950/40 dark:text-indigo-300 dark:hover:bg-indigo-950/60',
+                              'focus:ring-0 focus:ring-offset-0 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:opacity-70',
+                            )}
+                          >
+                            <SelectValue>
+                              {overviewYear === 'all' ? 'All years' : formatStudyYearLabel(Number(overviewYear))}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="all">All years</SelectItem>
+                            {STUDY_YEARS.map((value) => (
+                              <SelectItem key={value} value={String(value)}>{formatStudyYearLabel(value)}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </TableCell>
+                      <TableCell className="align-middle">
+                        <FeeAmountWithCount
+                          amount={row.fixedAmount}
+                          count={row.totalCount}
+                          amountClassName={FEE_COLOR.total}
+                          href={studentsHref(row)}
+                        />
+                      </TableCell>
+                      <TableCell className="align-middle">
+                        <FeeAmountWithCount
+                          amount={row.pendingAmount}
+                          count={row.pendingCount}
+                          amountClassName={FEE_COLOR.pending}
+                          href={studentsHref(row, { filter: 'pending' })}
+                        />
+                      </TableCell>
+                      <TableCell className="align-middle">
+                        <FeeAmountWithCount
+                          amount={row.collectedAmount}
+                          count={row.paidCount}
+                          amountClassName={FEE_COLOR.received}
+                          href={studentsHref(row, { filter: 'paid' })}
+                        />
+                      </TableCell>
+                      <TableCell className="align-middle">
+                        <FeeAmountWithCount
+                          amount={row.overdueAmount}
+                          count={row.overdueCount}
+                          amountClassName={FEE_COLOR.overdue}
+                          href={studentsHref(row, { filter: 'overdue' })}
+                        />
+                      </TableCell>
+                      <TableCell className="align-middle">
+                        <FeeAmountWithCount
+                          amount={row.excessAmount}
+                          count={row.excessCount}
+                          amountClassName="text-sky-700 dark:text-sky-400"
+                          href={studentsHref(row, { filter: 'excess' })}
+                        />
                       </TableCell>
                     </TableRow>
                   ))
@@ -237,27 +421,6 @@ export default function AdminDashboard() {
               </button>
             </div>
           )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-base">Recent Activities</CardTitle>
-          <Link to="/admin/students" className="text-sm text-primary hover:underline">View all students</Link>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            {activities.map((a) => (
-              <div key={a.id} className="flex items-start gap-3 pb-4 border-b last:border-0 last:pb-0">
-                <div className="mt-1 h-2 w-2 rounded-full bg-primary shrink-0" />
-                <div className="flex-1">
-                  <p className="text-sm font-medium">{a.action}</p>
-                  <p className="text-xs text-muted-foreground">{a.description}</p>
-                </div>
-                <span className="text-xs text-muted-foreground whitespace-nowrap">{formatDate(a.timestamp)}</span>
-              </div>
-            ))}
-          </div>
         </CardContent>
       </Card>
     </div>
