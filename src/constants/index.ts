@@ -64,7 +64,6 @@ export const UNIVERSITY_NAV: NavItem[] = [
 
 export const ADMIN_NAV: NavItem[] = [
   { title: 'Dashboard', href: '/admin', icon: 'LayoutDashboard' },
-  { title: 'Master Data', href: '/admin/master-data', icon: 'Database' },
   {
     title: 'Students',
     href: '/admin/students',
