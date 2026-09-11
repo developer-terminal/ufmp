@@ -41,4 +41,4 @@ storage/private-uploads/
 storage/test-private-uploads/
 storage/test-legacy-uploads/
 uploads/
-
+server/seed/backups/

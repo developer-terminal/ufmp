@@ -144,6 +144,24 @@ describe('Phase 3 import parsing', () => {
     assert.equal(parsed.warnings.some((w) => w.message.includes('Pending')), true)
   })
 
+  it('treats a negative Fixed column as a positive due amount without changing Received', () => {
+    const parsed = validateSpreadsheetRows(sheet([
+      studentRow({
+        name: 'Neg Fixed',
+        sdmId: '99001',
+        email: 'negfixed@test.local',
+        fixed: -1,
+        received: 2,
+        pending: 1,
+      }),
+    ]), { universityCode: 'MARSU' })
+    assert.equal(parsed.valid.length, 1)
+    assert.equal(parsed.valid[0].fees.fixed, 1)
+    assert.equal(parsed.valid[0].fees.received, 2)
+    assert.equal(parsed.valid[0].fees.pending, -1)
+    assert.equal(parsed.warnings.some((w) => w.message.includes('Fixed -1 treated as 1')), true)
+  })
+
   it('applies selected university, session, and year to every row', () => {
     const parsed = validateSpreadsheetRows(sheet([
       studentRow({

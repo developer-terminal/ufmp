@@ -7,11 +7,12 @@ import {
   normalizeReceived,
 } from './feeCalc.js'
 import {
-  normalizeInstallments,
-} from './feeModel.js'
-import {
   calculateStudentFee,
 } from './feeCalculationService.js'
+import {
+  normalizeInstallments,
+  storedFeeTotals,
+} from './feeModel.js'
 import {
   formatStudyYearLabel,
   getEffectiveYearOfStudy,
@@ -25,21 +26,23 @@ export function formatYearLabel(year: number | string | undefined): string {
 
 export function mapDbStudentToFrontend(doc: Record<string, any>) {
   const yearFees = (doc.yearFees || []) as Array<Record<string, unknown>>
+  const stored = storedFeeTotals(doc)
   const paymentHistory = normalizeInstallments(
     (doc.installments || doc.paymentHistory || []) as Array<Record<string, unknown>>,
     normalizeCurrency(doc.currency),
+    { totalDue: stored.fixed },
   ).map((inst) => ({
     ...inst,
     receiptUrl: normalizeReceiptUrl(inst.receiptUrl, (inst as { fileId?: string }).fileId),
   }))
   const feeSnapshot = calculateStudentFee(doc)
   const feeTotals = {
-    fixed: feeSnapshot.totalDue,
-    received: feeSnapshot.paid,
-    pending: feeSnapshot.pending,
-    academicFee: feeSnapshot.academicFee,
-    paymentStatus: feeSnapshot.paymentStatus,
-    currency: feeSnapshot.currency,
+    fixed: stored.fixed,
+    received: stored.received,
+    pending: stored.pending,
+    academicFee: stored.academicFee || feeSnapshot.academicFee,
+    paymentStatus: stored.paymentStatus,
+    currency: stored.currency,
   }
   const paymentStatus = feeSnapshot.paymentStatus
 

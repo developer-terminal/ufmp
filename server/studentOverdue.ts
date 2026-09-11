@@ -4,6 +4,7 @@
 import { calculateOverdue, isOneTimePackage } from './feeCalculationService.js'
 import type { UniversityYearCatalog } from './feeCalculationService.js'
 import { getBillingAcademicYearLabel, hasPassedYearRollover } from './academicYear.js'
+import { mongoUsdFactorExpr } from './exchangeRates.js'
 
 export function computeStudentOverdueFee(
   doc: Record<string, unknown>,
@@ -294,13 +295,13 @@ function catalogYearsThroughUsdExpr() {
 
 function billedUsdExpr() {
   return {
-    $multiply: [{ $ifNull: ['$totalFee', 0] }, { $ifNull: ['$_usdFactor', 1] }],
+    $multiply: [{ $ifNull: ['$totalFee', 0] }, mongoUsdFactorExpr()],
   }
 }
 
 function academicFallbackUsdExpr() {
   return {
-    $multiply: [{ $ifNull: ['$academicFee', 0] }, { $ifNull: ['$_usdFactor', 1] }],
+    $multiply: [{ $ifNull: ['$academicFee', 0] }, mongoUsdFactorExpr()],
   }
 }
 
@@ -393,13 +394,16 @@ export function studentProgramFeeUsdExpr() {
   }
 }
 
-/** Current Year Due = catalog fee for the student's current study year only. */
+/**
+ * Current Year Due = catalog fee for the student's current study year only.
+ * When no catalog year exists, convert the student's billed totalFee (INR/RUB → USD).
+ */
 export function studentCurrentDueUsdExpr() {
   return {
     $let: {
       vars: {
         currentYearUsd: currentYearCatalogUsdExpr(),
-        fallbackUsd: academicFallbackUsdExpr(),
+        fallbackUsd: billedUsdExpr(),
       },
       in: {
         $cond: [{ $gt: ['$$currentYearUsd', 0] }, '$$currentYearUsd', '$$fallbackUsd'],

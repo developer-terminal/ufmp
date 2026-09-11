@@ -8,6 +8,7 @@ import {
 } from './feeCalc.js'
 import { resolveYearOfStudy } from './importYear.js'
 import { getUniversityByCode, resolveUniversity, type UniversityCatalogEntry } from './importUniversities.js'
+import { convertSheetInstallmentToUsd } from './feeModel.js'
 
 export type ImportWarning = { excelRow: number; message: string }
 export type ImportIssue = {
@@ -290,7 +291,6 @@ function parseInstallments(row: unknown[], header: string[]): Array<Record<strin
       if ('error' in parsed) return { error: `Invalid installment ${n} amount` }
       if ('value' in parsed) {
         current.amount = parsed.value
-        current.amountUsd = parsed.value
       }
     } else if (field === 'date') {
       current.date = raw
@@ -311,6 +311,7 @@ function parseInstallments(row: unknown[], header: string[]): Array<Record<strin
     byNo.set(n, current)
   }
   return [...byNo.values()].filter((item) => Number(item.amount || item.amountUsd || 0) > 0)
+    .map((item) => convertSheetInstallmentToUsd(item))
 }
 
 export type ValidateSpreadsheetOptions = {
@@ -439,7 +440,8 @@ export function validateSpreadsheetRows(
       continue
     }
 
-    const fixed = 'value' in fixedCell ? fixedCell.value : 0
+    const rawFixed = 'value' in fixedCell ? fixedCell.value : 0
+    const fixed = Math.abs(Math.round(rawFixed))
     const received = 'value' in receivedCell ? receivedCell.value : 0
     if (received < 0) {
       invalidRows.push({ excelRow, reason: 'Received cannot be negative', studentName, sdmId })
@@ -448,6 +450,9 @@ export function validateSpreadsheetRows(
 
     const fees = calculateFees(fixed, received)
     const rowWarnings: string[] = []
+    if (rawFixed < 0) {
+      rowWarnings.push(`Fixed ${rawFixed} treated as ${fixed}`)
+    }
     if ('value' in pendingCell && pendingCell.value !== fees.pending) {
       rowWarnings.push(`Pending ${pendingCell.value} does not match Fixed-Received ${fees.pending}; using calculated pending`)
     }

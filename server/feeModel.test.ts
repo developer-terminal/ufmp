@@ -5,6 +5,7 @@ import {
   calcPaidFromInstallments,
   computeStudentFeeTotals,
   feesAreConsistent,
+  convertSheetInstallmentToUsd,
   normalizeInstallments,
   reconcileStudentFees,
   storedFeeTotals,
@@ -102,5 +103,74 @@ describe('Phase 5 fee model', () => {
     assert.equal(patch.totalFee, 800)
     assert.equal(patch.paidFee, 200)
     assert.equal(patch.pendingFee, 600)
+  })
+
+  it('converts INR installment amounts using the row conversion rate', () => {
+    const installments = normalizeInstallments([
+      {
+        installmentNo: 1,
+        amount: 191500,
+        amountUsd: 191500,
+        inrAmount: 18671250,
+        rate: 97.5,
+        status: 'success',
+      },
+    ], 'USD')
+    assert.equal(installments[0].inrAmount, 191500)
+    assert.equal(installments[0].amountUsd, 1964.1)
+    assert.equal(calcPaidFromInstallments(installments, 'USD'), 1964.1)
+
+    const totals = computeStudentFeeTotals({
+      totalFee: 2020,
+      paidFee: 1965,
+      currency: 'USD',
+      installments: [{
+        installmentNo: 1,
+        amount: 191500,
+        amountUsd: 191500,
+        rate: 97.5,
+        status: 'success',
+      }],
+    })
+    assert.equal(totals.received, 1964)
+    assert.equal(totals.pending, 56)
+
+    const usdNative = normalizeInstallments([
+      { installmentNo: 1, amount: 1965, amountUsd: 1965, rate: 97.5, status: 'success' },
+    ], 'USD')
+    assert.equal(usdNative[0].amountUsd, 1965)
+
+    const smallerInr = normalizeInstallments([
+      { installmentNo: 1, amount: 49002.6, amountUsd: 49002.6, rate: 98, status: 'success' },
+    ], 'USD', { totalDue: 5000 })
+    assert.equal(smallerInr[0].amountUsd, 500.03)
+
+    const packageUsd = normalizeInstallments([
+      { installmentNo: 1, amount: 23000, amountUsd: 23000, rate: 98.5, status: 'success' },
+    ], 'USD', { totalDue: 23000 })
+    assert.equal(packageUsd[0].amountUsd, 23000)
+  })
+
+  it('converts every sheet INR installment with a rate, including amounts under 1 lakh', () => {
+    const small = convertSheetInstallmentToUsd({ amount: 5000, rate: 98.5 })
+    assert.equal(small.inrAmount, 5000)
+    assert.equal(small.amountUsd, 50.76)
+
+    const mid = convertSheetInstallmentToUsd({ amount: 20000, amountUsd: 20000, rate: 97.43 })
+    assert.equal(mid.inrAmount, 20000)
+    assert.equal(mid.amountUsd, 205.28)
+
+    const large = convertSheetInstallmentToUsd({ amount: 191500, amountUsd: 191500, rate: 97.5 })
+    assert.equal(large.inrAmount, 191500)
+    assert.equal(large.amountUsd, 1964.1)
+
+    const again = convertSheetInstallmentToUsd(large)
+    assert.equal(again.amountUsd, 1964.1)
+
+    const fromSheet = normalizeInstallments([
+      { installmentNo: 1, amount: 5000, rate: 98.5, status: 'success' },
+    ], 'USD', { sheetAmountsAreInr: true })
+    assert.equal(fromSheet[0].inrAmount, 5000)
+    assert.equal(fromSheet[0].amountUsd, 50.76)
   })
 })

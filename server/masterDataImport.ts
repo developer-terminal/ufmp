@@ -13,7 +13,7 @@ import {
   normalizeCurrency,
   type SupportedCurrency,
 } from './feeCalc.js'
-import { normalizeInstallments } from './feeModel.js'
+import { convertSheetInstallmentToUsd, normalizeInstallments } from './feeModel.js'
 import { mergeIncomingIntoExisting, mergeInstallments } from './importMerge.js'
 import {
   headerKey,
@@ -200,7 +200,6 @@ function parseMasterInstallments(
       if ('error' in parsed) return { error: `Invalid installment ${n} amount` }
       if ('value' in parsed) {
         current.amount = parsed.value
-        current.amountUsd = parsed.value
       }
     } else if (field === 'date') {
       current.date = raw
@@ -222,12 +221,15 @@ function parseMasterInstallments(
   }
   return [...byNo.values()]
     .filter((item) => Number(item.amount || item.amountUsd || 0) > 0)
-    .map((item) => ({
-      ...item,
-      date: textOrNA(String(item.date || '')),
-      mode: textOrNA(String(item.mode || '')),
-      retainBy: textOrNA(String(item.retainBy || '')),
-    }))
+    .map((item) => {
+      const converted = convertSheetInstallmentToUsd(item)
+      return {
+        ...converted,
+        date: textOrNA(String(converted.date || '')),
+        mode: textOrNA(String(converted.mode || '')),
+        retainBy: textOrNA(String(converted.retainBy || '')),
+      }
+    })
 }
 
 function parseYearFees(map: Map<string, number>, row: unknown[]): YearFeeRow[] {
@@ -240,9 +242,9 @@ function parseYearFees(map: Map<string, number>, row: unknown[]): YearFeeRow[] {
     const combinedFixed = parseNumber(pick(map, row, `${prefix} combined fixed`, `year ${year} combined fixed`))
     const combinedReceived = parseNumber(pick(map, row, `${prefix} combined received`, `year ${year} combined received`))
 
-    const tf = 'value' in tuitionFixed ? tuitionFixed.value : 0
+    const tf = Math.abs('value' in tuitionFixed ? tuitionFixed.value : 0)
     const tr = 'value' in tuitionReceived ? tuitionReceived.value : 0
-    const cf = 'value' in combinedFixed ? combinedFixed.value : tf
+    const cf = Math.abs('value' in combinedFixed ? combinedFixed.value : tf)
     const cr = 'value' in combinedReceived ? combinedReceived.value : tr
 
     if (!academicYear && tf === 0 && tr === 0 && cf === 0 && cr === 0) continue
@@ -295,7 +297,11 @@ function emptyReport(partial: Partial<MasterImportReport> & Pick<MasterImportRep
 }
 
 function toStudentDocument(row: MasterRow): Record<string, unknown> {
-  const installments = normalizeInstallments(row.installments, row.currency)
+  const installments = normalizeInstallments(
+    (row.installments || []).map((inst) => convertSheetInstallmentToUsd(inst)),
+    row.currency,
+    { totalDue: row.fees.fixed, sheetAmountsAreInr: true },
+  )
   const email = textOrNA(row.email)
   const phone = textOrNA(row.phone)
   const fatherName = textOrNA(row.fatherName)
@@ -481,10 +487,14 @@ function parseMasterRows(
       continue
     }
 
-    const fixed = 'value' in fixedCell ? fixedCell.value : 0
+    const rawFixed = 'value' in fixedCell ? fixedCell.value : 0
+    const fixed = Math.abs(Math.round(rawFixed))
     const received = 'value' in receivedCell ? receivedCell.value : 0
     const fees = calculateFees(fixed, received)
     const rowWarnings: string[] = []
+    if (rawFixed < 0) {
+      rowWarnings.push(`Fixed ${rawFixed} treated as ${fixed}`)
+    }
     if ('value' in pendingCell && pendingCell.value !== fees.pending) {
       rowWarnings.push(`Pending ${pendingCell.value} does not match Fixed-Received ${fees.pending}; using calculated pending`)
     }

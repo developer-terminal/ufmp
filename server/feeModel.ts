@@ -19,6 +19,7 @@ import {
   type SupportedCurrency,
 } from './feeCalc.js'
 import { computeStudentOverdueFee } from './studentOverdue.js'
+import { EXCHANGE_RATES } from './exchangeRates.js'
 
 export type PaymentStatus = 'paid' | 'pending' | 'partial' | 'overdue'
 
@@ -73,38 +74,106 @@ export function hasInstallmentLedger(doc: Record<string, unknown>): boolean {
   return rawInstallments(doc).length > 0
 }
 
+function positiveMoney(value: number): boolean {
+  return Number.isFinite(value) && value > 0
+}
+
+function usdFromInr(amountInr: number, rate: number): number {
+  if (!positiveMoney(amountInr) || !positiveMoney(rate)) return 0
+  return Math.round((amountInr / rate) * 100) / 100
+}
+
+/**
+ * Master-data / Excel installment columns: Amount is always INR when a conversion
+ * rate is present. Convert any INR size (₹500 or ₹5,00,000) to USD.
+ * Idempotent if amountUsd is already amount / rate.
+ */
+export function convertSheetInstallmentToUsd(item: Record<string, unknown>): Record<string, unknown> {
+  const rate = Number(item.rate || item.exchangeRate || 0)
+  const amount = Number(item.amount || 0)
+  if (!(rate > 1) || !(amount > 0)) return item
+
+  const currentUsd = Number(item.amountUsd || 0)
+  const expectedUsd = usdFromInr(amount, rate)
+  const alreadyConverted = currentUsd > 0
+    && Math.abs(currentUsd - amount) > 0.05
+    && Math.abs(currentUsd - expectedUsd) <= 1
+  if (alreadyConverted) {
+    return {
+      ...item,
+      rate,
+      exchangeRate: rate,
+      inrAmount: Number(item.inrAmount || amount),
+      amountUsd: currentUsd,
+    }
+  }
+
+  return {
+    ...item,
+    rate,
+    exchangeRate: rate,
+    inrAmount: amount,
+    amountUsd: expectedUsd,
+  }
+}
+
+/**
+ * Legacy rows where Excel INR was copied into amountUsd.
+ * Sheet imports should use convertSheetInstallmentToUsd / sheetAmountsAreInr instead.
+ */
+function installmentAmountIsInr(
+  amount: number,
+  amountUsd: number,
+  rate: number,
+  totalDue = 0,
+): boolean {
+  if (!positiveMoney(rate) || rate < 20 || !positiveMoney(amount)) return false
+  const usdCopiedFromAmount = !positiveMoney(amountUsd) || Math.abs(amountUsd - amount) < 0.05
+  if (!usdCopiedFromAmount) return false
+  if (amount >= 100000) return true
+  return amount >= 20000 && totalDue > 0 && amount >= totalDue * 2.5
+}
+
 /**
  * Normalize installment rows.
- * USD/RUB: `amount` is student currency — never divide by rate.
- * INR: `amount` is INR.
+ * USD/RUB: `amountUsd` is student currency. When the sheet stored INR + rate,
+ * convert with that rate (never show ₹191,500 as $191,500).
+ * INR: `amount` / `inrAmount` is INR.
  */
 export function normalizeInstallments(
   raw: Array<Record<string, unknown>> | undefined,
   currency: string = 'USD',
+  options?: { totalDue?: number; sheetAmountsAreInr?: boolean },
 ): NormalizedInstallment[] {
   const cur = normalizeCurrency(currency)
+  const totalDue = Number(options?.totalDue || 0)
+  const fromSheet = Boolean(options?.sheetAmountsAreInr)
   return (raw || []).map((inst, idx) => {
-    const rate = Number(inst.rate || inst.exchangeRate || 85.5)
+    const parsedRate = Number(inst.rate || inst.exchangeRate || 0)
+    const rate = positiveMoney(parsedRate) ? parsedRate : EXCHANGE_RATES.USD_TO_INR
     const installmentNo = Number(inst.installmentNo || inst.installmentNumber || idx + 1)
     const inputAmount = Number(inst.amount || 0)
     let amountUsd = Number(inst.amountUsd)
-    let inrAmount = Number(inst.inrAmount)
+    let inrAmount = Number(inst.inrAmount ?? inst.amountInr)
+    const copiedUsd = !positiveMoney(amountUsd) || Math.abs(amountUsd - inputAmount) < 0.05
+    const sheetInr = fromSheet && parsedRate > 1 && positiveMoney(inputAmount) && copiedUsd
 
     if (cur === 'INR') {
-      if (!Number.isFinite(inrAmount) || inrAmount <= 0) {
-        inrAmount = Number.isFinite(inputAmount) && inputAmount > 0 ? inputAmount : 0
+      if (!positiveMoney(inrAmount)) {
+        inrAmount = positiveMoney(inputAmount) ? inputAmount : 0
       }
-      if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
-        amountUsd = rate > 1 && inrAmount > 0
-          ? Math.round((inrAmount / rate) * 100) / 100
-          : inrAmount
+      if (!positiveMoney(amountUsd)) {
+        amountUsd = usdFromInr(inrAmount, rate)
       }
+    } else if (sheetInr || installmentAmountIsInr(inputAmount, amountUsd, rate, totalDue)) {
+      inrAmount = inputAmount
+      amountUsd = usdFromInr(inputAmount, rate)
     } else {
-      if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
-        amountUsd = Number.isFinite(inputAmount) && inputAmount > 0 ? inputAmount : 0
+      if (!positiveMoney(amountUsd)) {
+        amountUsd = positiveMoney(inputAmount) ? inputAmount : 0
       }
-      if (!Number.isFinite(inrAmount) || inrAmount <= 0) {
-        inrAmount = rate > 1 ? Math.round(amountUsd * rate) : Math.round(amountUsd)
+      if (!positiveMoney(inrAmount)) {
+        inrAmount = Math.round(amountUsd * rate)
       }
     }
 
@@ -189,7 +258,9 @@ export function resolveReceivedFee(
   explicitPaidFee?: unknown,
 ): number {
   const currency = normalizeCurrency(doc.currency)
-  const ledger = installments ?? normalizeInstallments(rawInstallments(doc), currency)
+  const ledger = installments ?? normalizeInstallments(rawInstallments(doc), currency, {
+    totalDue: resolveFixedFee(doc),
+  })
   if (ledger.length > 0) {
     return normalizeReceived(calcPaidFromInstallments(ledger, currency))
   }
@@ -222,7 +293,7 @@ export function computeStudentFeeTotals(
 
   const fixed = resolveFixedFee(doc, overrides)
   const rawLedger = overrides?.paymentHistory ?? overrides?.installments ?? rawInstallments(doc)
-  const installments = normalizeInstallments(rawLedger, currency)
+  const installments = normalizeInstallments(rawLedger, currency, { totalDue: fixed })
   const received = resolveReceivedFee(doc, installments, overrides?.paidFee)
 
   const fees = calculateFees(fixed, received)

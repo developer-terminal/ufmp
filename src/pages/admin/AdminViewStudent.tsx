@@ -41,6 +41,8 @@ import {
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { apiRequest } from '@/utils/api'
 import { normalizeCurrency } from '@/utils/feeCalc'
+import { formatStudentAmountUsd, convertToUsd } from '@/utils/currencyConversion'
+import { listStudentFees } from '@/utils/studentFees'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -60,11 +62,20 @@ function feeColor(v: number | undefined | null, type: 'paid' | 'pending') {
   return 'text-amber-600'
 }
 
-function YearFeeCell({ value, type }: { value?: number; type: 'paid' | 'pending' | 'fixed' }) {
+function YearFeeCell({
+  value,
+  type,
+  currency,
+}: {
+  value?: number
+  type: 'paid' | 'pending' | 'fixed'
+  currency: string
+}) {
+  const usd = convertToUsd(Number(value || 0), currency)
   const color = type === 'fixed' ? '' : feeColor(value, type === 'paid' ? 'paid' : 'pending')
   return (
     <span className={`font-semibold text-sm ${color}`}>
-      {fmtFee(value, type === 'pending')}
+      {fmtFee(usd, type === 'pending')}
     </span>
   )
 }
@@ -330,8 +341,9 @@ export default function AdminViewStudent() {
   }
 
   const currency = normalizeCurrency(student.currency)
-  const paidPercentage = student.totalFee > 0
-    ? Math.min(100, Math.round((student.paidFee / student.totalFee) * 100))
+  const fees = listStudentFees(student)
+  const paidPercentage = fees.fixedUsd > 0
+    ? Math.min(100, Math.round((fees.receivedUsd / fees.fixedUsd) * 100))
     : 0
   const proofs = (student.paymentHistory || []).filter((p) => p.receiptUrl)
   const yearFees = (student.yearFees || []) as YearFeeRecord[]
@@ -461,15 +473,15 @@ export default function AdminViewStudent() {
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg bg-blue-500/10 p-2">
                   <div className="text-[10px] uppercase text-blue-700 dark:text-blue-400">Total Due</div>
-                  <div className="font-bold text-sm text-blue-700 dark:text-blue-400">{formatStudentAmount(currency === 'INR' ? student.totalFee / DEFAULT_EXCHANGE_RATE : student.totalFee, currency === 'INR' ? 'USD' : currency)}</div>
+                  <div className="font-bold text-sm text-blue-700 dark:text-blue-400">{formatStudentAmountUsd(fees.fixedUsd, 'USD')}</div>
                 </div>
                 <div className="rounded-lg bg-emerald-500/10 p-2">
                   <div className="text-[10px] uppercase text-emerald-700 dark:text-emerald-400">Received</div>
-                  <div className="font-bold text-sm text-emerald-700 dark:text-emerald-400">{formatStudentAmount(currency === 'INR' ? student.paidFee / DEFAULT_EXCHANGE_RATE : student.paidFee, currency === 'INR' ? 'USD' : currency)}</div>
+                  <div className="font-bold text-sm text-emerald-700 dark:text-emerald-400">{formatStudentAmountUsd(fees.receivedUsd, 'USD')}</div>
                 </div>
                 <div className="rounded-lg bg-red-500/10 p-2">
                   <div className="text-[10px] uppercase text-red-700 dark:text-red-400">Pending</div>
-                  <div className="font-bold text-sm text-red-700 dark:text-red-400">{formatStudentAmount(currency === 'INR' ? student.pendingFee / DEFAULT_EXCHANGE_RATE : student.pendingFee, currency === 'INR' ? 'USD' : currency)}</div>
+                  <div className="font-bold text-sm text-red-700 dark:text-red-400">{formatStudentAmountUsd(fees.pendingUsd, 'USD')}</div>
                 </div>
               </div>
               <div className="space-y-1">
@@ -548,22 +560,22 @@ export default function AdminViewStudent() {
             <Card className="border-l-4 border-l-primary">
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Fixed Fee</p>
-                <p className="text-2xl font-bold mt-1">{formatStudentAmount(currency === 'INR' ? student.totalFee / DEFAULT_EXCHANGE_RATE : student.totalFee, currency === 'INR' ? 'USD' : currency)}</p>
+                <p className="text-2xl font-bold mt-1">{formatStudentAmountUsd(fees.fixedUsd, 'USD')}</p>
               </CardContent>
             </Card>
             <Card className="border-l-4 border-l-emerald-500">
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Received</p>
-                <p className="text-2xl font-bold mt-1 text-emerald-600">{formatStudentAmount(currency === 'INR' ? student.paidFee / DEFAULT_EXCHANGE_RATE : student.paidFee, currency === 'INR' ? 'USD' : currency)}</p>
+                <p className="text-2xl font-bold mt-1 text-emerald-600">{formatStudentAmountUsd(fees.receivedUsd, 'USD')}</p>
               </CardContent>
             </Card>
             <Card className="border-l-4 border-l-amber-500">
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Pending</p>
-                <p className={`text-2xl font-bold mt-1 ${student.pendingFee < 0 ? 'text-blue-600' : 'text-amber-600'}`}>
-                  {formatStudentAmount(currency === 'INR' ? student.pendingFee / DEFAULT_EXCHANGE_RATE : student.pendingFee, currency === 'INR' ? 'USD' : currency)}
+                <p className={`text-2xl font-bold mt-1 ${fees.pending < 0 ? 'text-blue-600' : 'text-amber-600'}`}>
+                  {formatStudentAmountUsd(fees.pendingUsd, 'USD')}
                 </p>
-                {student.pendingFee < 0 && (
+                {fees.pending < 0 && (
                   <p className="text-[11px] text-blue-600 mt-1">Credit / excess received</p>
                 )}
               </CardContent>
@@ -598,12 +610,12 @@ export default function AdminViewStudent() {
                     {yearFees.map((yf, idx) => (
                       <TableRow key={`${yf.academicYear}-${idx}`}>
                         <TableCell className="font-medium">{yf.academicYear || `Year ${idx + 1}`}</TableCell>
-                        <TableCell className="text-right"><YearFeeCell value={yf.tuitionFixed} type="fixed" /></TableCell>
-                        <TableCell className="text-right"><YearFeeCell value={yf.tuitionReceived} type="paid" /></TableCell>
-                        <TableCell className="text-right"><YearFeeCell value={yf.tuitionPending} type="pending" /></TableCell>
-                        <TableCell className="text-right"><YearFeeCell value={yf.combinedFixed} type="fixed" /></TableCell>
-                        <TableCell className="text-right"><YearFeeCell value={yf.combinedReceived} type="paid" /></TableCell>
-                        <TableCell className="text-right"><YearFeeCell value={yf.combinedPending} type="pending" /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.tuitionFixed} type="fixed" currency={currency} /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.tuitionReceived} type="paid" currency={currency} /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.tuitionPending} type="pending" currency={currency} /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.combinedFixed} type="fixed" currency={currency} /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.combinedReceived} type="paid" currency={currency} /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.combinedPending} type="pending" currency={currency} /></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -649,8 +661,16 @@ export default function AdminViewStudent() {
                   </TableHeader>
                   <TableBody>
                     {student.paymentHistory.map((pay, idx) => {
-                      const rate = pay.exchangeRate || pay.rate || DEFAULT_EXCHANGE_RATE
-                      const usdAmt = pay.amountUsd ?? (currency === 'INR' ? (Number(pay.amount || 0) / rate) : pay.amount)
+                      const rate = Number(pay.exchangeRate || pay.rate || DEFAULT_EXCHANGE_RATE)
+                      const rawAmount = Number(pay.amount || 0)
+                      const storedUsd = Number(pay.amountUsd || 0)
+                      const inrLike = rate > 20 && (
+                        Math.max(rawAmount, storedUsd) >= 100000
+                        || (Math.max(rawAmount, storedUsd) >= 20000 && Math.max(rawAmount, storedUsd) >= fees.fixed * 2.5)
+                      )
+                      const usdAmt = inrLike
+                        ? Math.max(rawAmount, storedUsd) / rate
+                        : (storedUsd || rawAmount)
                       const instNo = pay.installmentNumber || pay.installmentNo || idx + 1
                       return (
                         <TableRow key={pay.id || `inst-${idx}`}>

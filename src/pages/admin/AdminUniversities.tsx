@@ -23,8 +23,11 @@ import {
   formatHostelFee,
   formatMedicalInsurance,
   formatMessFee,
+  formatPackageTotal,
   formatRub,
   formatTuitionFee,
+  formatYearFeeAmount,
+  isYearFeeUndecided,
   mergeUniversityFeeCatalog,
   normalizeUniversityYears,
   resolveUniversityFeeCatalog,
@@ -179,14 +182,14 @@ function YearWiseFeeSummary({
               {yearFeeLabel(row.year).replace(' Year', '')}
             </span>
             <span className="font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
-              {formatCurrencyTotal(row.totalFee)}
+              {formatYearFeeAmount(row)}
             </span>
           </div>
         ))}
         <div className="border-t border-indigo-200/60 dark:border-indigo-800/60 mt-1 pt-1 flex items-baseline justify-between gap-2 text-[10px] leading-tight">
           <span className="font-bold text-indigo-700 dark:text-indigo-300 uppercase tracking-wide">Total</span>
           <span className="font-bold text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
-            {formatCurrencyTotal(totals)}
+            {rows.some(isYearFeeUndecided) ? 'Not Decided yet' : formatCurrencyTotal(totals)}
           </span>
         </div>
       </div>
@@ -221,7 +224,9 @@ function YearFeeStructureTable({ years, className }: { years: UniversityYearFee[
                   {yearFeeLabel(row.year)}
                 </span>
               </TableCell>
-              <TableCell className="text-sm whitespace-nowrap">{formatTuitionFee(row.tuitionFee)}</TableCell>
+              <TableCell className="text-sm whitespace-nowrap">
+                {isYearFeeUndecided(row) ? 'Not Decided yet' : formatTuitionFee(row.tuitionFee)}
+              </TableCell>
               <TableCell className="text-sm max-w-[160px]">{formatHostelFee(row)}</TableCell>
               <TableCell className="text-sm max-w-[160px]">{formatMedicalInsurance(row)}</TableCell>
               <TableCell className="text-right text-sm font-mono whitespace-nowrap">
@@ -230,7 +235,7 @@ function YearFeeStructureTable({ years, className }: { years: UniversityYearFee[
               <TableCell className="text-sm whitespace-nowrap">{formatMessFee(row.messFee, { usd: row.messFeeUsd, rub: row.messFeeRub })}</TableCell>
               <TableCell className="text-right text-sm whitespace-nowrap">{formatAdminCharge(row.adminCharge)}</TableCell>
               <TableCell className="text-right text-sm font-semibold whitespace-nowrap text-blue-600 dark:text-blue-400">
-                {formatCurrencyTotal(row.totalFee)}
+                {formatYearFeeAmount(row)}
               </TableCell>
             </TableRow>
           ))}
@@ -241,7 +246,7 @@ function YearFeeStructureTable({ years, className }: { years: UniversityYearFee[
               Year-wise total (6 years)
             </TableCell>
             <TableCell className="text-right text-sm font-bold whitespace-nowrap text-indigo-700 dark:text-indigo-300">
-              {formatCurrencyTotal(totals)}
+              {rows.some(isYearFeeUndecided) ? 'Not Decided yet' : formatCurrencyTotal(totals)}
             </TableCell>
           </TableRow>
         </tfoot>
@@ -428,15 +433,15 @@ export default function AdminUniversities() {
           <ExportButtons
             data={stats.list}
             filename={`university-fee-collection-report-${selectedSession}`}
-            headers={['Session', 'Code', 'University Name', 'Location', 'Students Count', 'Package Total ($)', 'Year Wise Total ($)', 'Collection Rate (%)']}
+            headers={['Session', 'Code', 'University Name', 'Location', 'Students Count', 'Package Total', 'Year Wise Total', 'Collection Rate (%)']}
             transformRow={(u) => [
               selectedSession,
               u.code,
               u.name,
               u.location,
               u.actualStudentCount,
-              u.catalogGrandTotal.usd != null && u.catalogGrandTotal.usd > 0 ? `$${u.catalogGrandTotal.usd}` : 'N/A',
-              u.yearWiseTotal.usd != null && u.yearWiseTotal.usd > 0 ? `$${u.yearWiseTotal.usd}` : 'N/A',
+              formatPackageTotal(u.catalogGrandTotal),
+              u.catalogYears.some(isYearFeeUndecided) ? 'Not Decided yet' : formatCurrencyTotal(u.yearWiseTotal),
               `${u.collectionRate}%`,
             ]}
           />
@@ -490,7 +495,7 @@ export default function AdminUniversities() {
                 <TableHead>University Name</TableHead>
                 <TableHead>Location</TableHead>
                 <TableHead className="text-right">Students</TableHead>
-                <TableHead className="text-right text-blue-600">Package Total ($)</TableHead>
+                <TableHead className="text-right text-blue-600">Package Total</TableHead>
                 <TableHead className="text-center min-w-[9rem] text-indigo-600 dark:text-indigo-400">Year Wise Fee</TableHead>
                 <TableHead className="text-center">Collection Status</TableHead>
                 <TableHead className="w-28 text-right">Actions</TableHead>
@@ -521,9 +526,7 @@ export default function AdminUniversities() {
                       <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{u.location}</TableCell>
                       <TableCell className="text-right font-medium">{u.actualStudentCount}</TableCell>
                       <TableCell className="text-right whitespace-nowrap font-medium text-sm text-blue-600 dark:text-blue-400">
-                        {u.catalogGrandTotal.usd != null && u.catalogGrandTotal.usd > 0
-                          ? formatUSD(u.catalogGrandTotal.usd)
-                          : 'N/A'}
+                        {formatPackageTotal(u.catalogGrandTotal)}
                       </TableCell>
                       <TableCell className="align-top py-2">
                         {u.hasFeeSheet ? (

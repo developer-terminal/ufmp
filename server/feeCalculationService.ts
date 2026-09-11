@@ -148,7 +148,7 @@ function pendingOutstandingFromDoc(doc: Record<string, unknown>): number {
     return calculatePendingOutstanding(Number(doc.pendingFee))
   }
   const totalDue = resolveFixedFee(doc)
-  const paid = resolveReceivedFee(doc, normalizeInstallments(rawInstallments(doc), normalizeCurrency(doc.currency)))
+  const paid = resolveReceivedFee(doc, normalizeInstallments(rawInstallments(doc), normalizeCurrency(doc.currency), { totalDue }))
   return calculatePendingOutstanding(calculatePending(totalDue, paid))
 }
 
@@ -197,7 +197,7 @@ export function calculateStudentFee(
 
   const ledger = options?.overrides?.installments
     ?? rawInstallments(doc)
-  const installments = normalizeInstallments(ledger, currency)
+  const installments = normalizeInstallments(ledger, currency, { totalDue })
   const paid = resolveReceivedFee(doc, installments, options?.overrides?.paidFee)
 
   const pending = calculatePending(totalDue, paid)

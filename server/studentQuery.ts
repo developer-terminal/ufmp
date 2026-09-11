@@ -1,7 +1,7 @@
 import type { FilterQuery } from 'mongoose'
 import { formatStudyYearLabel, getAcademicReferenceYear } from './academicYear.js'
 import { normalizeToReportingCurrency } from './currencyConversion.js'
-import { EXCHANGE_RATES } from './exchangeRates.js'
+import { mongoUsdFactorExpr } from './exchangeRates.js'
 import { mapDbStudentToFrontend } from './studentMapper.js'
 import { studentOverdueFeeExpr, computeStudentOverdueFee, universityLookupStage, attachUniversityFieldStage, studentProgramFeeUsdExpr, studentCurrentDueUsdExpr, studentCurrentYearTuitionUsdExpr, studentCurrentYearHostelUsdExpr, studentCurrentYearMessUsdExpr } from './studentOverdue.js'
 
@@ -248,28 +248,7 @@ export async function listStudents(
 
 /** Mongo factor: INR ÷ 98.5, RUB via INR, else 1. Applied before every dashboard $sum. */
 function usdFactorExpr() {
-  const inrToUsd = 1 / EXCHANGE_RATES.USD_TO_INR
-  const rubToUsd = EXCHANGE_RATES.RUB_TO_INR / EXCHANGE_RATES.USD_TO_INR
-  return {
-    $let: {
-      vars: {
-        c: {
-          $toUpper: {
-            $trim: { input: { $toString: { $ifNull: ['$currency', 'USD'] } } },
-          },
-        },
-      },
-      in: {
-        $switch: {
-          branches: [
-            { case: { $in: ['$$c', ['INR', 'RS', '₹', 'RUPEE', 'RUPEES']] }, then: inrToUsd },
-            { case: { $in: ['$$c', ['RUB', 'RUR', 'RUBLE', 'RUBLES']] }, then: rubToUsd },
-          ],
-          default: 1,
-        },
-      },
-    },
-  }
+  return mongoUsdFactorExpr()
 }
 
 function usdOf(field: string) {

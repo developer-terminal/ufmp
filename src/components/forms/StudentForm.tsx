@@ -16,6 +16,7 @@ import { cn } from '@/utils/cn'
 import { displayText } from '@/utils/format'
 import type { Student, University } from '@/types'
 import type { ICity } from 'country-state-city'
+import { resolveUniversityFeeCatalog } from '@/utils/universityFees'
 
 const ADD_STEPS = ['Personal Details', 'Admission Details', 'Fee Details']
 const EDIT_STEPS = [...ADD_STEPS, 'Hostel Details', 'Guardian Details', 'Documents']
@@ -203,6 +204,11 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
     if (!university || !selectedPackageType) return
     if (isEdit && !applyCatalogFees.current) return
 
+    const sessionObj = sessionList.find((s) => s.id === selectedSessionId || s.name === selectedSessionId)
+    const catalog = resolveUniversityFeeCatalog(university, sessionObj?.name || String(selectedSessionId || ''))
+    const years = catalog?.years || university.years
+    const grandTotal = catalog?.grandTotal || university.grandTotal
+
     if (selectedPackageType === 'one-time') {
       setValue('academicFee', 'Included in package')
       setValue('hostelFee', 'Included in package')
@@ -210,9 +216,9 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
       setValue('otac', 'Included in package')
       setValue('messCharges', 'Included in package')
       setValue('adminCharge', 'Included in package')
-      setValue('packageTotal', formatTotal(university.grandTotal))
+      setValue('packageTotal', formatTotal(grandTotal || {}))
     } else {
-      const yearOne = university.years?.[0]
+      const yearOne = years?.[0]
       if (!yearOne) return
       const tuition = typeof yearOne.tuitionFee === 'number'
         ? formatAmount(yearOne.tuitionFee, 'USD')
@@ -226,7 +232,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
       setValue('packageTotal', formatTotal(yearOne.totalFee))
     }
     setFeesUnlocked(false)
-  }, [selectedUniversityId, selectedPackageType, setValue, universities])
+  }, [selectedUniversityId, selectedPackageType, selectedSessionId, sessionList, setValue, universities])
 
   const countriesList = countries
 

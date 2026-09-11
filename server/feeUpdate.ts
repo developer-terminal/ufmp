@@ -237,6 +237,7 @@ export async function applyFeeUpdate(
   const normalizedInstallments = normalizeInstallments(
     rawLedger,
     currency,
+    { totalDue: Number(body.totalFee ?? existing.totalFee ?? 0) },
   )
 
   const totals = computeStudentFeeTotals(existing, {

@@ -48,6 +48,29 @@ export const PSU_PREVIOUS_SESSIONS = [
 ] as const
 
 /**
+ * Tver (TSMU) is the only university whose tuition changes every intake.
+ * 2026-2032 stays on the published USD sheet. Later years marked not decided.
+ */
+export const TSMU_PREVIOUS_SESSIONS = [
+  {
+    session: '2024-2030',
+    packageRub: 0,
+    years: [
+      { year: 1, usd: 5040 },
+      { year: 2, rub: 395750 },
+      { year: 3, rub: 380380 },
+    ],
+  },
+  {
+    session: '2025-2031',
+    packageRub: 560000,
+    years: [
+      { year: 1, rub: 447200 },
+    ],
+  },
+] as const
+
+/**
  * LAU (Lincoln American University, Guyana) fee sheet by intake year.
  * 2024–2026: package $45,000 · Y1 $13,000 · Y2–Y6 $8,000
  * 2021–2023: package $35,000 · Y1 $11,000 · Y2–Y6 $6,000
@@ -311,6 +334,85 @@ function withPsuPreviousSessionFees(university: University): University {
   }
 }
 
+function tsmuYearRow(year: number, amount?: { usd?: number; rub?: number }): UniversityYearFee {
+  if (!amount || (amount.usd == null && amount.rub == null)) {
+    return {
+      year,
+      otherChargesRub: 0,
+      messFee: 0,
+      adminCharge: 0,
+      totalFee: {},
+    }
+  }
+  const tuitionFee =
+    amount.usd != null && amount.rub != null
+      ? { usd: amount.usd, rub: amount.rub }
+      : amount.usd != null
+        ? amount.usd
+        : { rub: amount.rub }
+  return {
+    year,
+    tuitionFee,
+    tuitionFeeRub: amount.rub,
+    otherChargesRub: 0,
+    messFee: 0,
+    adminCharge: 0,
+    totalFee: {
+      ...(amount.usd != null ? { usd: amount.usd } : {}),
+      ...(amount.rub != null ? { rub: amount.rub } : {}),
+    },
+  }
+}
+
+function tsmuSessionCatalog(
+  session: string,
+  packageRub: number,
+  decidedYears: ReadonlyArray<{ year: number; usd?: number; rub?: number }>,
+) {
+  const byYear = new Map(decidedYears.map((row) => [row.year, row]))
+  const years = Array.from({ length: 6 }, (_, index) => {
+    const year = index + 1
+    const hit = byYear.get(year)
+    return tsmuYearRow(year, hit ? { usd: hit.usd, rub: hit.rub } : undefined)
+  })
+  const published = decidedYears
+    .map((row) => {
+      if (row.usd != null) return `Y${row.year} $${row.usd.toLocaleString('en-US')}`
+      if (row.rub != null) return `Y${row.year} ₽${row.rub.toLocaleString('en-US')}`
+      return ''
+    })
+    .filter(Boolean)
+  const undecided = years.map((row) => row.year).filter((year) => !byYear.has(year))
+  const hasPackage = packageRub > 0
+  return {
+    session,
+    currencyNote: hasPackage
+      ? `Tuition in RUB · Session ${session}`
+      : `Tuition mixed USD / RUB · Session ${session}`,
+    grandTotal: hasPackage ? { rub: packageRub } : {},
+    years,
+    notes: [
+      hasPackage
+        ? `Package (6 yrs): ₽${packageRub.toLocaleString('en-US')}`
+        : 'Package: Not Applicable',
+      published.length ? `Published so far: ${published.join(' · ')}.` : '',
+      undecided.length ? `${undecided.join(', ')} year fees not decided yet.` : '',
+    ].filter(Boolean),
+  }
+}
+
+/** Keep 2026-2032 TSMU USD sheet; attach 2024 / 2025 intake sheets from the Tver table. */
+function withTsmuPreviousSessionFees(university: University): University {
+  const previous = TSMU_PREVIOUS_SESSIONS.map((row) =>
+    tsmuSessionCatalog(row.session, row.packageRub, row.years),
+  )
+  const current = (university.feeCatalogs || []).filter((row) => row.session === UNIVERSITY_FEE_SESSION)
+  return {
+    ...university,
+    feeCatalogs: [...previous, ...current],
+  }
+}
+
 function lauYearFees(firstYearUsd: number, laterYearUsd: number): UniversityYearFee[] {
   return Array.from({ length: 6 }, (_, index) => {
     const amount = index === 0 ? firstYearUsd : laterYearUsd
@@ -390,11 +492,13 @@ const initialDetailedUniversities: University[] = [
     years: firstThenUsdYears(8286, 7364),
     yearlyPathTotalUsd: 45106, // 8286 + 7364×5
   }),
-  russiaUniversity('tver-state-medical-university', 'TSMU', 'Tver State Medical University', {
-    years: firstThenUsdYears(12521, 8992),
-    yearlyPathTotalUsd: 57481, // 12521 + 8992×5
-    currencyNote: 'Tuition in USD · Session 2026-2032 (ref. RUB 1.8 | USD 98.5)',
-  }),
+  withTsmuPreviousSessionFees(
+    russiaUniversity('tver-state-medical-university', 'TSMU', 'Tver State Medical University', {
+      years: firstThenUsdYears(12521, 8992),
+      yearlyPathTotalUsd: 57481, // 12521 + 8992×5 — session 2026-2032 unchanged
+      currencyNote: 'Tuition in USD · Session 2026-2032 (ref. RUB 1.8 | USD 98.5)',
+    }),
+  ),
   (() => {
     const lauNotes = [
       'Program: MD (Physician) - Equivalent to MBBS in India. Location: Georgetown, Guyana.',

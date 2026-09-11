@@ -12,6 +12,7 @@ import {
   type ValidatedStudentRow,
 } from './studentImportParse.js'
 import { mergeIncomingIntoExisting } from './importMerge.js'
+import { convertSheetInstallmentToUsd, normalizeInstallments } from './feeModel.js'
 
 export const DESTRUCTIVE_CONFIRMATION = 'DELETE-STUDENTS'
 export const DEFAULT_BATCH_SIZE = 500
@@ -128,6 +129,11 @@ function isUnchanged(row: ValidatedStudentRow, existing: ExistingStudent): boole
 }
 
 export function toInsertDocument(row: ValidatedStudentRow): Record<string, unknown> {
+  const installments = normalizeInstallments(
+    (row.installments || []).map((inst) => convertSheetInstallmentToUsd(inst)),
+    row.currency,
+    { totalDue: row.fees.fixed, sheetAmountsAreInr: true },
+  )
   return {
     srNo: row.srNo,
     sdmId: row.sdmId,
@@ -168,8 +174,8 @@ export function toInsertDocument(row: ValidatedStudentRow): Record<string, unkno
     status: 'Studying',
     accountSetupRequired: row.accountSetupRequired,
     remark: '',
-    installments: row.installments,
-    paymentHistory: row.installments,
+    installments,
+    paymentHistory: installments,
     feeRecords: [{
       id: `fee-${row.sdmId}-package`,
       feeType: 'Package',

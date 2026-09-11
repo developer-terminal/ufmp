@@ -70,6 +70,33 @@ export function formatCurrencyTotal(total?: CurrencyTotal): string {
   return parts.length > 0 ? parts.join(' + ') : '—'
 }
 
+export function formatPackageTotal(total?: CurrencyTotal): string {
+  const formatted = formatCurrencyTotal(total)
+  return formatted === '—' ? 'N/A' : formatted
+}
+
+export function isYearFeeUndecided(row: UniversityYearFee): boolean {
+  const tuitionUsd = typeof row.tuitionFee === 'number'
+    ? row.tuitionFee
+    : Number(row.tuitionFee && typeof row.tuitionFee === 'object' ? row.tuitionFee.usd || 0 : 0)
+  const tuitionRub = typeof row.tuitionFee === 'object' && row.tuitionFee
+    ? Number(row.tuitionFee.rub || 0)
+    : Number(row.tuitionFeeRub || 0)
+  return (
+    Number(row.totalFee?.usd || 0) <= 0
+    && Number(row.totalFee?.rub || 0) <= 0
+    && tuitionUsd <= 0
+    && tuitionRub <= 0
+  )
+}
+
+export function formatYearFeeAmount(row: UniversityYearFee): string {
+  if (isYearFeeUndecided(row)) return 'Not Decided yet'
+  const fromTotal = formatCurrencyTotal(row.totalFee)
+  if (fromTotal !== '—') return fromTotal
+  return formatTuitionFee(row.tuitionFee)
+}
+
 export function formatTuitionFee(fee?: number | CurrencyTotal): string {
   if (fee == null) return '—'
   if (typeof fee === 'number') return formatUSD(fee)

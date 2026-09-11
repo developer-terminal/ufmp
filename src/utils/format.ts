@@ -4,7 +4,7 @@ import {
 } from './feeCalc'
 import { formatStudyYearLabel, getEffectiveYearOfStudy } from './academicYear'
 
-export const DEFAULT_EXCHANGE_RATE = 85.50
+export const DEFAULT_EXCHANGE_RATE = 98.5
 
 export function formatUSD(amount: number): string {
   return new Intl.NumberFormat('en-US', {
