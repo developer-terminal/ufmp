@@ -5,6 +5,7 @@
  * All APIs, dashboards, reports, and fee mutations should use this module.
  */
 import {
+  calculateExcess,
   calculateFees,
   calculatePending,
   derivePaymentStatusFromFees,
@@ -74,9 +75,7 @@ export function isOneTimePackage(doc: Record<string, unknown>): boolean {
   return resolveFeeMode(doc) === 'one-time'
 }
 
-export function calculateExcess(pending: number): number {
-  return pending < 0 ? Math.abs(Math.round(pending)) : 0
-}
+export { calculateExcess }
 
 export function calculatePendingOutstanding(pending: number): number {
   return Math.max(0, Math.round(pending))

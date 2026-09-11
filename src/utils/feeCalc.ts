@@ -39,8 +39,36 @@ export function calculateFees(fixed: unknown, received: unknown): FeeBreakdown {
 }
 
 /**
+ * Import pending: keep the sheet Pending cell (including negatives / excess credits).
+ * Only fall back to Fixed − Received when Pending is blank.
+ */
+export function resolveImportedFees(
+  fixed: unknown,
+  received: unknown,
+  sheetPending: unknown,
+): FeeBreakdown & { usedSheetPending: boolean } {
+  const fees = calculateFees(fixed, received)
+  const n = Number(sheetPending)
+  if (!Number.isFinite(n)) {
+    return { ...fees, usedSheetPending: false }
+  }
+  return { ...fees, pending: Math.round(n), usedSheetPending: true }
+}
+
+/**
+ * Excess is the credit on the sheet: |Pending| when Pending is negative.
+ * Pending −432 → Excess 432. Positive or zero pending → Excess 0.
+ */
+export function calculateExcess(pending: unknown): number {
+  const n = Number(pending)
+  if (!Number.isFinite(n) || n >= 0) return 0
+  return Math.abs(Math.round(n))
+}
+
+/**
  * Overpayment split for dashboards/reports.
- * Due $500 + paid $600 → applied $500 (counts as paid) + excess $100.
+ * Due $500 + paid $600 → applied $500 (counts as paid) + excess $100
+ * when pending is stored as Fixed − Received (−100).
  */
 export function splitAppliedPaidAndExcess(fixed: unknown, received: unknown): {
   due: number
@@ -50,11 +78,12 @@ export function splitAppliedPaidAndExcess(fixed: unknown, received: unknown): {
 } {
   const due = Math.max(0, normalizeFixed(fixed))
   const paidGross = normalizeReceived(received)
+  const pending = due - paidGross
   return {
     due,
     paidGross,
     appliedPaid: Math.min(paidGross, due),
-    excess: Math.max(0, paidGross - due),
+    excess: calculateExcess(pending),
   }
 }
 

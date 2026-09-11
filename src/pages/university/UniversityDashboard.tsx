@@ -118,7 +118,7 @@ export default function UniversityDashboard() {
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Excess / overpayment</CardDescription>
+            <CardDescription>Excess (negative pending)</CardDescription>
             <CardTitle className="text-xl text-blue-700 leading-snug">
               {formatMultiCurrency(stats.excess)}
               <span className="block text-sm font-medium text-muted-foreground mt-1">
@@ -133,7 +133,7 @@ export default function UniversityDashboard() {
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
             <CardTitle>Recent students</CardTitle>
-            <CardDescription>Same fee logic as admin — received is due applied, excess is overpayment only</CardDescription>
+            <CardDescription>Same fee logic as admin — excess is the absolute value of a negative pending fee</CardDescription>
           </div>
           <Button variant="outline" size="sm" asChild>
             <Link to="/university/students">View all</Link>

@@ -61,6 +61,13 @@ describe('FeeCalculationService — core formulas', () => {
     assert.equal(calculatePending(5000, 5500), -500)
     assert.equal(calculateExcess(-500), 500)
   })
+
+  it('excess is the absolute value of a negative pending fee', () => {
+    assert.equal(calculateExcess(-432), 432)
+    assert.equal(calculateExcess(-5432), 5432)
+    assert.equal(calculateExcess(5000), 0)
+    assert.equal(calculateExcess(0), 0)
+  })
 })
 
 describe('FeeCalculationService — fee mode (overdue disabled)', () => {

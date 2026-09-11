@@ -164,9 +164,7 @@ export function buildStudentMatch(params: StudentListParams): FilterQuery<any> {
 
   if (params.filter === 'pending') and.push({ pendingFee: { $gt: 0 } })
   else if (params.filter === 'excess') {
-    and.push({
-      $expr: { $gt: [{ $abs: { $ifNull: ['$paidFee', 0] } }, { $abs: { $ifNull: ['$totalFee', 0] } }] },
-    })
+    and.push({ pendingFee: { $lt: 0 } })
   } else if (params.filter === 'paid') {
     and.push({ $expr: { $gt: [{ $abs: { $ifNull: ['$paidFee', 0] } }, 0] } })
   }
@@ -279,10 +277,14 @@ function appliedPaidExpr() {
   }
 }
 
-/** Extra only: max(0, |Received| − |Fixed|). Do not add this into Paid. */
+/** Extra only: |Pending| when Pending is negative. Do not add this into Paid. */
 function excessAmountExpr() {
   return {
-    $max: [0, { $subtract: [sheetPaidExpr(), sheetDueExpr()] }],
+    $cond: [
+      { $lt: [{ $ifNull: ['$pendingFee', 0] }, 0] },
+      { $abs: { $ifNull: ['$pendingFee', 0] } },
+      0,
+    ],
   }
 }
 
@@ -297,7 +299,7 @@ function isPendingExpr() {
 }
 
 function isExcessExpr() {
-  return { $gt: [sheetPaidExpr(), sheetDueExpr()] }
+  return { $lt: [{ $ifNull: ['$pendingFee', 0] }, 0] }
 }
 
 export async function studentStats(

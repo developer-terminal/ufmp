@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
-  Users, Wallet, Clock, Filter, RotateCcw, BookOpen, Globe, Home, UtensilsCrossed,
+  Users, Wallet, Clock, Filter, RotateCcw, BookOpen, Globe, Home, UtensilsCrossed, ArrowUpCircle,
 } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StatCard, type StatCardField } from '@/components/common/StatCard'
@@ -17,6 +17,7 @@ import { useSessions } from '@/context/SessionContext'
 import { useStudentStats } from '@/hooks/useStudentStats'
 import { formatStudentAmount } from '@/utils/format'
 import { dashboardFeeCardProps, activeStudentCount, rusticatedStudentCaption } from '@/utils/dashboardFees'
+import { normalizeToReportingCurrency } from '@/utils/currencyConversion'
 import { formatStudyYearLabel, getCurrentAdmissionSessionName, getNowInIst } from '@/utils/academicYear'
 import { SESSION_DURATION_YEARS, SESSIONS } from '@/constants'
 import { cn } from '@/utils/cn'
@@ -32,7 +33,7 @@ function currencyFields(totals: CurrencyTotals, options?: { showZeroUsd?: boolea
 }
 
 /**
- * Paid = sheet Received (absolute). Excess is extra only — do not add it into Paid.
+ * Paid = sheet Received (absolute). Excess is |negative pending| — do not add it into Paid.
  */
 function paidAndExcessFields(paid: CurrencyTotals, excess: CurrencyTotals): StatCardField[] {
   const received = paid.USD || 0
@@ -114,6 +115,8 @@ export default function SuperAdminDashboard() {
   const totalFeeCard = dashboardFeeCardProps(globalStats.fixed, globalStats.feeBreakdown.fixed)
   const receivedFeeCard = dashboardFeeCardProps(globalStats.paid, globalStats.feeBreakdown.paid)
   const pendingFeeCard = dashboardFeeCardProps(globalStats.pending, globalStats.feeBreakdown.pending)
+  const excessUsd = normalizeToReportingCurrency(globalStats.excess, 'USD')
+  const excessCount = globalStats.excessCount || 0
   const rusticatedCount = globalStats.rusticatedCount || 0
   const studentsCount = activeStudentCount(globalStats.totalStudents, rusticatedCount)
 
@@ -203,8 +206,8 @@ export default function SuperAdminDashboard() {
         </Link>
       </div>
 
-      {/* Row 2 — Received · Pending */}
-      <div className="grid gap-4 sm:grid-cols-2">
+      {/* Row 2 — Received · Pending · Excess */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Link to="/super-admin/students?filter=paid" className="block transition-transform hover:-translate-y-0.5">
           <StatCard
             title="Received Fees"
@@ -221,6 +224,18 @@ export default function SuperAdminDashboard() {
             breakdown={pendingFeeCard.breakdown}
             icon={Clock}
             variant="danger"
+          />
+        </Link>
+        <Link to="/super-admin/students?filter=excess" className="block transition-transform hover:-translate-y-0.5">
+          <SplitStatCard
+            title="Excess Fees"
+            leftLabel="Amount"
+            leftValue={formatStudentAmount(excessUsd, 'USD')}
+            rightLabel="Students"
+            rightValue={excessCount.toLocaleString()}
+            icon={ArrowUpCircle}
+            variant="info"
+            compactValues
           />
         </Link>
       </div>

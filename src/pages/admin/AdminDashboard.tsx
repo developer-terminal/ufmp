@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Users, Wallet, Clock, BookOpen, Globe, RotateCcw, CalendarDays } from 'lucide-react'
+import { Users, Wallet, Clock, BookOpen, Globe, RotateCcw, CalendarDays, ArrowUpCircle } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StatCard } from '@/components/common/StatCard'
 import { SplitStatCard } from '@/components/common/SplitStatCard'
@@ -110,6 +110,8 @@ export default function AdminDashboard() {
     stats.feeBreakdown.pending,
     pendingOtherUsd,
   )
+  const excessUsd = normalizeToReportingCurrency(stats.excess, 'USD')
+  const excessCount = stats.excessCount || 0
   const rusticatedCount = stats.rusticatedCount || 0
   const studentsCount = activeStudentCount(stats.totalStudents, rusticatedCount)
 
@@ -237,8 +239,8 @@ export default function AdminDashboard() {
         </Link>
       </div>
 
-      {/* Row 2 — Received · Pending */}
-      <div className="grid gap-4 sm:grid-cols-2">
+      {/* Row 2 — Received · Pending · Excess */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Link to="/admin/students?filter=paid" className="block transition-transform hover:-translate-y-0.5">
           <StatCard
             title="Received Fees"
@@ -257,6 +259,18 @@ export default function AdminDashboard() {
             variant="danger"
           />
         </Link>
+        <Link to="/admin/students?filter=excess" className="block transition-transform hover:-translate-y-0.5">
+          <SplitStatCard
+            title="Excess Fees"
+            leftLabel="Amount"
+            leftValue={formatCurrency(excessUsd)}
+            rightLabel="Students"
+            rightValue={excessCount.toLocaleString()}
+            icon={ArrowUpCircle}
+            variant="info"
+            compactValues
+          />
+        </Link>
       </div>
 
       {/* University Wise Overview */}
@@ -268,7 +282,7 @@ export default function AdminDashboard() {
               University Report (Year-Wise)
             </CardTitle>
               <CardDescription className="text-xs text-muted-foreground mt-1">
-                Total = Σ Fixed (all students). Pending = Σ positive pending. Paid = Σ Received from the sheet (count = anyone with Received &gt; 0). Excess = extra above Fixed (not added into Paid). INR ÷ 98.5, RUB via 1.7.
+                Total = Σ Fixed (all students). Pending = Σ positive pending. Paid = Σ Received from the sheet (count = anyone with Received &gt; 0). Excess = |negative pending| (count = students with pending &lt; 0). INR ÷ 98.5, RUB via 1.7.
               </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">

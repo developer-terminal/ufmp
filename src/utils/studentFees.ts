@@ -1,7 +1,7 @@
 import type { Student, YearFeeRecord } from '@/types'
 import { getBillingAcademicYearLabel, getEffectiveYearOfStudy } from '@/utils/academicYear'
 import { getStudentYearLabel } from '@/utils/format'
-import { normalizeCurrency, splitAppliedPaidAndExcess, type SupportedCurrency } from '@/utils/feeCalc'
+import { calculateExcess, normalizeCurrency, type SupportedCurrency } from '@/utils/feeCalc'
 import { convertToUsd } from '@/utils/currencyConversion'
 
 /**
@@ -24,9 +24,9 @@ export function listStudentFees(s: Student): {
   const currency = normalizeCurrency(s.currency)
   const fixed = Math.abs(Number(s.totalFee || 0))
   const received = Math.abs(Number(s.paidFee || 0))
-  const { excess } = splitAppliedPaidAndExcess(fixed, received)
   const pendingRaw = Number(s.pendingFee ?? fixed - received)
   const pending = pendingRaw > 0 ? Math.abs(pendingRaw) : pendingRaw
+  const excess = calculateExcess(pendingRaw)
   const overdue = 0
   return {
     fixed,

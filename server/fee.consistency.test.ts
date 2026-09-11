@@ -324,7 +324,7 @@ describe('Phase 5 fee calculation consistency', { timeout: 120_000 }, () => {
     assert.ok(Math.abs(Number(mari.fixedAmount) - Number(mariBefore?.fixedAmount || 0) - dueUsd) < 0.02)
   })
 
-  it('sheet buckets: paid is Received (abs), excess is extra only, pending is positive due', async () => {
+  it('sheet buckets: paid is Received (abs), excess is |negative pending|, pending is positive due', async () => {
     const before = await json(port, 'GET', '/api/students/stats', { token: adminToken })
     assert.equal(before.status, 200)
 
@@ -349,5 +349,30 @@ describe('Phase 5 fee calculation consistency', { timeout: 120_000 }, () => {
     assert.equal(Number(after.data.excessCount) - Number(before.data.excessCount), 1)
     assert.equal(Number(after.data.pendingCount) - Number(before.data.pendingCount), 0)
     assert.equal(Number(after.data.totalStudents) - Number(before.data.totalStudents), 1)
+  })
+
+  it('excess uses stored negative pending, not Received − Fixed', async () => {
+    const before = await json(port, 'GET', '/api/students/stats', { token: adminToken })
+    assert.equal(before.status, 200)
+
+    await Student.create({
+      name: 'Pending Credit Student',
+      sdmId: 'rus-sdm-fee-pending-credit',
+      universityCode: 'MSU',
+      university: 'Mari State University',
+      session: '2024-2030',
+      currency: 'USD',
+      totalFee: 10000,
+      paidFee: 5000,
+      pendingFee: -432,
+    })
+
+    const after = await json(port, 'GET', '/api/students/stats', { token: adminToken })
+    assert.equal(after.status, 200)
+
+    assert.ok(Math.abs(Number((after.data.paid as any).USD) - Number((before.data.paid as any).USD) - 5000) < 0.02)
+    assert.ok(Math.abs(Number((after.data.excess as any).USD) - Number((before.data.excess as any).USD) - 432) < 0.02)
+    assert.equal(Number(after.data.excessCount) - Number(before.data.excessCount), 1)
+    assert.equal(Number(after.data.pendingCount) - Number(before.data.pendingCount), 0)
   })
 })

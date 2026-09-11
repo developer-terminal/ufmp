@@ -50,6 +50,18 @@ const KNOWN: Record<string, UniTarget> = {
     id: 'mari-state-university',
     aliases: ['MSU'],
   },
+  ORSMU: {
+    code: 'ORSMU',
+    name: 'Orenburg State Medical University',
+    id: 'orenburg-state-medical-university',
+    aliases: ['OSMU'],
+  },
+  OSMU: {
+    code: 'ORSMU',
+    name: 'Orenburg State Medical University',
+    id: 'orenburg-state-medical-university',
+    aliases: ['OSMU'],
+  },
 }
 
 function argValue(flag: string): string {

@@ -3,6 +3,7 @@ import { canonicalSdmId, normalizePhone, defaultImportBranch, defaultImportAgent
 import {
   calculateFees,
   derivePaymentStatusFromFees,
+  resolveImportedFees,
   normalizeCurrency,
   type SupportedCurrency,
 } from './feeCalc.js'
@@ -448,13 +449,16 @@ export function validateSpreadsheetRows(
       continue
     }
 
-    const fees = calculateFees(fixed, received)
+    const sheetPending = 'value' in pendingCell ? pendingCell.value : undefined
+    const calculatedPending = calculateFees(fixed, received).pending
+    const resolved = resolveImportedFees(fixed, received, sheetPending)
+    const fees = { fixed: resolved.fixed, received: resolved.received, pending: resolved.pending }
     const rowWarnings: string[] = []
     if (rawFixed < 0) {
       rowWarnings.push(`Fixed ${rawFixed} treated as ${fixed}`)
     }
-    if ('value' in pendingCell && pendingCell.value !== fees.pending) {
-      rowWarnings.push(`Pending ${pendingCell.value} does not match Fixed-Received ${fees.pending}; using calculated pending`)
+    if (resolved.usedSheetPending && fees.pending !== calculatedPending) {
+      rowWarnings.push(`Pending ${fees.pending} kept from sheet (Fixed-Received is ${calculatedPending})`)
     }
 
     const installments = parseInstallments(row, header)

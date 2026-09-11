@@ -134,7 +134,7 @@ describe('Phase 3 import parsing', () => {
     assert.equal(row.sdmId, 'rus-sdm-88002')
     assert.equal(row.fees.fixed, 8000)
     assert.equal(row.fees.received, 2000)
-    assert.equal(row.fees.pending, 6000)
+    assert.equal(row.fees.pending, 9999)
     assert.equal(row.university.code, 'MARSU')
     assert.equal(row.session, '2024-2030')
     assert.equal(row.enrollmentYearOfStudy, 1)
@@ -152,7 +152,7 @@ describe('Phase 3 import parsing', () => {
         email: 'negfixed@test.local',
         fixed: -1,
         received: 2,
-        pending: 1,
+        pending: -1,
       }),
     ]), { universityCode: 'MARSU' })
     assert.equal(parsed.valid.length, 1)
@@ -160,6 +160,25 @@ describe('Phase 3 import parsing', () => {
     assert.equal(parsed.valid[0].fees.received, 2)
     assert.equal(parsed.valid[0].fees.pending, -1)
     assert.equal(parsed.warnings.some((w) => w.message.includes('Fixed -1 treated as 1')), true)
+  })
+
+  it('keeps a negative sheet Pending as excess even when Fixed was signed negative', () => {
+    const parsed = validateSpreadsheetRows(sheet([
+      studentRow({
+        name: 'Orenburg Credit',
+        sdmId: '18749',
+        email: 'gauri@test.local',
+        university: 'ORSMU',
+        fixed: -232,
+        received: 0,
+        pending: -232,
+      }),
+    ]), { universityCode: 'ORSMU' })
+    assert.equal(parsed.valid.length, 1)
+    assert.equal(parsed.valid[0].fees.fixed, 232)
+    assert.equal(parsed.valid[0].fees.received, 0)
+    assert.equal(parsed.valid[0].fees.pending, -232)
+    assert.equal(parsed.warnings.some((w) => w.message.includes('Pending -232 kept from sheet')), true)
   })
 
   it('applies selected university, session, and year to every row', () => {

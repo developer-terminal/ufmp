@@ -2,9 +2,10 @@
  * Client mirror of server fee calculation helpers.
  * Display should prefer API-returned values; these are for live form previews only.
  */
-import { splitAppliedPaidAndExcess } from './feeCalc.js'
+import { calculateExcess } from './feeCalc.js'
 
 export {
+  calculateExcess,
   calculateFees,
   calculatePending,
   derivePaymentStatusFromFees,
@@ -37,13 +38,12 @@ export function mapStudentFeeDisplay(student: {
   const totalDue = Number(student.totalFee || 0)
   const paid = Number(student.paidFee || 0)
   const pending = Number(student.pendingFee ?? totalDue - paid)
-  const { excess } = splitAppliedPaidAndExcess(totalDue, paid)
   return {
     totalDue,
     paid,
     pending,
     pendingOutstanding: Math.max(0, pending),
-    excess,
+    excess: calculateExcess(pending),
     overdue: 0,
     currency: String(student.currency || 'USD'),
   }
