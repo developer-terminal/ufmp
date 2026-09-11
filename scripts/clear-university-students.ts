@@ -3,9 +3,10 @@
  * Keeps every other university's students, the university catalog,
  * sessions, settings, and admin/university portal logins.
  *
- * Pskov State University:
+ * Examples:
  *   npx tsx scripts/clear-university-students.ts --university PSU
- *   npx tsx scripts/clear-university-students.ts --university PSU --confirm
+ *   npx tsx scripts/clear-university-students.ts --university MARSU
+ *   npx tsx scripts/clear-university-students.ts --university MARSU --confirm
  *
  * Without --confirm this is a dry run (counts only, no deletes).
  */
@@ -24,11 +25,30 @@ import {
   User,
 } from '../server/models.js'
 
-const KNOWN: Record<string, { code: string; name: string; id: string }> = {
+type UniTarget = {
+  code: string
+  name: string
+  id: string
+  aliases?: string[]
+}
+
+const KNOWN: Record<string, UniTarget> = {
   PSU: {
     code: 'PSU',
     name: 'Pskov State University',
     id: 'pskov-state-university',
+  },
+  MARSU: {
+    code: 'MARSU',
+    name: 'Mari State University',
+    id: 'mari-state-university',
+    aliases: ['MSU'],
+  },
+  MSU: {
+    code: 'MARSU',
+    name: 'Mari State University',
+    id: 'mari-state-university',
+    aliases: ['MSU'],
   },
 }
 
@@ -38,11 +58,12 @@ function argValue(flag: string): string {
   return String(process.argv[idx + 1] || '').trim()
 }
 
-function studentFilter(uni: { code: string; name: string; id: string }) {
+function studentFilter(uni: UniTarget) {
   const escapedName = uni.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const codes = [uni.code, ...(uni.aliases || [])]
   return {
     $or: [
-      { universityCode: uni.code },
+      { universityCode: { $in: codes } },
       { universityId: uni.id },
       { university: { $regex: escapedName, $options: 'i' } },
     ],
@@ -55,8 +76,8 @@ async function main() {
 
   if (!rawCode) {
     console.error('Usage:')
-    console.error('  npx tsx scripts/clear-university-students.ts --university PSU')
-    console.error('  npx tsx scripts/clear-university-students.ts --university PSU --confirm')
+    console.error('  npx tsx scripts/clear-university-students.ts --university MARSU')
+    console.error('  npx tsx scripts/clear-university-students.ts --university MARSU --confirm')
     process.exit(1)
   }
 
@@ -121,7 +142,9 @@ async function main() {
     notifications: (await StudentNotification.deleteMany({ studentId: { $in: idStrs } })).deletedCount,
     studentUsers: (await User.deleteMany({ role: 'student', studentId: { $in: ids } })).deletedCount,
     students: (await Student.deleteMany({ _id: { $in: ids } })).deletedCount,
-    importRuns: (await ImportRun.deleteMany({ universityCode: uni.code })).deletedCount,
+    importRuns: (await ImportRun.deleteMany({
+      universityCode: { $in: [uni.code, ...(uni.aliases || [])] },
+    })).deletedCount,
   }
 
   const after = {

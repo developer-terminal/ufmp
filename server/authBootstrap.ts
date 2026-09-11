@@ -1,5 +1,29 @@
 import bcrypt from 'bcryptjs'
-import { User, University } from './models.js'
+import { User, University, AppSettings } from './models.js'
+
+const ADMIN_DELETE_GRANT_KEY = 'grant-admin-delete-students-v1'
+
+/** One-time: older installs stored canDeleteStudents:false as the default, not an explicit deny. */
+export async function grantAdminStudentDeletePermission() {
+  const already = await AppSettings.findOne({ key: ADMIN_DELETE_GRANT_KEY }).lean()
+  if (already) return
+  const result = await User.updateMany(
+    {
+      role: 'admin',
+      'permissions.canEditStudents': { $ne: false },
+    },
+    { $set: { 'permissions.canDeleteStudents': true } },
+  )
+  try {
+    await AppSettings.create({ key: ADMIN_DELETE_GRANT_KEY })
+  } catch {
+    // Unique key already inserted by a concurrent boot.
+  }
+  const n = Number(result.modifiedCount || 0)
+  if (n > 0) {
+    console.log(`[bootstrap] enabled student delete for ${n} admin user(s)`)
+  }
+}
 
 const KNOWN_DEFAULTS = [
   { email: 'admin@ruseducation.in', password: 'admin', envPassword: 'BOOTSTRAP_ADMIN_PASSWORD' },
@@ -40,7 +64,7 @@ async function createStaffUser(input: {
       : {
           canEditStudents: true,
           canUpdateFees: true,
-          canDeleteStudents: false,
+          canDeleteStudents: true,
           canManageUniversities: true,
           canViewReports: true,
           canProcessClearance: true,
@@ -120,6 +144,7 @@ export async function ensureBootstrapUsers() {
   }
 
   await warnOrRotateKnownDefaultPasswords()
+  await grantAdminStudentDeletePermission()
 
   const anyUser = await User.exists({})
   if (!anyUser) {

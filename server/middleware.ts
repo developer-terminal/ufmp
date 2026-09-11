@@ -150,7 +150,12 @@ export function requirePermission(flag: AdminPermission) {
   return (_request: Request, response: Response, next: NextFunction) => {
     const user = getAuthUser(response)
     if (!hasAdminPermission(user, flag)) {
-      return response.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' })
+      return response.status(403).json({
+        error: flag === 'canDeleteStudents'
+          ? 'This account cannot delete students'
+          : 'Forbidden',
+        code: 'FORBIDDEN',
+      })
     }
     next()
   }

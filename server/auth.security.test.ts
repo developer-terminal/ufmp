@@ -128,7 +128,7 @@ describe('Phase 1 authentication and authorization', { timeout: 120_000 }, () =>
       permissions: {
         canEditStudents: true,
         canUpdateFees: true,
-        canDeleteStudents: false,
+        canDeleteStudents: true,
         canManageUniversities: true,
         canViewReports: true,
         canProcessClearance: true,
@@ -312,8 +312,22 @@ describe('Phase 1 authentication and authorization', { timeout: 120_000 }, () =>
     const asStudent = await json(port, 'DELETE', `/api/students/${otherStudentId}`, { token: studentToken })
     assert.equal(asStudent.status, 403)
 
-    const asAdmin = await json(port, 'DELETE', `/api/students/${otherStudentId}`, { token: adminToken })
-    assert.equal(asAdmin.status, 403)
+    const asRestricted = await json(port, 'DELETE', `/api/students/${otherStudentId}`, { token: restrictedAdminToken })
+    assert.equal(asRestricted.status, 403)
+  })
+
+  it('authorized admin can DELETE a student', async () => {
+    const doomed = await Student.create({
+      name: 'Delete Me',
+      sdmId: 'rus-sdm-delete-me',
+      universityCode: 'MSU',
+      university: 'Mari State University',
+    })
+    const deleted = await json(port, 'DELETE', `/api/students/${doomed._id}`, { token: adminToken })
+    assert.equal(deleted.status, 200)
+    assert.equal(deleted.data.success, true)
+    const remaining = await Student.findById(doomed._id).lean()
+    assert.equal(remaining, null)
   })
 
   it('password change invalidates old authentication', async () => {

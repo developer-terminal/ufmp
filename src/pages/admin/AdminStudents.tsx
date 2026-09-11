@@ -33,7 +33,7 @@ import { getInitials, getStudentYearLabel } from '@/utils/format'
 import { formatStudentAmountUsd } from '@/utils/currencyConversion'
 import { SUPPORTED_CURRENCIES } from '@/utils/feeCalc'
 import { listStudentFees } from '@/utils/studentFees'
-import { resolveStudentApiKey, studentRouteId } from '@/utils/studentId'
+import { isMongoObjectId, resolveStudentApiKey, studentRouteId } from '@/utils/studentId'
 import type { Student, StudentEditRequest } from '@/types'
 import { cn } from '@/utils/cn'
 import { FEE_COLOR } from '@/utils/feeColors'
@@ -439,14 +439,22 @@ export default function AdminStudents() {
   const handleDelete = async () => {
     if (!deleteId) return
     const target = paginated.find((s) => s.id === deleteId)
-    const apiKey = target ? resolveStudentApiKey(target, deleteId) : deleteId
+    const apiKey = target && isMongoObjectId(target.id)
+      ? target.id
+      : target
+        ? resolveStudentApiKey(target, deleteId)
+        : deleteId
     try {
       await apiRequest(`/api/students/${encodeURIComponent(apiKey)}`, { method: 'DELETE' })
       await refreshStudents()
       await logActivity('DELETE_STUDENT', `Deleted student: ${target?.name || deleteId} (${target?.sdmId || ''})`)
       addToast({ title: 'Student deleted', description: 'Student record removed.', variant: 'success' })
-    } catch {
-      addToast({ title: 'Delete failed', description: 'Could not delete student from server.', variant: 'error' })
+    } catch (err: unknown) {
+      addToast({
+        title: 'Delete failed',
+        description: err instanceof Error ? err.message : 'Could not delete student from server.',
+        variant: 'error',
+      })
     }
     setDeleteId(null)
   }

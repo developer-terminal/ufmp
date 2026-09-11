@@ -40,7 +40,7 @@ interface AdminUser {
 const defaultPermissions = {
   canEditStudents: true,
   canUpdateFees: true,
-  canDeleteStudents: false,
+  canDeleteStudents: true,
   canManageUniversities: true,
   canViewReports: true,
   canProcessClearance: true,

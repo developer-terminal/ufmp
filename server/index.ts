@@ -236,7 +236,7 @@ app.post('/api/admin-users', authenticate(['super-admin']), async (request, resp
       permissions: permissions || {
         canEditStudents: true,
         canUpdateFees: true,
-        canDeleteStudents: false,
+        canDeleteStudents: true,
         canManageUniversities: true,
         canViewReports: true,
         canProcessClearance: true,

@@ -24,7 +24,7 @@ export type AdminPermission =
   | 'canViewReports'
   | 'canProcessClearance'
 
-/** Super-admin always allowed. Legacy admins with unspecified flags keep access except delete. */
+/** Super-admin always allowed. Admins keep access when a flag is unspecified, including delete. */
 export function hasAdminPermission(user: AuthUser | undefined, flag: AdminPermission): boolean {
   if (!user) return false
   if (user.role === 'super-admin') return true
@@ -32,5 +32,5 @@ export function hasAdminPermission(user: AuthUser | undefined, flag: AdminPermis
   const value = user.permissions?.[flag]
   if (value === true) return true
   if (value === false) return false
-  return flag !== 'canDeleteStudents'
+  return true
 }
