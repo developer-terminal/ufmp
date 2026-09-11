@@ -11,8 +11,10 @@ interface SplitStatCardProps {
   title?: string
   leftLabel: string
   leftValue: string | number
+  leftCaption?: string
   rightLabel: string
   rightValue: string | number
+  rightCaption?: string
   icon: LucideIcon
   className?: string
   variant?: SplitVariant
@@ -48,8 +50,10 @@ export function SplitStatCard({
   title,
   leftLabel,
   leftValue,
+  leftCaption,
   rightLabel,
   rightValue,
+  rightCaption,
   icon: Icon,
   className,
   variant = 'primary',
@@ -97,6 +101,9 @@ export function SplitStatCard({
               >
                 {leftValue}
               </p>
+              {leftCaption ? (
+                <p className="mt-1 text-[11px] italic text-muted-foreground leading-snug">{leftCaption}</p>
+              ) : null}
             </div>
             <div className="flex flex-col items-center justify-center text-center px-2 py-1">
               <p className={cn('text-[11px] font-semibold uppercase tracking-wider leading-snug', styles.label)}>
@@ -110,6 +117,9 @@ export function SplitStatCard({
               >
                 {rightValue}
               </p>
+              {rightCaption ? (
+                <p className="mt-1 text-[11px] italic text-muted-foreground leading-snug">{rightCaption}</p>
+              ) : null}
             </div>
           </div>
 

@@ -1,10 +1,14 @@
 import type { StatCardField } from '@/components/common/StatCard'
 import type { CurrencyTotals, FeeCategoryBreakdown } from '@/types/studentList'
-import { formatStudentAmount } from '@/utils/format'
+import { formatCompactUsd, formatStudentAmount } from '@/utils/format'
 import { normalizeToReportingCurrency } from '@/utils/currencyConversion'
 
+function usdNumber(totals: CurrencyTotals): number {
+  return normalizeToReportingCurrency(totals, 'USD')
+}
+
 function usdAmount(totals: CurrencyTotals): string {
-  return formatStudentAmount(normalizeToReportingCurrency(totals, 'USD'), 'USD')
+  return formatStudentAmount(usdNumber(totals), 'USD')
 }
 
 export function feeCategoryBreakdownFields(
@@ -27,8 +31,10 @@ export function dashboardFeeCardProps(
   breakdown: FeeCategoryBreakdown,
   otherUsd = 0,
 ) {
+  const usd = usdNumber(total)
   return {
-    value: usdAmount(total),
+    value: formatCompactUsd(usd),
+    exact: formatStudentAmount(usd, 'USD'),
     breakdown: feeCategoryBreakdownFields(breakdown, otherUsd),
   }
 }

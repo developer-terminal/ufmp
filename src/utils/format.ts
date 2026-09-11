@@ -34,6 +34,30 @@ export function formatCurrency(amount: number): string {
   return formatUSD(amount)
 }
 
+/**
+ * Short USD headline for dashboard fee cards: $16K, $9.9M, $12B.
+ * Exact currency should still be shown underneath.
+ */
+export function formatCompactUsd(amount: number): string {
+  const n = Number(amount)
+  if (!Number.isFinite(n)) return formatUSD(0)
+  const sign = n < 0 ? '-' : ''
+  const abs = Math.abs(n)
+  if (abs < 1_000) return formatUSD(n)
+
+  const unit =
+    abs >= 1_000_000_000 ? { div: 1_000_000_000, suffix: 'B' as const } :
+    abs >= 1_000_000 ? { div: 1_000_000, suffix: 'M' as const } :
+    { div: 1_000, suffix: 'K' as const }
+
+  const scaled = abs / unit.div
+  const rounded = scaled >= 10 ? Math.round(scaled) : Math.round(scaled * 10) / 10
+  if (unit.suffix === 'K' && rounded >= 1_000) return `${sign}$1M`
+  if (unit.suffix === 'M' && rounded >= 1_000) return `${sign}$1B`
+  const body = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+  return `${sign}$${body}${unit.suffix}`
+}
+
 export function formatDualCurrency(usdAmount: number, rate = DEFAULT_EXCHANGE_RATE): string {
   const usd = formatUSD(usdAmount)
   const inr = formatINR(usdAmount * rate)

@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { useUniversities } from '@/context/UniversityContext'
 import { useSessions } from '@/context/SessionContext'
 import { useStudentStats } from '@/hooks/useStudentStats'
-import { formatStudentAmount } from '@/utils/format'
+import { formatCompactUsd, formatStudentAmount } from '@/utils/format'
 import { dashboardFeeCardProps, activeStudentCount, rusticatedStudentCaption } from '@/utils/dashboardFees'
 import { normalizeToReportingCurrency } from '@/utils/currencyConversion'
 import { formatStudyYearLabel, getCurrentAdmissionSessionName, getNowInIst } from '@/utils/academicYear'
@@ -196,8 +196,10 @@ export default function SuperAdminDashboard() {
             title="Total Due Fees"
             leftLabel="Total Amount"
             leftValue={totalFeeCard.value}
+            leftCaption={totalFeeCard.exact}
             rightLabel="6-Year / Package"
-            rightValue={formatStudentAmount(globalStats.programFeeUsd || 0, 'USD')}
+            rightValue={formatCompactUsd(globalStats.programFeeUsd || 0)}
+            rightCaption={formatStudentAmount(globalStats.programFeeUsd || 0, 'USD')}
             icon={BookOpen}
             variant="info"
             compactValues
@@ -212,6 +214,7 @@ export default function SuperAdminDashboard() {
           <StatCard
             title="Received Fees"
             value={receivedFeeCard.value}
+            exactAmount={receivedFeeCard.exact}
             breakdown={receivedFeeCard.breakdown}
             icon={Wallet}
             variant="success"
@@ -221,6 +224,7 @@ export default function SuperAdminDashboard() {
           <StatCard
             title="Pending Fees"
             value={pendingFeeCard.value}
+            exactAmount={pendingFeeCard.exact}
             breakdown={pendingFeeCard.breakdown}
             icon={Clock}
             variant="danger"
@@ -230,7 +234,8 @@ export default function SuperAdminDashboard() {
           <SplitStatCard
             title="Excess Fees"
             leftLabel="Amount"
-            leftValue={formatStudentAmount(excessUsd, 'USD')}
+            leftValue={formatCompactUsd(excessUsd)}
+            leftCaption={formatStudentAmount(excessUsd, 'USD')}
             rightLabel="Students"
             rightValue={excessCount.toLocaleString()}
             icon={ArrowUpCircle}

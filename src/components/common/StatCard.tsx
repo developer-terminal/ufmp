@@ -14,6 +14,8 @@ interface StatCardProps {
   title: string
   value?: ReactNode
   subtitle?: string
+  /** Exact amount under a compact headline; italic, not title-cased. */
+  exactAmount?: ReactNode
   /** Extra line under the value; not title-cased (use for exact labels). */
   caption?: ReactNode
   fields?: StatCardField[]
@@ -61,7 +63,7 @@ const titleStyles = {
   danger: 'text-red-600/80 dark:text-red-400/80',
 }
 
-export function StatCard({ title, value, subtitle, caption, fields, breakdown, icon: Icon, trend, variant = 'default', className }: StatCardProps) {
+export function StatCard({ title, value, subtitle, exactAmount, caption, fields, breakdown, icon: Icon, trend, variant = 'default', className }: StatCardProps) {
   const hasFields = Boolean(fields && fields.length > 0)
   const hasBreakdown = Boolean(breakdown && breakdown.length > 0)
 
@@ -74,11 +76,20 @@ export function StatCard({ title, value, subtitle, caption, fields, breakdown, i
               <p className={cn('text-xs font-semibold uppercase tracking-wider leading-snug', titleStyles[variant])}>
                 {titleCaseText(title)}
               </p>
-              {value != null && value !== '' && (
-                <div className={cn('text-2xl font-bold tracking-tight leading-none break-words', valueStyles[variant])}>
-                  {value}
+              {(value != null && value !== '') || (exactAmount != null && exactAmount !== '') ? (
+                <div className="space-y-1">
+                  {value != null && value !== '' && (
+                    <div className={cn('text-2xl font-bold tracking-tight leading-none break-words', valueStyles[variant])}>
+                      {value}
+                    </div>
+                  )}
+                  {exactAmount != null && exactAmount !== '' && (
+                    <p className="text-[11px] italic text-muted-foreground leading-snug">
+                      {exactAmount}
+                    </p>
+                  )}
                 </div>
-              )}
+              ) : null}
               {hasFields && (
                 <div className={cn('space-y-1.5', value != null && value !== '' ? 'pt-0.5' : '')}>
                   {fields!.map((field, index) => (
