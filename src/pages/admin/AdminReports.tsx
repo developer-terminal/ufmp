@@ -476,14 +476,13 @@ export default function AdminReports() {
         student.university || 'Unknown',
         aggregateAllSessions ? '' : (student.session || '—'),
       )
-      const totalFee = Math.max(0, Number(student.totalFee || 0))
-      const paidFee = Math.max(0, Number(student.paidFee || 0))
+      const totalFee = Math.abs(Number(student.totalFee || 0))
+      const paidFee = Math.abs(Number(student.paidFee || 0))
       const pendingFee = Number(student.pendingFee || 0)
-      const appliedPaid = Math.min(paidFee, totalFee)
 
       row.totalStudents += 1
       row.dueUsd = addUsd(row.dueUsd, totalFee, student.currency)
-      row.receivedUsd = addUsd(row.receivedUsd, appliedPaid, student.currency)
+      row.receivedUsd = addUsd(row.receivedUsd, paidFee, student.currency)
 
       if (paidFee > 0) {
         row.paidCount += 1
@@ -606,17 +605,15 @@ export default function AdminReports() {
 
       row.totalCount += 1
       const pendingFee = Number(student.pendingFee || 0)
-      const paidFee = Math.max(0, Number(student.paidFee || 0))
+      const paidFee = Math.abs(Number(student.paidFee || 0))
 
       if (pendingFee > 0) {
         row.pendingCount += 1
         row.pendingAmountUsd = addUsd(row.pendingAmountUsd, pendingFee, student.currency)
       }
+      row.collectedAmountUsd = addUsd(row.collectedAmountUsd, paidFee, student.currency)
       if (paidFee > 0) {
         row.paidCount += 1
-        const totalFee = Math.max(0, Number(student.totalFee || 0))
-        const appliedPaid = Math.min(paidFee, totalFee)
-        row.collectedAmountUsd = addUsd(row.collectedAmountUsd, appliedPaid, student.currency)
       }
     }
 

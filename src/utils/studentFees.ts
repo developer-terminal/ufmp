@@ -1,7 +1,7 @@
 import type { Student, YearFeeRecord } from '@/types'
 import { getBillingAcademicYearLabel, getEffectiveYearOfStudy } from '@/utils/academicYear'
 import { getStudentYearLabel } from '@/utils/format'
-import { normalizeCurrency, type SupportedCurrency } from '@/utils/feeCalc'
+import { normalizeCurrency, splitAppliedPaidAndExcess, type SupportedCurrency } from '@/utils/feeCalc'
 import { convertToUsd } from '@/utils/currencyConversion'
 
 /**
@@ -22,11 +22,12 @@ export function listStudentFees(s: Student): {
   excessUsd: number
 } {
   const currency = normalizeCurrency(s.currency)
-  const fixed = Number(s.totalFee || 0)
-  const received = Number(s.paidFee || 0)
-  const pending = Number(s.pendingFee ?? fixed - received)
-  const overdue = Number(s.overdueFee ?? 0)
-  const excess = pending < 0 ? Math.abs(pending) : 0
+  const fixed = Math.abs(Number(s.totalFee || 0))
+  const received = Math.abs(Number(s.paidFee || 0))
+  const { excess } = splitAppliedPaidAndExcess(fixed, received)
+  const pendingRaw = Number(s.pendingFee ?? fixed - received)
+  const pending = pendingRaw > 0 ? Math.abs(pendingRaw) : pendingRaw
+  const overdue = 0
   return {
     fixed,
     received,
@@ -36,7 +37,7 @@ export function listStudentFees(s: Student): {
     currency,
     fixedUsd: convertToUsd(fixed, currency),
     receivedUsd: convertToUsd(received, currency),
-    pendingUsd: convertToUsd(pending, currency),
+    pendingUsd: convertToUsd(pending > 0 ? pending : 0, currency),
     overdueUsd: convertToUsd(overdue, currency),
     excessUsd: convertToUsd(excess, currency),
   }
@@ -95,7 +96,7 @@ export function getStudentFeeSummary(student: Student): StudentFeeSummary {
   const paid = Number(student.paidFee || 0)
   const pendingRaw = Number(student.pendingFee ?? fixed - paid)
   const pending = Math.max(0, pendingRaw)
-  const overdue = Number(student.overdueFee ?? 0)
+  const overdue = 0
   const currentPending = Math.max(0, pending)
 
   const yearFees = Array.isArray(student.yearFees) ? [...student.yearFees] : []

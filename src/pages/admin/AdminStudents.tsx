@@ -64,7 +64,7 @@ export default function AdminStudents() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [currencyFilter, setCurrencyFilter] = useState('all')
   const [searchParams, setSearchParams] = useSearchParams()
-  const [quickFilter, setQuickFilter] = useState<'rusticated' | 'pending' | 'excess' | 'paid' | 'overdue' | null>(null)
+  const [quickFilter, setQuickFilter] = useState<'rusticated' | 'pending' | 'excess' | 'paid' | null>(null)
   
   const filterUniversity = searchParams.get('university')
   const filterSession = searchParams.get('session')
@@ -80,7 +80,7 @@ export default function AdminStudents() {
     } else if (filter === 'paid') {
       setQuickFilter('paid')
     } else if (filter === 'overdue') {
-      setQuickFilter('overdue')
+      setQuickFilter('pending')
     } else {
       setQuickFilter(null)
     }
@@ -432,7 +432,6 @@ export default function AdminStudents() {
     total: serverStats.totalStudents,
     paid: serverStats.paidCount,
     pending: serverStats.pendingCount,
-    overdue: serverStats.overdueCount,
     rusticated: serverStats.rusticatedCount || 0,
   }
 
@@ -554,11 +553,6 @@ export default function AdminStudents() {
             <span className="inline-flex items-center gap-1 rounded-md bg-red-500/10 text-red-700 dark:text-red-300 px-2 py-0.5 font-semibold">
               <Clock className="h-3 w-3" /> {stats.pending} due
             </span>
-            {stats.overdue > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 px-2 py-0.5 font-semibold">
-                <AlertOctagon className="h-3 w-3" /> {stats.overdue} overdue
-              </span>
-            )}
             {stats.rusticated > 0 && (
               <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 px-2 py-0.5 font-semibold">
                 <AlertOctagon className="h-3 w-3" /> {stats.rusticated}
@@ -652,7 +646,6 @@ export default function AdminStudents() {
           <div className="flex flex-wrap items-center gap-1">
             {([
               { key: 'pending' as const, label: 'Pending', active: 'bg-amber-600 border-amber-600 text-white', idle: 'hover:bg-amber-50 hover:text-amber-700' },
-              { key: 'overdue' as const, label: 'Overdue', active: 'bg-rose-700 border-rose-700 text-white', idle: 'hover:bg-rose-50 hover:text-rose-700' },
               { key: 'excess' as const, label: 'Excess', active: 'bg-indigo-600 border-indigo-600 text-white', idle: 'hover:bg-indigo-50 hover:text-indigo-700' },
               { key: 'rusticated' as const, label: 'Rusticated', active: 'bg-rose-600 border-rose-600 text-white', idle: 'hover:bg-rose-50 hover:text-rose-700' },
               { key: 'paid' as const, label: 'Paid', active: 'bg-emerald-600 border-emerald-600 text-white', idle: 'hover:bg-emerald-50 hover:text-emerald-700' },
@@ -776,7 +769,7 @@ export default function AdminStudents() {
           <Card><CardContent className="p-6 text-center text-sm text-muted-foreground">No students found.</CardContent></Card>
         ) : paginated.map((s) => {
           const sdmDisplay = s.sdmId.replace('rus-sdm-', '')
-          const { fixedUsd, receivedUsd, pendingUsd, overdueUsd, pending, overdue, currency: cur } = listStudentFees(s)
+          const { fixedUsd, receivedUsd, pendingUsd, pending, excessUsd, currency: cur } = listStudentFees(s)
           const recentlyNotified = isRecentlyNotified(s)
           return (
             <Card
@@ -808,11 +801,11 @@ export default function AdminStudents() {
                   </div>
                   <Badge className="text-[10px] shrink-0">{s.status || 'Studying'}</Badge>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5 text-center text-[11px]">
+                <div className="grid grid-cols-4 gap-1.5 text-center text-[11px]">
                   <div className="rounded bg-blue-500/5 p-1.5"><div className={FEE_COLOR.total}>Total Due</div><div className={cn('font-bold', FEE_COLOR.total)}>{formatStudentAmountUsd(fixedUsd, 'USD')}</div></div>
                   <div className="rounded bg-emerald-500/5 p-1.5"><div className={FEE_COLOR.received}>Recv</div><div className={cn('font-bold', FEE_COLOR.received)}>{formatStudentAmountUsd(receivedUsd, 'USD')}</div></div>
-                  <div className="rounded bg-red-500/5 p-1.5"><div className={FEE_COLOR.pending}>Pend</div><div className={cn('font-bold', pending < 0 ? FEE_COLOR.received : FEE_COLOR.pending)}>{formatStudentAmountUsd(pendingUsd, 'USD')}</div></div>
-                  <div className="rounded bg-rose-500/5 p-1.5"><div className={FEE_COLOR.overdue}>Overdue</div><div className={cn('font-bold', overdue > 0 ? FEE_COLOR.overdue : 'text-muted-foreground')}>{overdue > 0 ? formatStudentAmountUsd(overdueUsd, 'USD') : '—'}</div></div>
+                  <div className="rounded bg-red-500/5 p-1.5"><div className={FEE_COLOR.pending}>Pend</div><div className={cn('font-bold', FEE_COLOR.pending)}>{pending > 0 ? formatStudentAmountUsd(pendingUsd, 'USD') : '—'}</div></div>
+                  <div className="rounded bg-sky-500/5 p-1.5"><div className={FEE_COLOR.excess}>Excess</div><div className={cn('font-bold', FEE_COLOR.excess)}>{excessUsd > 0 ? formatStudentAmountUsd(excessUsd, 'USD') : '—'}</div></div>
                 </div>
                 <div className="flex gap-2">
                   <Button asChild variant="outline" size="sm" className="flex-1 h-9"><Link to={`/admin/students/${studentRouteId(s)}`}>View</Link></Button>
@@ -886,7 +879,7 @@ export default function AdminStudents() {
                   <TableHead className={cn('text-xs h-9 text-right', FEE_COLOR.total)}>Total Due</TableHead>
                   <TableHead className={cn('text-xs h-9 text-right', FEE_COLOR.received)}>Received</TableHead>
                   <TableHead className={cn('text-xs h-9 text-right', FEE_COLOR.pending)}>Pending</TableHead>
-                  <TableHead className={cn('text-xs h-9 text-right', FEE_COLOR.overdue)}>Overdue</TableHead>
+                  <TableHead className={cn('text-xs h-9 text-right', FEE_COLOR.excess)}>Excess</TableHead>
                   <TableHead className="text-xs h-9">Status</TableHead>
                   <TableHead className="w-10 h-9" />
                 </TableRow>
@@ -902,7 +895,7 @@ export default function AdminStudents() {
                   paginated.map((s, i) => {
                     const globalIdx = (page - 1) * PAGE_SIZE + i
                     const sdmDisplay = s.sdmId.replace('rus-sdm-', '')
-                    const { fixed, fixedUsd, receivedUsd, pendingUsd, overdueUsd, pending, overdue } = listStudentFees(s)
+                    const { fixed, fixedUsd, receivedUsd, pendingUsd, pending, excessUsd } = listStudentFees(s)
                     const recentlyNotified = isRecentlyNotified(s)
 
                     return (
@@ -978,16 +971,12 @@ export default function AdminStudents() {
                         <TableCell className="text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap">
                           {pending > 0 ? (
                             <span className={FEE_COLOR.pending}>{formatStudentAmountUsd(pendingUsd, 'USD')}</span>
-                          ) : pending < 0 ? (
-                            <span className={FEE_COLOR.received}>{formatStudentAmountUsd(pendingUsd, 'USD')}</span>
                           ) : fixed ? (
                             <span className={FEE_COLOR.received} title="Fully paid">✓</span>
                           ) : '—'}
                         </TableCell>
-                        <TableCell className="text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap">
-                          {overdue > 0 ? (
-                            <span className={FEE_COLOR.overdue}>{formatStudentAmountUsd(overdueUsd, 'USD')}</span>
-                          ) : '—'}
+                        <TableCell className={cn('text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap', FEE_COLOR.excess)}>
+                          {excessUsd > 0 ? formatStudentAmountUsd(excessUsd, 'USD') : '—'}
                         </TableCell>
                         <TableCell className="py-1.5">
                           <Badge

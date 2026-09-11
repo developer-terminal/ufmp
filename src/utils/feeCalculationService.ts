@@ -9,6 +9,7 @@ export {
   normalizeCurrency,
   normalizeFixed,
   normalizeReceived,
+  splitAppliedPaidAndExcess,
 } from './feeCalc.js'
 
 export type { SupportedCurrency, FeeBreakdown } from './feeCalc.js'
@@ -34,13 +35,14 @@ export function mapStudentFeeDisplay(student: {
   const totalDue = Number(student.totalFee || 0)
   const paid = Number(student.paidFee || 0)
   const pending = Number(student.pendingFee ?? totalDue - paid)
+  const { excess } = splitAppliedPaidAndExcess(totalDue, paid)
   return {
     totalDue,
     paid,
     pending,
     pendingOutstanding: Math.max(0, pending),
-    excess: pending < 0 ? Math.abs(pending) : 0,
-    overdue: Number(student.overdueFee ?? 0),
+    excess,
+    overdue: 0,
     currency: String(student.currency || 'USD'),
   }
 }

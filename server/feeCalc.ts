@@ -38,15 +38,34 @@ export function calculateFees(fixed: unknown, received: unknown): FeeBreakdown {
   return { fixed: f, received: r, pending: f - r }
 }
 
+/**
+ * Overpayment split for dashboards/reports.
+ * Due $500 + paid $600 → applied $500 (counts as paid) + excess $100.
+ */
+export function splitAppliedPaidAndExcess(fixed: unknown, received: unknown): {
+  due: number
+  paidGross: number
+  appliedPaid: number
+  excess: number
+} {
+  const due = Math.max(0, normalizeFixed(fixed))
+  const paidGross = normalizeReceived(received)
+  return {
+    due,
+    paidGross,
+    appliedPaid: Math.min(paidGross, due),
+    excess: Math.max(0, paidGross - due),
+  }
+}
+
 export function derivePaymentStatusFromFees(
   fixed: number,
   received: number,
   pending: number,
-  overdueAmount = 0,
+  _overdueAmount = 0,
 ): 'paid' | 'pending' | 'partial' | 'overdue' {
   if (fixed <= 0 && received <= 0) return 'pending'
   if (pending <= 0 && received > 0) return 'paid'
-  if (overdueAmount > 0 && pending > 0) return 'overdue'
   if (received > 0 && pending > 0) return 'partial'
   if (received <= 0 && pending > 0) return 'pending'
   return 'paid'

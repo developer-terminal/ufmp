@@ -18,7 +18,6 @@ import {
   normalizeReceived,
   type SupportedCurrency,
 } from './feeCalc.js'
-import { computeStudentOverdueFee } from './studentOverdue.js'
 import { EXCHANGE_RATES } from './exchangeRates.js'
 
 export type PaymentStatus = 'paid' | 'pending' | 'partial' | 'overdue'
@@ -308,9 +307,7 @@ export function computeStudentFeeTotals(
   const allocatedYearFees = yearFees.length
     ? allocatePaymentToYearFees(yearFees, fees.received)
     : []
-  const overdueAmount = allocatedYearFees.length
-    ? computeStudentOverdueFee({ yearFees: allocatedYearFees })
-    : 0
+  const overdueAmount = 0
 
   return {
     fixed: fees.fixed,

@@ -1,5 +1,6 @@
 /**
- * Overdue fee — pending + catalog year fee for year-wise students after 10 August.
+ * University catalog lookup for dashboard Current Year Due / program fee.
+ * Overdue tracking is disabled (computeStudentOverdueFee always returns 0).
  */
 import { calculateOverdue, isOneTimePackage } from './feeCalculationService.js'
 import type { UniversityYearCatalog } from './feeCalculationService.js'
@@ -558,19 +559,8 @@ export function upcomingYearFeeExpr(asOf: Date = new Date()) {
   }
 }
 
-/**
- * After 10 August: pending outstanding + upcoming catalog year fee (year-wise).
- * One-time packages: pending only.
- */
-export function studentOverdueFeeExpr(asOf: Date = new Date()) {
-  const upcoming = upcomingYearFeeExpr(asOf)
-  if (!hasPassedYearRollover(asOf)) return upcoming
-  return {
-    $add: [
-      { $max: [{ $ifNull: ['$pendingFee', 0] }, 0] },
-      upcoming,
-    ],
-  }
+export function studentOverdueFeeExpr(_asOf: Date = new Date()) {
+  return 0
 }
 
 export { isOneTimePackage }

@@ -556,7 +556,7 @@ export default function AdminViewStudent() {
 
         <TabsContent value="fees" className="mt-6 space-y-6">
           {/* Fee summary strip */}
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Card className="border-l-4 border-l-primary">
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Fixed Fee</p>
@@ -572,11 +572,19 @@ export default function AdminViewStudent() {
             <Card className="border-l-4 border-l-amber-500">
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Pending</p>
-                <p className={`text-2xl font-bold mt-1 ${fees.pending < 0 ? 'text-blue-600' : 'text-amber-600'}`}>
-                  {formatStudentAmountUsd(fees.pendingUsd, 'USD')}
+                <p className="text-2xl font-bold mt-1 text-amber-600">
+                  {fees.pending > 0 ? formatStudentAmountUsd(fees.pendingUsd, 'USD') : formatStudentAmountUsd(0, 'USD')}
                 </p>
-                {fees.pending < 0 && (
-                  <p className="text-[11px] text-blue-600 mt-1">Credit / excess received</p>
+              </CardContent>
+            </Card>
+            <Card className="border-l-4 border-l-sky-500">
+              <CardContent className="p-4">
+                <p className="text-xs text-muted-foreground uppercase tracking-wide">Excess</p>
+                <p className="text-2xl font-bold mt-1 text-sky-700">
+                  {fees.excess > 0 ? formatStudentAmountUsd(fees.excessUsd, 'USD') : formatStudentAmountUsd(0, 'USD')}
+                </p>
+                {fees.excess > 0 && (
+                  <p className="text-[11px] text-sky-700 mt-1">Overpayment above due</p>
                 )}
               </CardContent>
             </Card>

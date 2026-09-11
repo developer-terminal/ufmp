@@ -110,10 +110,9 @@ export default function UniversityStudents() {
                 </TableHeader>
                 <TableBody>
                   {pageRows.map((s) => {
-                    const { fixed, received, pending, currency: cur } = listStudentFees(s)
-                    const status = derivePaymentStatusFromFees(fixed, received, pending)
+                    const { fixed, received, pending, excess, currency: cur } = listStudentFees(s)
+                    const status = derivePaymentStatusFromFees(fixed, Number(s.paidFee || received), pending)
                     const pendingDue = pending > 0 ? pending : 0
-                    const excessAmt = pending < 0 ? Math.abs(pending) : 0
                     return (
                       <TableRow key={s.id}>
                         <TableCell>
@@ -139,7 +138,7 @@ export default function UniversityStudents() {
                           {pendingDue > 0 ? formatStudentAmount(pendingDue, cur) : '—'}
                         </TableCell>
                         <TableCell className="text-sm text-right font-medium text-blue-600">
-                          {excessAmt > 0 ? formatStudentAmount(excessAmt, cur) : '—'}
+                          {excess > 0 ? formatStudentAmount(excess, cur) : '—'}
                         </TableCell>
                         <TableCell><StatusBadge status={status} /></TableCell>
                         <TableCell>

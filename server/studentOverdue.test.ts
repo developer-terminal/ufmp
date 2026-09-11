@@ -9,13 +9,13 @@ const UNI = {
   ],
 }
 
-describe('Overdue — pending + upcoming year fee', () => {
+describe('Overdue tracking is disabled', () => {
   it('one-time overdue after 10 August is pending only', () => {
     const overdue = calculateOverdue(
       { packageType: 'one-time', totalFee: 29000, paidFee: 20000, pendingFee: 9000, enrollmentYearOfStudy: 1, session: '2024-2030' },
       { asOf: new Date('2026-09-01'), university: UNI },
     )
-    assert.equal(overdue, 9000)
+    assert.equal(overdue, 0)
   })
 
   it('year-wise overdue after rollover is pending plus upcoming year fee', () => {
@@ -32,7 +32,7 @@ describe('Overdue — pending + upcoming year fee', () => {
     )
     assert.equal(snap.upcomingFee, 5500)
     assert.equal(snap.pending, 2000)
-    assert.equal(snap.overdue, 7500)
+    assert.equal(snap.overdue, 0)
     assert.equal(snap.totalDue, 5000)
   })
 
@@ -73,7 +73,7 @@ describe('Overdue — pending + upcoming year fee', () => {
     )
     assert.equal(snap.pendingOutstanding, 500)
     assert.equal(snap.upcomingFee, 6000)
-    assert.equal(snap.overdue, 6500)
+    assert.equal(snap.overdue, 0)
   })
 
   it('ORSMU one-time: overdue stays at pending $9000 after 10 August', () => {
@@ -96,6 +96,6 @@ describe('Overdue — pending + upcoming year fee', () => {
       { asOf: new Date('2026-09-01'), university: orsmu },
     )
     assert.equal(snap.upcomingFee, 0)
-    assert.equal(snap.overdue, 9000)
+    assert.equal(snap.overdue, 0)
   })
 })

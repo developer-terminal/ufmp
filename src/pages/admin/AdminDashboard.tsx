@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Users, Wallet, Clock, BookOpen, Globe, RotateCcw, AlertOctagon, CalendarDays } from 'lucide-react'
+import { Users, Wallet, Clock, BookOpen, Globe, RotateCcw, CalendarDays } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StatCard } from '@/components/common/StatCard'
 import { SplitStatCard } from '@/components/common/SplitStatCard'
@@ -144,13 +144,11 @@ export default function AdminDashboard() {
           university: uni.name,
           totalCount: row?.totalStudents || 0,
           pendingCount: row?.pendingCount || 0,
-          overdueCount: row?.overdueCount || 0,
           pendingAmount: row?.pendingAmount || 0,
           paidCount: row?.paidCount || 0,
           excessCount: row?.excessCount || 0,
           collectedAmount: row?.collectedAmount || 0,
           excessAmount: row?.excessAmount || 0,
-          overdueAmount: row?.overdueAmount || 0,
           fixedAmount: row?.fixedAmount || 0,
           country: uni.location,
         }
@@ -228,7 +226,7 @@ export default function AdminDashboard() {
         <Link to="/admin/reports" className="block transition-transform hover:-translate-y-0.5">
           <SplitStatCard
             title="Total Due Fees"
-            leftLabel="Current Year Due"
+            leftLabel="Total Amount"
             leftValue={totalFeeCard.value}
             rightLabel="6-Year / Package"
             rightValue={formatCurrency(stats.programFeeUsd || 0)}
@@ -240,8 +238,8 @@ export default function AdminDashboard() {
         </Link>
       </div>
 
-      {/* Row 2 — Received · Pending · Overdue */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {/* Row 2 — Received · Pending */}
+      <div className="grid gap-4 sm:grid-cols-2">
         <Link to="/admin/students?filter=paid" className="block transition-transform hover:-translate-y-0.5">
           <StatCard
             title="Received Fees"
@@ -260,15 +258,6 @@ export default function AdminDashboard() {
             variant="danger"
           />
         </Link>
-        <Link to="/admin/students?filter=overdue" className="block transition-transform hover:-translate-y-0.5">
-          <StatCard
-            title="Overdue"
-            value={formatCurrency(usd?.overdue ?? normalizeToReportingCurrency(stats.overdue, 'USD'))}
-            subtitle={`${stats.overdueCount.toLocaleString()} student${stats.overdueCount === 1 ? '' : 's'} · pending + this year's fee for year-wise`}
-            icon={AlertOctagon}
-            variant="warning"
-          />
-        </Link>
       </div>
 
       {/* University Wise Overview */}
@@ -280,7 +269,7 @@ export default function AdminDashboard() {
               University Report (Year-Wise)
             </CardTitle>
               <CardDescription className="text-xs text-muted-foreground mt-1">
-                One row per university. Amount with student count below. Stack: Total → Pending → Paid → Overdue → Excess. Session / Year filters narrow totals; click a fee cell to open matching students.
+                Total = Σ Fixed (all students). Pending = Σ positive pending. Paid = Σ Received from the sheet (count = anyone with Received &gt; 0). Excess = extra above Fixed (not added into Paid). INR ÷ 98.5, RUB via 1.7.
               </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -314,20 +303,19 @@ export default function AdminDashboard() {
                   <TableHead className={cn('font-semibold text-center min-w-[7.5rem]', FEE_COLOR.total)}>Total</TableHead>
                   <TableHead className={cn('font-semibold text-center min-w-[7.5rem]', FEE_COLOR.pending)}>Pending</TableHead>
                   <TableHead className={cn('font-semibold text-center min-w-[7.5rem]', FEE_COLOR.received)}>Paid</TableHead>
-                  <TableHead className={cn('font-semibold text-center min-w-[7.5rem]', FEE_COLOR.overdue)}>Overdue</TableHead>
                   <TableHead className="font-semibold text-sky-700 dark:text-sky-400 text-center min-w-[7.5rem]">Excess</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {statsLoading ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center py-8 text-muted-foreground text-sm">
+                    <TableCell colSpan={7} className="text-center py-8 text-muted-foreground text-sm">
                       Loading overview…
                     </TableCell>
                   </TableRow>
                 ) : universitySummary.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center py-8 text-muted-foreground text-sm">
+                    <TableCell colSpan={7} className="text-center py-8 text-muted-foreground text-sm">
                       No records found for the selected filters.
                     </TableCell>
                   </TableRow>
@@ -387,14 +375,6 @@ export default function AdminDashboard() {
                           count={row.paidCount}
                           amountClassName={FEE_COLOR.received}
                           href={studentsHref(row, { filter: 'paid' })}
-                        />
-                      </TableCell>
-                      <TableCell className="align-middle">
-                        <FeeAmountWithCount
-                          amount={row.overdueAmount}
-                          count={row.overdueCount}
-                          amountClassName={FEE_COLOR.overdue}
-                          href={studentsHref(row, { filter: 'overdue' })}
                         />
                       </TableCell>
                       <TableCell className="align-middle">

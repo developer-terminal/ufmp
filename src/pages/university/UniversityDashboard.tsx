@@ -112,7 +112,7 @@ export default function UniversityDashboard() {
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Fully paid</CardDescription>
+            <CardDescription>Paid students (Received &gt; 0)</CardDescription>
             <CardTitle className="text-xl text-emerald-700">{stats.paidCount}</CardTitle>
           </CardHeader>
         </Card>
@@ -133,7 +133,7 @@ export default function UniversityDashboard() {
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
             <CardTitle>Recent students</CardTitle>
-            <CardDescription>Same fee logic as admin — Pending (&gt; 0) and Excess (&lt; 0) are split</CardDescription>
+            <CardDescription>Same fee logic as admin — received is due applied, excess is overpayment only</CardDescription>
           </div>
           <Button variant="outline" size="sm" asChild>
             <Link to="/university/students">View all</Link>
@@ -159,9 +159,8 @@ export default function UniversityDashboard() {
               </TableHeader>
               <TableBody>
                 {recent.map((s) => {
-                  const { fixed, received, pending, currency: cur } = listStudentFees(s)
+                  const { fixed, received, pending, excess, currency: cur } = listStudentFees(s)
                   const pendingDue = pending > 0 ? pending : 0
-                  const excessAmt = pending < 0 ? Math.abs(pending) : 0
                   return (
                     <TableRow key={s.id}>
                       <TableCell>
@@ -175,7 +174,7 @@ export default function UniversityDashboard() {
                         {pendingDue > 0 ? formatStudentAmount(pendingDue, cur) : '—'}
                       </TableCell>
                       <TableCell className="text-sm text-right text-blue-600">
-                        {excessAmt > 0 ? formatStudentAmount(excessAmt, cur) : '—'}
+                        {excess > 0 ? formatStudentAmount(excess, cur) : '—'}
                       </TableCell>
                       <TableCell>
                         <Button variant="ghost" size="icon" asChild>

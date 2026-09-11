@@ -25,7 +25,7 @@ function yearFeeRowPending(row: Record<string, unknown>): number {
   return Math.max(0, fixed - received)
 }
 
-/** True when study year is 6+ and all fees (including overdue) are fully settled. */
+/** True when study year is 6+ and outstanding fees are fully settled. */
 export function isPassoutEligible(doc: Record<string, unknown>): boolean {
   if (isAlreadyPassout(doc)) return false
   if (isPassoutBlockedStatus(String(doc.status || ''))) return false
@@ -35,7 +35,7 @@ export function isPassoutEligible(doc: Record<string, unknown>): boolean {
 
   const snapshot = calculateStudentFee(doc)
   if (snapshot.totalDue <= 0 || snapshot.paid <= 0) return false
-  if (snapshot.pending > 0 || snapshot.overdue > 0) return false
+  if (snapshot.pending > 0) return false
 
   const yearFees = Array.isArray(doc.yearFees) ? doc.yearFees as Array<Record<string, unknown>> : []
   if (!isOneTimePackage(doc) && yearFees.length > 0) {

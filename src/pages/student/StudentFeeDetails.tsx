@@ -31,7 +31,7 @@ export default function StudentFeeDetails() {
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground uppercase font-medium">Current Fee</p>
@@ -60,13 +60,6 @@ export default function StudentFeeDetails() {
             <p className="text-xs text-muted-foreground uppercase font-medium">Current Pending</p>
             <p className="text-xl font-bold text-red-600 dark:text-red-400 mt-1">{formatStudentAmount(summary.currentPending, currency)}</p>
             <p className="text-[11px] text-muted-foreground mt-1">{summary.feeYear}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground uppercase font-medium">Previous Year Dues</p>
-            <p className="text-xl font-bold text-rose-600 mt-1">{formatStudentAmount(summary.overdue, currency)}</p>
-            <p className="text-[11px] text-muted-foreground mt-1">Unpaid from earlier years</p>
           </CardContent>
         </Card>
       </div>
@@ -112,16 +105,16 @@ export default function StudentFeeDetails() {
                     <TableCell className="text-right font-medium text-red-600 dark:text-red-400">
                       {formatStudentAmount(row.dues, currency)}
                     </TableCell>
-                    <TableCell className={`text-right font-medium ${row.kind === 'overdue' ? 'text-rose-600' : 'text-red-600 dark:text-red-400'}`}>
+                    <TableCell className="text-right font-medium text-red-600 dark:text-red-400">
                       <span className="whitespace-nowrap">
                         {row.academicYear}: {formatStudentAmount(row.pending, currency)}
                       </span>
                     </TableCell>
                     <TableCell>
-                      {row.kind === 'overdue' ? (
-                        <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border-0">Overdue</Badge>
-                      ) : row.kind === 'current' ? (
+                      {row.kind === 'current' ? (
                         <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400 border-0">Current</Badge>
+                      ) : row.pending > 0 ? (
+                        <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400 border-0">Pending</Badge>
                       ) : (
                         <StatusBadge status="paid" />
                       )}
@@ -162,7 +155,7 @@ export default function StudentFeeDetails() {
                         <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border-0">Previous year dues</Badge>
                       )}
                     </TableCell>
-                    <TableCell className={`text-right font-semibold ${row.kind === 'overdue' ? 'text-rose-600' : 'text-amber-600'}`}>
+                    <TableCell className="text-right font-semibold text-amber-600">
                       {row.academicYear}: {formatStudentAmount(row.pending, currency)}
                     </TableCell>
                   </TableRow>

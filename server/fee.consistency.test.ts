@@ -297,7 +297,7 @@ describe('Phase 5 fee calculation consistency', { timeout: 120_000 }, () => {
     const after = await json(port, 'GET', '/api/students/stats', { token: adminToken })
     assert.equal(after.status, 200)
 
-    const appliedPaidUsd = convertCurrency(9850, 'INR', 'USD')
+    const paidGrossUsd = convertCurrency(11820, 'INR', 'USD')
     const excessUsd = convertCurrency(1970, 'INR', 'USD')
     const dueUsd = convertCurrency(9850, 'INR', 'USD')
 
@@ -309,7 +309,7 @@ describe('Phase 5 fee calculation consistency', { timeout: 120_000 }, () => {
     assert.equal(Number(paid.INR || 0), 0)
     assert.equal(Number(pending.INR || 0), 0)
     assert.equal(Number(excess.INR || 0), 0)
-    assert.ok(Math.abs(Number(paid.USD) - Number((before.data.paid as any).USD) - appliedPaidUsd) < 0.02)
+    assert.ok(Math.abs(Number(paid.USD) - Number((before.data.paid as any).USD) - paidGrossUsd) < 0.02)
     assert.ok(Math.abs(Number(excess.USD) - Number((before.data.excess as any).USD) - excessUsd) < 0.02)
     assert.ok(Math.abs(Number(fixed.USD) - Number((before.data.fixed as any).USD) - dueUsd) < 0.02)
     assert.equal(Number(pending.USD), Number((before.data.pending as any).USD))
@@ -319,8 +319,35 @@ describe('Phase 5 fee calculation consistency', { timeout: 120_000 }, () => {
     const mariBefore = ((before.data.byUniversity as any[]) || [])
       .find((row) => String(row.university).toLowerCase().includes('mari'))
     assert.ok(mari)
-    assert.ok(Math.abs(Number(mari.collectedAmount) - Number(mariBefore?.collectedAmount || 0) - appliedPaidUsd) < 0.02)
+    assert.ok(Math.abs(Number(mari.collectedAmount) - Number(mariBefore?.collectedAmount || 0) - paidGrossUsd) < 0.02)
     assert.ok(Math.abs(Number(mari.excessAmount) - Number(mariBefore?.excessAmount || 0) - excessUsd) < 0.02)
     assert.ok(Math.abs(Number(mari.fixedAmount) - Number(mariBefore?.fixedAmount || 0) - dueUsd) < 0.02)
+  })
+
+  it('sheet buckets: paid is Received (abs), excess is extra only, pending is positive due', async () => {
+    const before = await json(port, 'GET', '/api/students/stats', { token: adminToken })
+    assert.equal(before.status, 200)
+
+    await Student.create({
+      name: 'Overpay Split Student',
+      sdmId: 'rus-sdm-fee-overpay-split',
+      universityCode: 'MSU',
+      university: 'Mari State University',
+      session: '2024-2030',
+      currency: 'USD',
+      totalFee: 500,
+      paidFee: 600,
+      pendingFee: -100,
+    })
+
+    const after = await json(port, 'GET', '/api/students/stats', { token: adminToken })
+    assert.equal(after.status, 200)
+
+    assert.ok(Math.abs(Number((after.data.paid as any).USD) - Number((before.data.paid as any).USD) - 600) < 0.02)
+    assert.ok(Math.abs(Number((after.data.excess as any).USD) - Number((before.data.excess as any).USD) - 100) < 0.02)
+    assert.equal(Number(after.data.paidCount) - Number(before.data.paidCount), 1)
+    assert.equal(Number(after.data.excessCount) - Number(before.data.excessCount), 1)
+    assert.equal(Number(after.data.pendingCount) - Number(before.data.pendingCount), 0)
+    assert.equal(Number(after.data.totalStudents) - Number(before.data.totalStudents), 1)
   })
 })

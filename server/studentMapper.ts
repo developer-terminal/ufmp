@@ -88,7 +88,7 @@ export function mapDbStudentToFrontend(doc: Record<string, any>) {
     totalFee: feeTotals.fixed,
     paidFee: feeTotals.received,
     pendingFee: feeTotals.pending,
-    overdueFee: feeSnapshot.overdue,
+    overdueFee: 0,
     upcomingFee: feeSnapshot.upcomingFee,
     feeMode: feeSnapshot.feeMode,
     paymentStatus,

@@ -1,6 +1,6 @@
 /**
  * Authoritative fee calculation service — single source of truth for:
- * Total Due, Paid, Pending, Excess, Overdue (pending + upcoming year fee after 10 August).
+ * Total Due, Paid, Pending, Excess.
  *
  * All APIs, dashboards, reports, and fee mutations should use this module.
  */
@@ -143,31 +143,17 @@ export function calculateUpcomingYearFee(
   return normalizeFixed(doc.overdueFee)
 }
 
-function pendingOutstandingFromDoc(doc: Record<string, unknown>): number {
-  if (doc.pendingFee != null && Number.isFinite(Number(doc.pendingFee))) {
-    return calculatePendingOutstanding(Number(doc.pendingFee))
-  }
-  const totalDue = resolveFixedFee(doc)
-  const paid = resolveReceivedFee(doc, normalizeInstallments(rawInstallments(doc), normalizeCurrency(doc.currency), { totalDue }))
-  return calculatePendingOutstanding(calculatePending(totalDue, paid))
-}
-
 /**
- * Dashboard / list overdue:
- * After 10 August — year-wise: pending + upcoming year fee; one-time: pending only.
- * Before 10 August — upcoming only (usually 0).
+ * Overdue tracking is disabled — pending stays in pending.
  */
 export function calculateOverdue(
-  doc: Record<string, unknown>,
-  options?: {
+  _doc: Record<string, unknown>,
+  _options?: {
     asOf?: Date
     university?: UniversityYearCatalog | null
   },
 ): number {
-  const asOf = options?.asOf || new Date()
-  const upcoming = calculateUpcomingYearFee(doc, options)
-  if (!hasPassedYearRollover(asOf)) return upcoming
-  return pendingOutstandingFromDoc(doc) + upcoming
+  return 0
 }
 
 /** Authoritative per-student fee snapshot. */
@@ -206,8 +192,6 @@ export function calculateStudentFee(
     asOf: options?.asOf,
     university: options?.university,
   })
-  const asOf = options?.asOf || new Date()
-  const overdue = hasPassedYearRollover(asOf) ? pendingOutstanding + upcomingFee : upcomingFee
 
   const hostelFee = Number(options?.overrides?.hostelFee ?? doc.hostelFee ?? 0)
   const messFee = Number(options?.overrides?.messCharges ?? doc.messCharges ?? 0)
@@ -225,11 +209,11 @@ export function calculateStudentFee(
     pendingOutstanding,
     excess: calculateExcess(pending),
     upcomingFee,
-    overdue,
+    overdue: 0,
     currency,
     feeMode: resolveFeeMode(doc),
     academicYear: getEffectiveYearOfStudy(doc),
-    paymentStatus: derivePaymentStatusFromFees(totalDue, paid, pending, overdue),
+    paymentStatus: derivePaymentStatusFromFees(totalDue, paid, pending),
     academicFee,
     hostelFee,
     messFee,
@@ -251,7 +235,7 @@ export function buildStudentFeeStoragePatch(snapshot: StudentFeeSnapshot): {
     totalFee: snapshot.totalDue,
     paidFee: snapshot.paid,
     pendingFee: snapshot.pending,
-    overdueFee: snapshot.upcomingFee,
+    overdueFee: 0,
     paymentStatus: snapshot.paymentStatus,
     academicFee: snapshot.academicFee,
     hostelFee: snapshot.hostelFee,

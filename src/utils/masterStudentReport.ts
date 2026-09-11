@@ -115,7 +115,7 @@ export function buildMasterStudentRows(students: Student[]): MasterStudentRow[] 
         installmentCount: installments.length,
         fixedFeeUsd: convertToUsd(Number(student.totalFee || 0), student.currency),
         pendingFeeUsd: convertToUsd(Math.max(0, Number(student.pendingFee || 0)), student.currency),
-        paidFeeUsd: convertToUsd(Number(student.paidFee || 0), student.currency),
+        paidFeeUsd: convertToUsd(Math.abs(Number(student.paidFee || 0)), student.currency),
         paymentMode: modes.join(', ') || '—',
         retainBy: retainOffices.join(', ') || '—',
       }

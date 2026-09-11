@@ -3,7 +3,7 @@ import { formatStudyYearLabel, getAcademicReferenceYear } from './academicYear.j
 import { normalizeToReportingCurrency } from './currencyConversion.js'
 import { mongoUsdFactorExpr } from './exchangeRates.js'
 import { mapDbStudentToFrontend } from './studentMapper.js'
-import { studentOverdueFeeExpr, computeStudentOverdueFee, universityLookupStage, attachUniversityFieldStage, studentProgramFeeUsdExpr, studentCurrentDueUsdExpr, studentCurrentYearTuitionUsdExpr, studentCurrentYearHostelUsdExpr, studentCurrentYearMessUsdExpr } from './studentOverdue.js'
+import { studentOverdueFeeExpr, universityLookupStage, attachUniversityFieldStage, studentProgramFeeUsdExpr, studentCurrentDueUsdExpr, studentCurrentYearTuitionUsdExpr, studentCurrentYearHostelUsdExpr, studentCurrentYearMessUsdExpr } from './studentOverdue.js'
 
 export const STUDENT_LIST_PROJECTION = [
   '-installments',
@@ -163,11 +163,14 @@ export function buildStudentMatch(params: StudentListParams): FilterQuery<any> {
   }
 
   if (params.filter === 'pending') and.push({ pendingFee: { $gt: 0 } })
-  else if (params.filter === 'excess') and.push({ pendingFee: { $lt: 0 } })
-  else if (params.filter === 'paid') and.push({ pendingFee: { $lte: 0 }, totalFee: { $gt: 0 } })
-  else if (params.filter === 'overdue') {
-    and.push({ $expr: { $gt: [studentOverdueFeeExpr(), 0] } })
+  else if (params.filter === 'excess') {
+    and.push({
+      $expr: { $gt: [{ $abs: { $ifNull: ['$paidFee', 0] } }, { $abs: { $ifNull: ['$totalFee', 0] } }] },
+    })
+  } else if (params.filter === 'paid') {
+    and.push({ $expr: { $gt: [{ $abs: { $ifNull: ['$paidFee', 0] } }, 0] } })
   }
+  else if (params.filter === 'overdue') and.push({ pendingFee: { $gt: 0 } })
   else if (params.filter === 'rusticated') and.push({ status: 'Rusticated' })
   else if (params.filter === 'passed-out') and.push({ status: 'Passed Out' })
   else if (isAll(params.status)) and.push({ status: { $ne: 'Passed Out' } })
@@ -237,7 +240,7 @@ export async function listStudents(
       const { yearFees: _yearFees, ...rest } = mapped
       return {
         ...rest,
-        overdueFee: computeStudentOverdueFee(doc as { yearFees?: Array<Record<string, unknown>> }),
+        overdueFee: 0,
       }
     }),
     total,
@@ -253,6 +256,48 @@ function usdFactorExpr() {
 
 function usdOf(field: string) {
   return { $multiply: [{ $ifNull: [field, 0] }, '$_usdFactor'] }
+}
+
+function absFee(field: string) {
+  return { $abs: { $ifNull: [field, 0] } }
+}
+
+/** Sheet Received column — never negative in totals. */
+function sheetPaidExpr() {
+  return absFee('$paidFee')
+}
+
+/** Sheet Fixed column — never negative in totals. */
+function sheetDueExpr() {
+  return absFee('$totalFee')
+}
+
+/** Due portion of a payment — used only for tuition/hostel/mess breakdown. */
+function appliedPaidExpr() {
+  return {
+    $min: [sheetPaidExpr(), sheetDueExpr()],
+  }
+}
+
+/** Extra only: max(0, |Received| − |Fixed|). Do not add this into Paid. */
+function excessAmountExpr() {
+  return {
+    $max: [0, { $subtract: [sheetPaidExpr(), sheetDueExpr()] }],
+  }
+}
+
+/** Anyone with Received > 0 on the sheet (partial, full, or overpaid). */
+function isSheetPaidExpr() {
+  return { $gt: [sheetPaidExpr(), 0] }
+}
+
+/** Still owes: pending > 0 after Fixed is stored as a positive due. */
+function isPendingExpr() {
+  return { $gt: [{ $ifNull: ['$pendingFee', 0] }, 0] }
+}
+
+function isExcessExpr() {
+  return { $gt: [sheetPaidExpr(), sheetDueExpr()] }
 }
 
 export async function studentStats(
@@ -370,43 +415,24 @@ export async function studentStats(
       {
         $addFields: {
           _usdFactor: usdFactorExpr(),
-          /** Paid applied to dues only — excludes overpayment (excess stays separate). */
-          _appliedPaid: {
-            $min: [
-              { $ifNull: ['$paidFee', 0] },
-              { $max: [{ $ifNull: ['$totalFee', 0] }, 0] },
-            ],
-          },
+          _absPaid: sheetPaidExpr(),
+          _absDue: sheetDueExpr(),
+          _excessAmount: excessAmountExpr(),
           _paidTuitionShare: {
             $multiply: [
-              {
-                $min: [
-                  { $ifNull: ['$paidFee', 0] },
-                  { $max: [{ $ifNull: ['$totalFee', 0] }, 0] },
-                ],
-              },
+              appliedPaidExpr(),
               { $divide: [{ $ifNull: ['$academicFee', 0] }, '$_componentBase'] },
             ],
           },
           _paidHostelShare: {
             $multiply: [
-              {
-                $min: [
-                  { $ifNull: ['$paidFee', 0] },
-                  { $max: [{ $ifNull: ['$totalFee', 0] }, 0] },
-                ],
-              },
+              appliedPaidExpr(),
               { $divide: [{ $ifNull: ['$hostelFee', 0] }, '$_componentBase'] },
             ],
           },
           _paidMessShare: {
             $multiply: [
-              {
-                $min: [
-                  { $ifNull: ['$paidFee', 0] },
-                  { $max: [{ $ifNull: ['$totalFee', 0] }, 0] },
-                ],
-              },
+              appliedPaidExpr(),
               { $divide: [{ $ifNull: ['$messCharges', 0] }, '$_componentBase'] },
             ],
           },
@@ -469,33 +495,25 @@ export async function studentStats(
               ],
             },
           },
-          pendingCount: { $sum: { $cond: [{ $gt: ['$pendingFee', 0] }, 1, 0] } },
-          paidCount: {
-            $sum: {
-              $cond: [{ $and: [{ $lte: ['$pendingFee', 0] }, { $gt: ['$totalFee', 0] }] }, 1, 0],
-            },
-          },
-          excessCount: { $sum: { $cond: [{ $lt: ['$pendingFee', 0] }, 1, 0] } },
+          pendingCount: { $sum: { $cond: [isPendingExpr(), 1, 0] } },
+          paidCount: { $sum: { $cond: [isSheetPaidExpr(), 1, 0] } },
+          excessCount: { $sum: { $cond: [isExcessExpr(), 1, 0] } },
           overdueCount: { $sum: { $cond: [{ $gt: ['$_overdueFee', 0] }, 1, 0] } },
           partialCount: {
             $sum: {
-              $cond: [{ $and: [{ $gt: ['$pendingFee', 0] }, { $gt: ['$paidFee', 0] }] }, 1, 0],
+              $cond: [{ $and: [isPendingExpr(), isSheetPaidExpr()] }, 1, 0],
             },
           },
-          pendingAmount: { $sum: { $cond: [{ $gt: ['$pendingFee', 0] }, usdOf('$pendingFee'), 0] } },
-          paidAmount: { $sum: usdOf('$_appliedPaid') },
-          excessAmount: {
+          pendingAmount: {
             $sum: {
-              $cond: [
-                { $lt: ['$pendingFee', 0] },
-                { $multiply: [{ $abs: { $ifNull: ['$pendingFee', 0] } }, '$_usdFactor'] },
-                0,
-              ],
+              $cond: [isPendingExpr(), { $multiply: [absFee('$pendingFee'), '$_usdFactor'] }, 0],
             },
           },
+          paidAmount: { $sum: usdOf('$_absPaid') },
+          excessAmount: { $sum: usdOf('$_excessAmount') },
           overdueAmount: { $sum: usdOf('$_overdueFee') },
           programFeeUsd: { $sum: { $ifNull: ['$_programFeeUsd', 0] } },
-          fixedAmount: { $sum: { $ifNull: ['$_currentDueUsd', 0] } },
+          fixedAmount: { $sum: usdOf('$_absDue') },
           academicFee: { $sum: { $ifNull: ['$_currentYearTuitionUsd', 0] } },
           hostelFee: { $sum: { $ifNull: ['$_currentYearHostelUsd', 0] } },
           messFee: { $sum: { $ifNull: ['$_currentYearMessUsd', 0] } },
@@ -517,12 +535,9 @@ export async function studentStats(
         $addFields: {
           _usdFactor: usdFactorExpr(),
           _overdueFee: studentOverdueFeeExpr(),
-          _appliedPaid: {
-            $min: [
-              { $ifNull: ['$paidFee', 0] },
-              { $max: [{ $ifNull: ['$totalFee', 0] }, 0] },
-            ],
-          },
+          _absPaid: sheetPaidExpr(),
+          _absDue: sheetDueExpr(),
+          _excessAmount: excessAmountExpr(),
         },
       },
       {
@@ -533,27 +548,19 @@ export async function studentStats(
             year: '$_effectiveYear',
           },
           totalCount: { $sum: 1 },
-          pendingCount: { $sum: { $cond: [{ $gt: ['$pendingFee', 0] }, 1, 0] } },
-          paidCount: {
-            $sum: {
-              $cond: [{ $and: [{ $lte: ['$pendingFee', 0] }, { $gt: ['$totalFee', 0] }] }, 1, 0],
-            },
-          },
-          excessCount: { $sum: { $cond: [{ $lt: ['$pendingFee', 0] }, 1, 0] } },
+          pendingCount: { $sum: { $cond: [isPendingExpr(), 1, 0] } },
+          paidCount: { $sum: { $cond: [isSheetPaidExpr(), 1, 0] } },
+          excessCount: { $sum: { $cond: [isExcessExpr(), 1, 0] } },
           overdueCount: { $sum: { $cond: [{ $gt: ['$_overdueFee', 0] }, 1, 0] } },
-          pendingAmount: { $sum: { $cond: [{ $gt: ['$pendingFee', 0] }, usdOf('$pendingFee'), 0] } },
-          collectedAmount: { $sum: usdOf('$_appliedPaid') },
-          excessAmount: {
+          pendingAmount: {
             $sum: {
-              $cond: [
-                { $lt: ['$pendingFee', 0] },
-                { $multiply: [{ $abs: { $ifNull: ['$pendingFee', 0] } }, '$_usdFactor'] },
-                0,
-              ],
+              $cond: [isPendingExpr(), { $multiply: [absFee('$pendingFee'), '$_usdFactor'] }, 0],
             },
           },
+          collectedAmount: { $sum: usdOf('$_absPaid') },
+          excessAmount: { $sum: usdOf('$_excessAmount') },
           overdueAmount: { $sum: usdOf('$_overdueFee') },
-          fixedAmount: { $sum: usdOf('$totalFee') },
+          fixedAmount: { $sum: usdOf('$_absDue') },
         },
       },
       { $sort: { '_id.university': 1, '_id.session': 1, '_id.year': 1 } },

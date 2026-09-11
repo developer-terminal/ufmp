@@ -7,7 +7,7 @@ const statusMap: Record<DisplayStatus, { label: string; variant: 'paid' | 'pendi
   paid: { label: 'Paid', variant: 'paid' },
   pending: { label: 'Pending', variant: 'pending' },
   partial: { label: 'Partial', variant: 'partial' },
-  overdue: { label: 'Overdue', variant: 'overdue' },
+  overdue: { label: 'Pending', variant: 'pending' },
   none: { label: 'No Fees', variant: 'secondary' },
 }
 

@@ -26,7 +26,7 @@ export default function SuperAdminStudents() {
   const [yearFilter, setYearFilter] = useState('all')
   const [branchFilter, setBranchFilter] = useState('all')
   const [searchParams, setSearchParams] = useSearchParams()
-  const [quickFilter, setQuickFilter] = useState<'pending' | 'excess' | 'paid' | 'overdue' | null>(null)
+  const [quickFilter, setQuickFilter] = useState<'pending' | 'excess' | 'paid' | null>(null)
 
   const filterUniversity = searchParams.get('university')
   const filterSession = searchParams.get('session')
@@ -41,7 +41,7 @@ export default function SuperAdminStudents() {
     } else if (filter === 'paid') {
       setQuickFilter('paid')
     } else if (filter === 'overdue') {
-      setQuickFilter('overdue')
+      setQuickFilter('pending')
     } else {
       setQuickFilter(null)
     }
@@ -141,23 +141,6 @@ export default function SuperAdminStudents() {
 
             <button
               onClick={() => {
-                const isCur = quickFilter === 'overdue'
-                setSearchParams(isCur ? {} : { filter: 'overdue' })
-                setPage(1)
-              }}
-              className={[
-                'inline-flex items-center gap-1.5 h-10 px-3.5 rounded-md border text-sm font-semibold transition-all duration-200 cursor-pointer shadow-sm',
-                quickFilter === 'overdue'
-                  ? 'bg-rose-700 border-rose-700 text-white hover:bg-rose-800'
-                  : 'bg-background border-slate-200 dark:border-slate-800 text-muted-foreground hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 dark:hover:bg-rose-950/20',
-              ].join(' ')}
-            >
-              <span className={['h-2 w-2 rounded-full', quickFilter === 'overdue' ? 'bg-white' : 'bg-rose-500'].join(' ')} />
-              Overdue Fee
-            </button>
-
-            <button
-              onClick={() => {
                 const isCur = quickFilter === 'excess'
                 setSearchParams(isCur ? {} : { filter: 'excess' })
                 setPage(1)
@@ -227,15 +210,16 @@ export default function SuperAdminStudents() {
                   <TableHead>Session</TableHead>
                   <TableHead>Year</TableHead>
                   <TableHead className={cn('text-right', FEE_COLOR.total)}>Total Due Fee</TableHead>
+                  <TableHead className={cn('text-right', FEE_COLOR.received)}>Received</TableHead>
                   <TableHead className={cn('text-right cursor-pointer', FEE_COLOR.pending)} onClick={() => toggleSort('pendingFee')}>Pending {sortField === 'pendingFee' && (sortDir === 'asc' ? '↑' : '↓')}</TableHead>
-                  <TableHead className={cn('text-right', FEE_COLOR.overdue)}>Overdue</TableHead>
+                  <TableHead className={cn('text-right', FEE_COLOR.excess)}>Excess</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Active</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {paginated.map((s) => {
-                  const { fixedUsd, pendingUsd, overdueUsd, overdue } = listStudentFees(s)
+                  const { fixedUsd, receivedUsd, pendingUsd, pending, excessUsd } = listStudentFees(s)
                   return (
                   <TableRow key={s.id}>
                     <TableCell>
@@ -253,9 +237,12 @@ export default function SuperAdminStudents() {
                       </span>
                     </TableCell>
                     <TableCell className={cn('text-right font-medium', FEE_COLOR.total)}>{formatStudentAmountUsd(fixedUsd, 'USD')}</TableCell>
-                    <TableCell className={cn('text-right font-medium', FEE_COLOR.pending)}>{formatStudentAmountUsd(pendingUsd, 'USD')}</TableCell>
-                    <TableCell className={cn('text-right font-medium', overdue > 0 ? FEE_COLOR.overdue : 'text-muted-foreground')}>
-                      {overdue > 0 ? formatStudentAmountUsd(overdueUsd, 'USD') : '—'}
+                    <TableCell className={cn('text-right font-medium', FEE_COLOR.received)}>{formatStudentAmountUsd(receivedUsd, 'USD')}</TableCell>
+                    <TableCell className={cn('text-right font-medium', FEE_COLOR.pending)}>
+                      {pending > 0 ? formatStudentAmountUsd(pendingUsd, 'USD') : '—'}
+                    </TableCell>
+                    <TableCell className={cn('text-right font-medium', FEE_COLOR.excess)}>
+                      {excessUsd > 0 ? formatStudentAmountUsd(excessUsd, 'USD') : '—'}
                     </TableCell>
                     <TableCell><StatusBadge status={s.paymentStatus} /></TableCell>
                     <TableCell><Badge variant={s.status === 'active' ? 'success' : 'secondary'}>{s.status}</Badge></TableCell>

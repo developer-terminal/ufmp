@@ -66,18 +66,17 @@ export async function ensureAcademicYearProgression(): Promise<{
         if (isOneTimePackage(plain)) {
           // One-time/package: no automatic next-year fee on rollover.
         } else {
-          // Year-wise: keep Total Due unchanged; surface upcoming fee as Overdue only.
           const draft = { ...plain, ...$set }
           const snapshot = calculateStudentFee(draft)
-          $set.overdueFee = snapshot.upcomingFee
+          $set.overdueFee = 0
           $set.paymentStatus = snapshot.paymentStatus
           feesApplied++
           await ActivityLog.create({
             id: `act-${Date.now()}-${String(doc._id).slice(-4)}`,
             adminName: 'System',
             adminEmail: 'system@feeflow.local',
-            action: 'OVERDUE_FEE_SYNC',
-            description: `Auto year advance → ${label}: upcoming fee $${snapshot.upcomingFee} (overdue $${snapshot.overdue}, Total Due unchanged at $${snapshot.totalDue}) for ${plain.name || plain.studentName || doc._id}`,
+            action: 'YEAR_ADVANCE',
+            description: `Auto year advance → ${label}: Total Due unchanged at $${snapshot.totalDue} for ${plain.name || plain.studentName || doc._id}`,
             timestamp: new Date().toISOString(),
           }).catch(() => undefined)
         }

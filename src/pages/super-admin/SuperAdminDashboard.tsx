@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
-  Users, Wallet, Clock, Filter, RotateCcw, BookOpen, Globe, Home, UtensilsCrossed, AlertOctagon,
+  Users, Wallet, Clock, Filter, RotateCcw, BookOpen, Globe, Home, UtensilsCrossed,
 } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StatCard, type StatCardField } from '@/components/common/StatCard'
@@ -32,18 +32,17 @@ function currencyFields(totals: CurrencyTotals, options?: { showZeroUsd?: boolea
 }
 
 /**
- * Total received (Σ paidFee) in USD, with excess called out separately.
- * Excess is already included inside paidFee — do not add them together.
+ * Paid = sheet Received (absolute). Excess is extra only — do not add it into Paid.
  */
 function paidAndExcessFields(paid: CurrencyTotals, excess: CurrencyTotals): StatCardField[] {
   const received = paid.USD || 0
   const excessAmount = excess.USD || 0
   const fields: StatCardField[] = [
-    { label: 'USD', value: formatStudentAmount(received, 'USD') },
+    { label: 'Paid', value: formatStudentAmount(received, 'USD') },
   ]
   if (excessAmount > 0) {
     fields.push({
-      label: 'USD Excess',
+      label: 'Excess extra',
       value: formatStudentAmount(excessAmount, 'USD'),
     })
   }
@@ -119,21 +118,17 @@ export default function SuperAdminDashboard() {
   const studentsCount = activeStudentCount(globalStats.totalStudents, rusticatedCount)
 
   const sectionPendingFields = currencyFields(sectionStats.pending, { showZeroUsd: true })
-  // paidFee already includes overpayment; excess is shown separately (not added again).
   const sectionPaidExcessFields = paidAndExcessFields(sectionStats.paid, sectionStats.excess)
   const sectionScopeActive = university !== 'all' || session !== 'all' || year !== 'all'
   const outsideSectionCount = Math.max(0, globalStats.totalStudents - sectionStats.totalStudents)
-  const unclassifiedStudents = Math.max(
-    0,
-    sectionStats.totalStudents - sectionStats.pendingCount - sectionStats.paidCount,
-  )
   const totalStudentSubtitle = [
     sectionScopeActive && outsideSectionCount > 0
       ? `${outsideSectionCount.toLocaleString()} outside this filter`
       : null,
+    `${sectionStats.totalStudents.toLocaleString()} students`,
     `${sectionStats.pendingCount.toLocaleString()} pending`,
-    `${sectionStats.paidCount.toLocaleString()} paid`,
-    unclassifiedStudents > 0 ? `${unclassifiedStudents.toLocaleString()} zero-fee` : null,
+    `${sectionStats.paidCount.toLocaleString()} paid (Received > 0)`,
+    `${sectionStats.excessCount.toLocaleString()} excess`,
   ].filter(Boolean).join(' · ')
 
   const sectionCategoryBreakdown = sectionFeeView === 'paid'
@@ -196,7 +191,7 @@ export default function SuperAdminDashboard() {
         <Link to="/super-admin/reports" className="block transition-transform hover:-translate-y-0.5">
           <SplitStatCard
             title="Total Due Fees"
-            leftLabel="Current Year Due"
+            leftLabel="Total Amount"
             leftValue={totalFeeCard.value}
             rightLabel="6-Year / Package"
             rightValue={formatStudentAmount(globalStats.programFeeUsd || 0, 'USD')}
@@ -208,8 +203,8 @@ export default function SuperAdminDashboard() {
         </Link>
       </div>
 
-      {/* Row 2 — Received · Pending · Overdue */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {/* Row 2 — Received · Pending */}
+      <div className="grid gap-4 sm:grid-cols-2">
         <Link to="/super-admin/students?filter=paid" className="block transition-transform hover:-translate-y-0.5">
           <StatCard
             title="Received Fees"
@@ -226,15 +221,6 @@ export default function SuperAdminDashboard() {
             breakdown={pendingFeeCard.breakdown}
             icon={Clock}
             variant="danger"
-          />
-        </Link>
-        <Link to="/super-admin/students?filter=overdue" className="block transition-transform hover:-translate-y-0.5">
-          <StatCard
-            title="Overdue"
-            value={formatStudentAmount(globalStats.normalizedUsd?.overdue ?? (globalStats.overdue.USD || 0), 'USD')}
-            subtitle={`${globalStats.overdueCount.toLocaleString()} student${globalStats.overdueCount === 1 ? '' : 's'} · pending + this year's fee for year-wise`}
-            icon={AlertOctagon}
-            variant="warning"
           />
         </Link>
       </div>

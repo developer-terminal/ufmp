@@ -43,6 +43,14 @@ describe('FeeCalculationService — core formulas', () => {
     assert.equal(calculatePendingOutstanding(snap.pending), 0)
   })
 
+  it('overpayment split: applied stays on due, extra is excess', async () => {
+    const { splitAppliedPaidAndExcess } = await import('./feeCalc.js')
+    const split = splitAppliedPaidAndExcess(500, 600)
+    assert.equal(split.appliedPaid, 500)
+    assert.equal(split.excess, 100)
+    assert.equal(split.paidGross, 600)
+  })
+
   it('Test 4 — zero payment', () => {
     const snap = calculateStudentFee({ totalFee: 10000, paidFee: 0, currency: 'USD' })
     assert.equal(snap.pending, 10000)
@@ -55,8 +63,8 @@ describe('FeeCalculationService — core formulas', () => {
   })
 })
 
-describe('FeeCalculationService — overdue / fee mode', () => {
-  it('Test 6 — one-time overdue after 10 August is pending only', () => {
+describe('FeeCalculationService — fee mode (overdue disabled)', () => {
+  it('Test 6 — overdue is not applied; pending stays pending', () => {
     const doc = {
       packageType: 'one-time',
       totalFee: 20000,
@@ -72,10 +80,10 @@ describe('FeeCalculationService — overdue / fee mode', () => {
       asOf: new Date('2026-09-01'),
       university: UNI,
     })
-    assert.equal(overdue, 10000)
+    assert.equal(overdue, 0)
   })
 
-  it('Test 5 — year-wise rollover overdue is pending plus upcoming year fee', () => {
+  it('Test 5 — year-wise rollover keeps pending; overdue stays 0', () => {
     const doc = {
       packageType: 'yearly',
       totalFee: 5000,
@@ -93,7 +101,7 @@ describe('FeeCalculationService — overdue / fee mode', () => {
     assert.equal(snap.paid, 3000)
     assert.equal(snap.pending, 2000)
     assert.equal(snap.upcomingFee, 5500)
-    assert.equal(snap.overdue, 7500)
+    assert.equal(snap.overdue, 0)
   })
 
   it('year 1 student has zero overdue before advancing', () => {
