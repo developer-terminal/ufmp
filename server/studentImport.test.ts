@@ -144,7 +144,7 @@ describe('Phase 3 import parsing', () => {
     assert.equal(parsed.warnings.some((w) => w.message.includes('Pending')), true)
   })
 
-  it('treats a negative Fixed column as a positive due amount without changing Received', () => {
+  it('keeps a negative Fixed column as a credit and does not flip it for Total', () => {
     const parsed = validateSpreadsheetRows(sheet([
       studentRow({
         name: 'Neg Fixed',
@@ -156,13 +156,12 @@ describe('Phase 3 import parsing', () => {
       }),
     ]), { universityCode: 'MARSU' })
     assert.equal(parsed.valid.length, 1)
-    assert.equal(parsed.valid[0].fees.fixed, 1)
+    assert.equal(parsed.valid[0].fees.fixed, -1)
     assert.equal(parsed.valid[0].fees.received, 2)
     assert.equal(parsed.valid[0].fees.pending, -1)
-    assert.equal(parsed.warnings.some((w) => w.message.includes('Fixed -1 treated as 1')), true)
   })
 
-  it('keeps a negative sheet Pending as excess even when Fixed was signed negative', () => {
+  it('keeps a negative sheet Pending as excess even when Fixed is negative', () => {
     const parsed = validateSpreadsheetRows(sheet([
       studentRow({
         name: 'Orenburg Credit',
@@ -175,10 +174,9 @@ describe('Phase 3 import parsing', () => {
       }),
     ]), { universityCode: 'ORSMU' })
     assert.equal(parsed.valid.length, 1)
-    assert.equal(parsed.valid[0].fees.fixed, 232)
+    assert.equal(parsed.valid[0].fees.fixed, -232)
     assert.equal(parsed.valid[0].fees.received, 0)
     assert.equal(parsed.valid[0].fees.pending, -232)
-    assert.equal(parsed.warnings.some((w) => w.message.includes('Pending -232 kept from sheet')), true)
   })
 
   it('applies selected university, session, and year to every row', () => {

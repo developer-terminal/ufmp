@@ -489,16 +489,13 @@ function parseMasterRows(
     }
 
     const rawFixed = 'value' in fixedCell ? fixedCell.value : 0
-    const fixed = Math.abs(Math.round(rawFixed))
+    const fixed = Math.round(rawFixed)
     const received = 'value' in receivedCell ? receivedCell.value : 0
     const sheetPending = 'value' in pendingCell ? pendingCell.value : undefined
     const calculatedPending = calculateFees(fixed, received).pending
     const resolved = resolveImportedFees(fixed, received, sheetPending)
     const fees = { fixed: resolved.fixed, received: resolved.received, pending: resolved.pending }
     const rowWarnings: string[] = []
-    if (rawFixed < 0) {
-      rowWarnings.push(`Fixed ${rawFixed} treated as ${fixed}`)
-    }
     if (resolved.usedSheetPending && fees.pending !== calculatedPending) {
       rowWarnings.push(`Pending ${fees.pending} kept from sheet (Fixed-Received is ${calculatedPending})`)
     }

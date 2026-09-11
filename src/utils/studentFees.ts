@@ -22,7 +22,7 @@ export function listStudentFees(s: Student): {
   excessUsd: number
 } {
   const currency = normalizeCurrency(s.currency)
-  const fixed = Math.abs(Number(s.totalFee || 0))
+  const fixed = Number(s.totalFee || 0)
   const received = Math.abs(Number(s.paidFee || 0))
   const pendingRaw = Number(s.pendingFee ?? fixed - received)
   const pending = pendingRaw > 0 ? Math.abs(pendingRaw) : pendingRaw

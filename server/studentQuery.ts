@@ -265,15 +265,21 @@ function sheetPaidExpr() {
   return absFee('$paidFee')
 }
 
-/** Sheet Fixed column — never negative in totals. */
-function sheetDueExpr() {
-  return absFee('$totalFee')
+/** Sheet Fixed used in Total: only positive dues. Negatives are excluded, not flipped. */
+function isPositiveFixedExpr() {
+  return { $gt: [{ $ifNull: ['$totalFee', 0] }, 0] }
+}
+
+function positiveDueExpr() {
+  return {
+    $cond: [isPositiveFixedExpr(), { $ifNull: ['$totalFee', 0] }, 0],
+  }
 }
 
 /** Due portion of a payment — used only for tuition/hostel/mess breakdown. */
 function appliedPaidExpr() {
   return {
-    $min: [sheetPaidExpr(), sheetDueExpr()],
+    $min: [sheetPaidExpr(), positiveDueExpr()],
   }
 }
 
@@ -418,7 +424,7 @@ export async function studentStats(
         $addFields: {
           _usdFactor: usdFactorExpr(),
           _absPaid: sheetPaidExpr(),
-          _absDue: sheetDueExpr(),
+          _positiveDue: positiveDueExpr(),
           _excessAmount: excessAmountExpr(),
           _paidTuitionShare: {
             $multiply: [
@@ -515,7 +521,8 @@ export async function studentStats(
           excessAmount: { $sum: usdOf('$_excessAmount') },
           overdueAmount: { $sum: usdOf('$_overdueFee') },
           programFeeUsd: { $sum: { $ifNull: ['$_programFeeUsd', 0] } },
-          fixedAmount: { $sum: usdOf('$_absDue') },
+          billedCount: { $sum: { $cond: [isPositiveFixedExpr(), 1, 0] } },
+          fixedAmount: { $sum: usdOf('$_positiveDue') },
           academicFee: { $sum: { $ifNull: ['$_currentYearTuitionUsd', 0] } },
           hostelFee: { $sum: { $ifNull: ['$_currentYearHostelUsd', 0] } },
           messFee: { $sum: { $ifNull: ['$_currentYearMessUsd', 0] } },
@@ -538,7 +545,7 @@ export async function studentStats(
           _usdFactor: usdFactorExpr(),
           _overdueFee: studentOverdueFeeExpr(),
           _absPaid: sheetPaidExpr(),
-          _absDue: sheetDueExpr(),
+          _positiveDue: positiveDueExpr(),
           _excessAmount: excessAmountExpr(),
         },
       },
@@ -562,7 +569,8 @@ export async function studentStats(
           collectedAmount: { $sum: usdOf('$_absPaid') },
           excessAmount: { $sum: usdOf('$_excessAmount') },
           overdueAmount: { $sum: usdOf('$_overdueFee') },
-          fixedAmount: { $sum: usdOf('$_absDue') },
+          billedCount: { $sum: { $cond: [isPositiveFixedExpr(), 1, 0] } },
+          fixedAmount: { $sum: usdOf('$_positiveDue') },
         },
       },
       { $sort: { '_id.university': 1, '_id.session': 1, '_id.year': 1 } },
@@ -606,6 +614,7 @@ export async function studentStats(
   let excessCount = 0
   let overdueCount = 0
   let partialCount = 0
+  let billedCount = 0
   let programFeeUsd = 0
 
   for (const row of currencyRows) {
@@ -616,6 +625,7 @@ export async function studentStats(
     excessCount += row.excessCount || 0
     overdueCount += row.overdueCount || 0
     partialCount += row.partialCount || 0
+    billedCount += row.billedCount || 0
     // Amounts are already USD (INR/RUB converted in the aggregation at 98.5).
     pending.USD += row.pendingAmount || 0
     paid.USD += row.paidAmount || 0
@@ -642,6 +652,7 @@ export async function studentStats(
       year,
       yearLabel: formatStudyYearLabel(year),
       totalCount: row.totalCount || 0,
+      billedCount: row.billedCount || 0,
       pendingCount: row.pendingCount || 0,
       paidCount: row.paidCount || 0,
       excessCount: row.excessCount || 0,
@@ -654,12 +665,13 @@ export async function studentStats(
     }
   })
 
-  const byUniversityMap = new Map<string, { university: string; totalStudents: number; pendingCount: number; paidCount: number; excessCount: number; overdueCount: number; pendingAmount: number; collectedAmount: number; excessAmount: number; overdueAmount: number; fixedAmount: number }>()
+  const byUniversityMap = new Map<string, { university: string; totalStudents: number; billedCount: number; pendingCount: number; paidCount: number; excessCount: number; overdueCount: number; pendingAmount: number; collectedAmount: number; excessAmount: number; overdueAmount: number; fixedAmount: number }>()
   const bySessionMap = new Map<string, { session: string; totalStudents: number; collectedAmount: number; pendingAmount: number }>()
   for (const row of byUniversitySession) {
     const uni = byUniversityMap.get(row.university) || {
       university: row.university,
       totalStudents: 0,
+      billedCount: 0,
       pendingCount: 0,
       paidCount: 0,
       excessCount: 0,
@@ -671,6 +683,7 @@ export async function studentStats(
       fixedAmount: 0,
     }
     uni.totalStudents += row.totalCount
+    uni.billedCount += row.billedCount
     uni.pendingCount += row.pendingCount
     uni.paidCount += row.paidCount
     uni.excessCount += row.excessCount
@@ -707,6 +720,7 @@ export async function studentStats(
   return {
     totalStudents,
     rusticatedCount,
+    billedCount,
     pendingCount,
     paidCount,
     excessCount,

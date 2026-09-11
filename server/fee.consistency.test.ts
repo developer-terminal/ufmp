@@ -375,4 +375,32 @@ describe('Phase 5 fee calculation consistency', { timeout: 120_000 }, () => {
     assert.equal(Number(after.data.excessCount) - Number(before.data.excessCount), 1)
     assert.equal(Number(after.data.pendingCount) - Number(before.data.pendingCount), 0)
   })
+
+  it('excludes negative Fixed from Total amount and billed count; excess still uses pending', async () => {
+    const before = await json(port, 'GET', '/api/students/stats', { token: adminToken })
+    assert.equal(before.status, 200)
+
+    await Student.create({
+      name: 'Negative Fixed Credit',
+      sdmId: 'rus-sdm-fee-neg-fixed',
+      universityCode: 'MSU',
+      university: 'Mari State University',
+      session: '2024-2030',
+      currency: 'USD',
+      totalFee: -232,
+      paidFee: 0,
+      pendingFee: -232,
+    })
+
+    const after = await json(port, 'GET', '/api/students/stats', { token: adminToken })
+    assert.equal(after.status, 200)
+
+    assert.equal(Number(after.data.fixed.USD), Number((before.data.fixed as any).USD))
+    assert.equal(Number(after.data.billedCount) - Number(before.data.billedCount || 0), 0)
+    assert.equal(Number(after.data.totalStudents) - Number(before.data.totalStudents), 1)
+    assert.ok(Math.abs(Number((after.data.excess as any).USD) - Number((before.data.excess as any).USD) - 232) < 0.02)
+    assert.equal(Number(after.data.excessCount) - Number(before.data.excessCount), 1)
+    assert.equal(Number(after.data.paidCount) - Number(before.data.paidCount), 0)
+    assert.equal(Number(after.data.pendingCount) - Number(before.data.pendingCount), 0)
+  })
 })

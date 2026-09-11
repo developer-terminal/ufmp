@@ -34,6 +34,8 @@ export interface StudentStatsResponse {
   totalStudents: number
   /** Students with status Rusticated. Dashboard Students card subtracts this from the total. */
   rusticatedCount: number
+  /** Students whose sheet Fixed is > 0. Used for Total amount count. */
+  billedCount: number
   pendingCount: number
   paidCount: number
   excessCount: number
@@ -66,6 +68,7 @@ export interface StudentStatsResponse {
   byUniversity: Array<{
     university: string
     totalStudents: number
+    billedCount: number
     pendingCount: number
     paidCount: number
     excessCount: number
@@ -90,6 +93,7 @@ export interface StudentStatsResponse {
     year: number
     yearLabel: string
     totalCount: number
+    billedCount: number
     pendingCount: number
     paidCount: number
     excessCount: number

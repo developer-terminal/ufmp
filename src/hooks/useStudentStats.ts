@@ -15,6 +15,7 @@ function emptyFeeBreakdown() {
 const emptyStats: StudentStatsResponse = {
   totalStudents: 0,
   rusticatedCount: 0,
+  billedCount: 0,
   pendingCount: 0,
   paidCount: 0,
   excessCount: 0,

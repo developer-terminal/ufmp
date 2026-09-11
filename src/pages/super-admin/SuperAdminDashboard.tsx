@@ -196,7 +196,7 @@ export default function SuperAdminDashboard() {
             title="Total Due Fees"
             leftLabel="Total Amount"
             leftValue={totalFeeCard.value}
-            leftCaption={totalFeeCard.exact}
+            leftCaption={`${totalFeeCard.exact} · ${(globalStats.billedCount || 0).toLocaleString()} student${globalStats.billedCount === 1 ? '' : 's'}`}
             rightLabel="6-Year / Package"
             rightValue={formatCompactUsd(globalStats.programFeeUsd || 0)}
             rightCaption={formatStudentAmount(globalStats.programFeeUsd || 0, 'USD')}

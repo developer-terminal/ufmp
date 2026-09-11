@@ -144,6 +144,7 @@ export default function AdminDashboard() {
         return {
           university: uni.name,
           totalCount: row?.totalStudents || 0,
+          billedCount: row?.billedCount || 0,
           pendingCount: row?.pendingCount || 0,
           pendingAmount: row?.pendingAmount || 0,
           paidCount: row?.paidCount || 0,
@@ -229,7 +230,7 @@ export default function AdminDashboard() {
             title="Total Due Fees"
             leftLabel="Total Amount"
             leftValue={totalFeeCard.value}
-            leftCaption={totalFeeCard.exact}
+            leftCaption={`${totalFeeCard.exact} · ${(stats.billedCount || 0).toLocaleString()} student${stats.billedCount === 1 ? '' : 's'}`}
             rightLabel="6-Year / Package"
             rightValue={formatCompactUsd(stats.programFeeUsd || 0)}
             rightCaption={formatCurrency(stats.programFeeUsd || 0)}
@@ -287,7 +288,7 @@ export default function AdminDashboard() {
               University Report (Year-Wise)
             </CardTitle>
               <CardDescription className="text-xs text-muted-foreground mt-1">
-                Total = Σ Fixed (all students). Pending = Σ positive pending. Paid = Σ Received from the sheet (count = anyone with Received &gt; 0). Excess = |negative pending| (count = students with pending &lt; 0). INR ÷ 98.5, RUB via 1.7.
+                Total = Σ Fixed where Fixed &gt; 0 (negative Fixed excluded). Pending = Σ positive pending. Paid = Σ Received. Excess = |negative pending|. INR ÷ 98.5, RUB via 1.7.
               </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -374,7 +375,7 @@ export default function AdminDashboard() {
                       <TableCell className="align-middle">
                         <FeeAmountWithCount
                           amount={row.fixedAmount}
-                          count={row.totalCount}
+                          count={row.billedCount}
                           amountClassName={FEE_COLOR.total}
                           href={studentsHref(row)}
                         />
