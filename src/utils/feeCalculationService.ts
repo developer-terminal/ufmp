@@ -2,6 +2,8 @@
  * Client mirror of server fee calculation helpers.
  * Display should prefer API-returned values; these are for live form previews only.
  */
+import { splitAppliedPaidAndExcess } from './feeCalc.js'
+
 export {
   calculateFees,
   calculatePending,

@@ -110,7 +110,6 @@ export default function AdminDashboard() {
     stats.feeBreakdown.pending,
     pendingOtherUsd,
   )
-  const usd = stats.normalizedUsd
   const rusticatedCount = stats.rusticatedCount || 0
   const studentsCount = activeStudentCount(stats.totalStudents, rusticatedCount)
 
