@@ -134,6 +134,20 @@ function diffInstallments(
   return changes
 }
 
+function serializeMongoError(err: any) {
+  const writeErrors = err?.writeErrors || err?.errorResponse?.writeErrors
+  return {
+    name: err?.name,
+    code: err?.code,
+    codeName: err?.codeName,
+    message: err?.message,
+    errmsg: err?.errmsg,
+    writeErrors: Array.isArray(writeErrors)
+      ? writeErrors.map((item: any) => item?.errmsg || item?.err?.errmsg || item?.message)
+      : undefined,
+  }
+}
+
 function andFilters(...parts: Array<Record<string, unknown> | null | undefined>) {
   const clauses = parts.filter((p): p is Record<string, unknown> => !!p && Object.keys(p).length > 0)
   if (clauses.length === 0) return {}
@@ -186,7 +200,7 @@ export async function updateStudentDocument(
 ) {
   const existing = await findStudentDocument(Student, id, studentListFilter)
   if (!existing) return null
-  return Student.findByIdAndUpdate(existing._id, { $set: payload }, { new: true, runValidators: false }).lean()
+  return Student.findByIdAndUpdate(existing._id, { $set: payload }, { returnDocument: 'after', runValidators: false }).lean()
 }
 
 export async function deleteStudentDocument(
@@ -355,50 +369,55 @@ export async function applyFeeUpdate(
     yearFees,
     feeUpdatedAt: new Date(),
     lastPaymentDate: normalizedInstallments.length
-      ? normalizedInstallments[normalizedInstallments.length - 1].date
+      ? String(normalizedInstallments[normalizedInstallments.length - 1].date)
       : existing.lastPaymentDate,
   }
 
   const installmentChanges = diffInstallments(beforeInstallments, normalizedInstallments)
 
-  const beforeKeys = new Set(beforeInstallments.map(installmentKey))
+  const beforeNormalized = normalizeInstallments(beforeInstallments, currency, {
+    totalDue: Number(existing.totalFee || totals.fixed || 0),
+  })
+  const beforeByNo = new Map(beforeNormalized.map((inst) => [inst.installmentNo, inst]))
   const newPayments = normalizedInstallments
     .filter((inst) => {
-      if (inst.status !== 'success' && inst.status) return false
-      const isNew = !beforeKeys.has(inst.installmentNo)
-      const prev = beforeInstallments.find((p) => installmentKey(p) === inst.installmentNo)
-      const amountChanged = prev && Number(prev.amountUsd || prev.amount) !== inst.amountUsd
-      return isNew || amountChanged
+      if (inst.status && inst.status !== 'success') return false
+      const prev = beforeByNo.get(inst.installmentNo)
+      const amountChanged = Boolean(prev && Number(prev.amountUsd) !== Number(inst.amountUsd))
+      return !prev || amountChanged
     })
-    .map((inst) => ({
-      studentId: existing._id,
-      receiptNo: `RCP-${existing._id}-${inst.installmentNo}-${Date.now()}`,
-      amountUsd: inst.amountUsd,
-      exchangeRate: inst.rate,
-      amountInr: inst.inrAmount,
-      mode: normalizePaymentMode(inst.mode),
-      status: inst.status === 'failed' ? 'failed' : inst.status === 'pending' ? 'pending' : 'success',
-      collectedBy: adminObjectId,
-      description: `Installment ${inst.installmentNo} — ${existing.name || existing.studentName}`,
-    }))
+    .map((inst) => {
+      const inr = Number(inst.inrAmount)
+      return {
+        studentId: existing._id,
+        receiptNo: `RCP-${existing._id}-${inst.installmentNo}-${Math.round(Number(inst.amountUsd || 0) * 100)}`,
+        amountUsd: Number(inst.amountUsd) || 0,
+        exchangeRate: Number(inst.rate) || 0,
+        amountInr: Number.isFinite(inr) && inr >= 0 ? Math.round(inr) : 0,
+        mode: normalizePaymentMode(inst.mode),
+        status: inst.status === 'failed' ? 'failed' : inst.status === 'pending' ? 'pending' : 'success',
+        collectedBy: adminObjectId,
+        description: `Installment ${inst.installmentNo} — ${existing.name || existing.studentName}`,
+      }
+    })
     .filter((p) => p.collectedBy)
 
-  const session = await mongoose.startSession()
   let updated: Record<string, unknown> | null = null
 
   try {
-    await session.withTransaction(async () => {
-      updated = await Student.findByIdAndUpdate(
-        existing._id,
-        { $set: updatePayload },
-        { new: true, runValidators: false, session },
-      ).lean()
+    updated = await Student.findByIdAndUpdate(
+      existing._id,
+      { $set: updatePayload },
+      { returnDocument: 'after', runValidators: false },
+    ).lean()
 
-      if (!updated) {
-        throw new Error('Failed to persist fee update')
-      }
+    if (!updated) {
+      console.log('[fee-update] student update returned empty', { studentId: String(existing._id) })
+      return { ok: false as const, status: 500, error: 'Failed to persist fee update' }
+    }
 
-      await FeeUpdateLog.create([{
+    try {
+      await FeeUpdateLog.create({
         studentId: existing._id,
         studentName: existing.name || existing.studentName,
         sdmId: existing.sdmId,
@@ -415,12 +434,26 @@ export async function applyFeeUpdate(
           pendingFee: newValues.pendingFee - previousValues.pendingFee,
         },
         installmentChanges,
-      }], { session })
-
-      if (newPayments.length > 0) {
-        await Payment.insertMany(newPayments, { session })
+      })
+    } catch (logErr: any) {
+      if (logErr?.code === 11000 && clientRequestId) {
+        const student = await Student.findById(existing._id).lean()
+        if (student) {
+          return { ok: true as const, student: mapDbStudentToFrontend(student), idempotent: true as const }
+        }
       }
-    })
+      console.log('[fee-update] audit log failed', serializeMongoError(logErr))
+    }
+
+    if (newPayments.length > 0) {
+      try {
+        await Payment.insertMany(newPayments, { ordered: false })
+      } catch (payErr: any) {
+        if (payErr?.code !== 11000) {
+          console.log('[fee-update] payment insert failed', serializeMongoError(payErr))
+        }
+      }
+    }
   } catch (err: any) {
     if (err?.code === 11000 && clientRequestId) {
       const student = await Student.findById(existing._id).lean()
@@ -428,13 +461,7 @@ export async function applyFeeUpdate(
         return { ok: true as const, student: mapDbStudentToFrontend(student), idempotent: true as const }
       }
     }
-    console.log('[fee-update] DB transaction failed', err.message)
-    return { ok: false as const, status: 500, error: 'Failed to persist fee update' }
-  } finally {
-    await session.endSession()
-  }
-
-  if (!updated) {
+    console.log('[fee-update] DB write failed', serializeMongoError(err))
     return { ok: false as const, status: 500, error: 'Failed to persist fee update' }
   }
 

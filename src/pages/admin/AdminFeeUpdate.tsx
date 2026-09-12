@@ -35,7 +35,7 @@ function retainByForMode(mode: string): string {
   if (UNIVERSITY_DIRECT_MODES.has(mode)) return 'Directly Paid in University'
   return 'Directly Paid for Remittance'
 }
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
 
@@ -106,6 +106,7 @@ export default function AdminFeeUpdate() {
   const [pendingStr, setPendingStr] = useState<string>('')
   const [pendingEditing, setPendingEditing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const submitLock = useRef(false)
 
   const { register, handleSubmit, setValue, watch, reset } = useForm<{
     totalFee: number
@@ -369,7 +370,7 @@ export default function AdminFeeUpdate() {
   }
 
   const onSubmit = async (data: any) => {
-    if (submitting) return
+    if (submitting || submitLock.current) return
     let finalHistory = [...history]
 
     const inputAmt = parseInstAmount()
@@ -462,6 +463,7 @@ export default function AdminFeeUpdate() {
     }
 
     try {
+      submitLock.current = true
       setSubmitting(true)
       await apiRequest(`/api/students/${encodeURIComponent(apiStudentKey)}/fees`, {
         method: 'PATCH',
@@ -483,6 +485,7 @@ export default function AdminFeeUpdate() {
         variant: 'error',
       })
     } finally {
+      submitLock.current = false
       setSubmitting(false)
     }
   }
