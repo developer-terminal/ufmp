@@ -19,6 +19,7 @@ import {
   type SupportedCurrency,
 } from './feeCalc.js'
 import { EXCHANGE_RATES } from './exchangeRates.js'
+import { addOnDue, composeTotalDue } from './feeAddOns.js'
 
 export type PaymentStatus = 'paid' | 'pending' | 'partial' | 'overdue'
 
@@ -39,6 +40,8 @@ export type NormalizedInstallment = {
   universityName: string
   status: string
   receiptUrl: string
+  remark: string
+  appliedTo: 'tuition' | 'mess' | 'otac'
 }
 
 export type StudentFeeTotals = {
@@ -200,6 +203,13 @@ export function normalizeInstallments(
       universityName: String(inst.universityName || ''),
       status: String(inst.status || 'success'),
       receiptUrl: String(inst.receiptUrl || ''),
+      remark: String(inst.remark || inst.notes || inst.description || ''),
+      appliedTo: (() => {
+        const raw = String(inst.appliedTo || inst.feeType || '').trim().toLowerCase()
+        if (raw === 'mess' || raw === 'mess charges') return 'mess' as const
+        if (raw === 'otac' || raw === 'admin' || raw === 'admin charge') return 'otac' as const
+        return 'tuition' as const
+      })(),
     }
   }).sort((a, b) => a.installmentNo - b.installmentNo)
 }
@@ -224,12 +234,25 @@ export function resolveFixedFee(
     academicFee?: unknown
     hostelFee?: unknown
     messCharges?: unknown
+    messOptedIn?: unknown
+    otac?: unknown
+    otacOptedIn?: unknown
     yearFees?: Array<Record<string, unknown>>
   },
 ): number {
   const hostelFee = Number(overrides?.hostelFee ?? doc.hostelFee ?? 0)
   const messCharges = Number(overrides?.messCharges ?? doc.messCharges ?? 0)
   let academicFee = Number(overrides?.academicFee ?? doc.academicFee ?? 0)
+  const messOptedIn = Boolean(overrides?.messOptedIn ?? doc.messOptedIn)
+  const otacOptedIn = Boolean(overrides?.otacOptedIn ?? doc.otacOptedIn)
+  const messDue = addOnDue(messOptedIn, overrides?.messCharges ?? doc.messCharges)
+  const otacDue = addOnDue(otacOptedIn, overrides?.otac ?? doc.otac)
+
+  if (messOptedIn || otacOptedIn) {
+    if (academicFee > 0 || messDue > 0 || otacDue > 0) {
+      return composeTotalDue({ tuition: academicFee, hostel: hostelFee, messDue, otacDue })
+    }
+  }
 
   if (overrides?.totalFee != null) {
     const fixed = normalizeFixed(overrides.totalFee)
@@ -281,6 +304,9 @@ export function computeStudentFeeTotals(
     academicFee?: unknown
     hostelFee?: unknown
     messCharges?: unknown
+    messOptedIn?: unknown
+    otac?: unknown
+    otacOptedIn?: unknown
     installments?: Array<Record<string, unknown>>
     paymentHistory?: Array<Record<string, unknown>>
     yearFees?: Array<Record<string, unknown>>
@@ -386,6 +412,7 @@ export function installmentLedgerFingerprint(installments: NormalizedInstallment
     i: inst.inrAmount,
     s: inst.status,
     d: inst.date,
+    t: inst.appliedTo,
   }))
   return JSON.stringify(payload)
 }

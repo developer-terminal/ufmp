@@ -91,6 +91,9 @@ export interface YearFeeRecord {
   messFixed?: number
   messReceived?: number
   messPending?: number
+  otacFixed?: number
+  otacReceived?: number
+  otacPending?: number
   combinedFixed?: number
   combinedReceived?: number
   combinedPending?: number
@@ -124,6 +127,7 @@ export interface PaymentHistoryItem {
   amountUsd?: number     // USD equivalent
   installmentNo?: number // 1-7 installment number
   installmentNumber?: number
+  appliedTo?: 'tuition' | 'mess' | 'otac'
   feeType?: string
   mode: 'Quick' | 'Meduhub' | 'Other' | 'Direct-U' | 'Direct-I' | 'Direct-E' | string
   status?: 'success' | 'pending' | 'failed'
@@ -133,6 +137,10 @@ export interface PaymentHistoryItem {
   verified?: boolean
   verifiedBy?: string
   retainBy?: string
+  otherDetail?: string
+  otherReference?: string
+  universityName?: string
+  remark?: string
 }
 
 
@@ -231,7 +239,13 @@ export interface Student {
   academicFee: number
   otherCharges: number
   otac?: number
+  otacOptedIn?: boolean
+  otacReceived?: number
+  otacPending?: number
   messCharges?: number
+  messOptedIn?: boolean
+  messReceived?: number
+  messPending?: number
   scholarship: number
   discount: number
   fine: number
@@ -311,11 +325,14 @@ export interface FeeClearanceRequest {
   clearedDate?: string
 }
 
+export type EditRequestType = 'student-edit' | 'fee-totals'
+
 export interface StudentEditRequest {
   id: string
   studentId: string
   studentName: string
   sdmId: string
+  requestType?: EditRequestType
   requestedByName: string
   requestedByEmail: string
   requestedById?: string

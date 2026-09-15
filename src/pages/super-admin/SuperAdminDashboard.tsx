@@ -2,11 +2,10 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
-  Users, Wallet, Clock, Filter, RotateCcw, BookOpen, Globe, Home, UtensilsCrossed, ArrowUpCircle,
+  Users, Wallet, Clock, Filter, RotateCcw, BookOpen, Globe, Receipt, UtensilsCrossed, ArrowUpCircle,
 } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StatCard, type StatCardField } from '@/components/common/StatCard'
-import { SplitStatCard } from '@/components/common/SplitStatCard'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
@@ -15,8 +14,8 @@ import { Badge } from '@/components/ui/badge'
 import { useUniversities } from '@/context/UniversityContext'
 import { useSessions } from '@/context/SessionContext'
 import { useStudentStats } from '@/hooks/useStudentStats'
-import { formatCompactUsd, formatStudentAmount } from '@/utils/format'
-import { dashboardFeeCardProps, activeStudentCount, rusticatedStudentCaption } from '@/utils/dashboardFees'
+import { formatStudentAmount } from '@/utils/format'
+import { dashboardFeeCardProps, activeStudentCount } from '@/utils/dashboardFees'
 import { normalizeToReportingCurrency } from '@/utils/currencyConversion'
 import { formatStudyYearLabel, getCurrentAdmissionSessionName, getNowInIst } from '@/utils/academicYear'
 import { SESSION_DURATION_YEARS, SESSIONS } from '@/constants'
@@ -146,15 +145,15 @@ export default function SuperAdminDashboard() {
       variant: (sectionFeeView === 'paid' ? 'success' : 'danger') as 'success' | 'danger',
     },
     {
-      title: 'Hostel Fee',
-      value: categoryUsdValue(sectionCategoryBreakdown.hostel),
-      icon: Home,
-      variant: (sectionFeeView === 'paid' ? 'success' : 'danger') as 'success' | 'danger',
-    },
-    {
       title: 'Mess Fee',
       value: categoryUsdValue(sectionCategoryBreakdown.mess),
       icon: UtensilsCrossed,
+      variant: (sectionFeeView === 'paid' ? 'success' : 'danger') as 'success' | 'danger',
+    },
+    {
+      title: 'OTAC',
+      value: categoryUsdValue(sectionCategoryBreakdown.otac),
+      icon: Receipt,
       variant: (sectionFeeView === 'paid' ? 'success' : 'danger') as 'success' | 'danger',
     },
   ]
@@ -174,36 +173,41 @@ export default function SuperAdminDashboard() {
 
       {/* Row 1 — Countries/Universities · Students · Total Due Fees */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <SplitStatCard
-          leftLabel="Countries"
-          leftValue={totalCountries.toLocaleString()}
-          rightLabel="Universities"
-          rightValue={universityOptions.length.toLocaleString()}
+        <StatCard
+          title="Countries & Universities"
+          value={totalCountries.toLocaleString()}
+          exactAmount={`${universityOptions.length.toLocaleString()} universities`}
+          breakdown={[
+            { label: 'Countries', value: totalCountries.toLocaleString() },
+            { label: 'Universities', value: universityOptions.length.toLocaleString() },
+          ]}
           icon={Globe}
+          variant="primary"
         />
         <Link to="/super-admin/students" className="block transition-transform hover:-translate-y-0.5">
           <StatCard
             title="Students"
             value={studentsCount.toLocaleString()}
-            subtitle="Across all universities"
-            caption={rusticatedStudentCaption(rusticatedCount)}
+            exactAmount="Across all universities"
+            breakdown={[
+              { label: 'Active students', value: studentsCount.toLocaleString() },
+              { label: 'Rusticated (excluded)', value: rusticatedCount.toLocaleString() },
+            ]}
             icon={Users}
             variant="primary"
           />
         </Link>
         <Link to="/super-admin/reports" className="block transition-transform hover:-translate-y-0.5">
-          <SplitStatCard
+          <StatCard
             title="Total Due Fees"
-            leftLabel="Total Amount"
-            leftValue={totalFeeCard.value}
-            leftCaption={`${totalFeeCard.exact} · ${(globalStats.billedCount || 0).toLocaleString()} student${globalStats.billedCount === 1 ? '' : 's'}`}
-            rightLabel="6-Year / Package"
-            rightValue={formatCompactUsd(globalStats.programFeeUsd || 0)}
-            rightCaption={formatStudentAmount(globalStats.programFeeUsd || 0, 'USD')}
+            value={totalFeeCard.value}
+            exactAmount={`${totalFeeCard.exact} · ${(globalStats.billedCount || 0).toLocaleString()} student${globalStats.billedCount === 1 ? '' : 's'}`}
+            breakdown={[
+              { label: '6-Year / Package', value: formatStudentAmount(globalStats.programFeeUsd || 0, 'USD') },
+              ...totalFeeCard.breakdown,
+            ]}
             icon={BookOpen}
             variant="info"
-            compactValues
-            breakdown={totalFeeCard.breakdown}
           />
         </Link>
       </div>
@@ -231,16 +235,16 @@ export default function SuperAdminDashboard() {
           />
         </Link>
         <Link to="/super-admin/students?filter=excess" className="block transition-transform hover:-translate-y-0.5">
-          <SplitStatCard
+          <StatCard
             title="Excess Fees"
-            leftLabel="Amount"
-            leftValue={formatCompactUsd(excessUsd)}
-            leftCaption={formatStudentAmount(excessUsd, 'USD')}
-            rightLabel="Students"
-            rightValue={excessCount.toLocaleString()}
+            value={formatStudentAmount(excessUsd, 'USD')}
+            exactAmount={`${excessCount.toLocaleString()} student${excessCount === 1 ? '' : 's'}`}
+            breakdown={[
+              { label: 'Amount', value: formatStudentAmount(excessUsd, 'USD') },
+              { label: 'Students', value: excessCount.toLocaleString() },
+            ]}
             icon={ArrowUpCircle}
             variant="info"
-            compactValues
           />
         </Link>
       </div>

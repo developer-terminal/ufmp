@@ -10,6 +10,7 @@ import {
 import { resolveYearOfStudy } from './importYear.js'
 import { getUniversityByCode, resolveUniversity, type UniversityCatalogEntry } from './importUniversities.js'
 import { convertSheetInstallmentToUsd } from './feeModel.js'
+import { composeFromSheetComponents, resolveImportedComponentFees } from './feeAddOns.js'
 
 export type ImportWarning = { excelRow: number; message: string }
 export type ImportIssue = {
@@ -41,6 +42,16 @@ export type ValidatedStudentRow = {
   srNo: string
   university: UniversityCatalogEntry
   fees: { fixed: number; received: number; pending: number }
+  hostelFee?: number
+  messOptedIn?: boolean
+  messCharges?: number
+  messReceived?: number
+  messPending?: number
+  otacOptedIn?: boolean
+  otac?: number
+  otacReceived?: number
+  otacPending?: number
+  sheetPaidSplit?: boolean
   paymentStatus: 'paid' | 'pending' | 'partial' | 'overdue'
   accountSetupRequired: boolean
   installments: Array<Record<string, unknown>>
@@ -87,6 +98,7 @@ const HEADER_ALIASES: Record<string, string> = {
   'fee mode': 'mode',
   package: 'mode',
   'package type': 'mode',
+  scheme: 'mode',
   currency: 'currency',
   fixed: 'fixed',
   'fixed fee': 'fixed',
@@ -107,7 +119,15 @@ const HEADER_ALIASES: Record<string, string> = {
   'amt received': 'received',
   'received amount': 'received',
   collected: 'received',
+  'total rcvd': 'received',
+  'total received': 'received',
+  'total recd': 'received',
+  'total recvd': 'received',
   pending: 'pending',
+  'pending ($)': 'pending',
+  'pending $': 'pending',
+  'pending usd': 'pending',
+  'pending (usd)': 'pending',
   'pending fee': 'pending',
   'pending amount': 'pending',
   'due amount': 'pending',
@@ -199,6 +219,45 @@ function parseImportCurrency(raw: string): { ok: true; currency: SupportedCurren
 
 function isBlankRow(row: unknown[]): boolean {
   return !row || row.every((c) => String(c ?? '').trim() === '')
+}
+
+export type ComponentColSet = {
+  tuition?: number
+  hostel?: number
+  mess?: number
+  otac?: number
+}
+
+export function findComponentFeeColumns(header: unknown[]): {
+  due: ComponentColSet
+  paid: ComponentColSet
+  hasDueSplit: boolean
+  hasPaidSplit: boolean
+} {
+  const tuition: number[] = []
+  const hostel: number[] = []
+  const mess: number[] = []
+  const otac: number[] = []
+  header.forEach((value, idx) => {
+    const key = headerKey(value)
+    if (key === 'tuition') tuition.push(idx)
+    else if (key === 'hostel' || key === 'hostel fee') hostel.push(idx)
+    else if (key === 'mess' || key === 'mess charges' || key === 'mess fee' || key === 'mess charge') mess.push(idx)
+    else if (key === 'otac' || key === 'admin charge' || key === 'other charges') otac.push(idx)
+  })
+  return {
+    due: { tuition: tuition[0], hostel: hostel[0], mess: mess[0], otac: otac[0] },
+    paid: { tuition: tuition[1], hostel: hostel[1], mess: mess[1], otac: otac[1] },
+    hasDueSplit: tuition.length > 0 && (mess.length > 0 || otac.length > 0),
+    hasPaidSplit: tuition.length >= 2 || mess.length >= 2 || otac.length >= 2,
+  }
+}
+
+function numberAt(row: unknown[], idx: number | undefined): number | undefined {
+  if (idx == null) return undefined
+  const parsed = parseNumberCell(cell(row, idx))
+  if ('value' in parsed) return parsed.value
+  return undefined
 }
 
 export function findHeaderRow(rows: unknown[][]): { headerIndex: number; columns: Record<string, number> } {
@@ -336,6 +395,7 @@ export function validateSpreadsheetRows(
 } {
   const { headerIndex, columns } = findHeaderRow(rows)
   const header = (rows[headerIndex] || []).map(String)
+  const componentCols = findComponentFeeColumns(header)
   const fallbackCode = options.universityCode?.trim()
   if (fallbackCode && !getUniversityByCode(fallbackCode)) {
     throw new Error(`Unknown --university-code "${fallbackCode}"`)
@@ -450,11 +510,39 @@ export function validateSpreadsheetRows(
     }
 
     const sheetPending = 'value' in pendingCell ? pendingCell.value : undefined
-    const calculatedPending = calculateFees(fixed, received).pending
-    const resolved = resolveImportedFees(fixed, received, sheetPending)
-    const fees = { fixed: resolved.fixed, received: resolved.received, pending: resolved.pending }
+    const session = String(sessionRaw || '').trim().replace(/\s+/g, '')
+    const components = componentCols.hasPaidSplit
+      ? composeFromSheetComponents({
+          tuitionDue: numberAt(row, componentCols.due.tuition),
+          hostelDue: numberAt(row, componentCols.due.hostel),
+          messDue: numberAt(row, componentCols.due.mess),
+          otacDue: numberAt(row, componentCols.due.otac),
+          tuitionPaid: numberAt(row, componentCols.paid.tuition),
+          hostelPaid: numberAt(row, componentCols.paid.hostel),
+          messPaid: numberAt(row, componentCols.paid.mess),
+          otacPaid: numberAt(row, componentCols.paid.otac),
+          totalReceived: 'value' in receivedCell ? receivedCell.value : undefined,
+          sheetPending,
+        })
+      : resolveImportedComponentFees({
+          fixed,
+          received,
+          sheetPending,
+          academicFee: componentCols.hasDueSplit ? numberAt(row, componentCols.due.tuition) : undefined,
+          messCharges: numberAt(row, componentCols.due.mess),
+          otac: numberAt(row, componentCols.due.otac),
+          yearOfStudy: year.currentYearOfStudy,
+          session,
+        })
+    const calculatedPending = calculateFees(components.fixed, components.received).pending
+    const resolved = resolveImportedFees(components.fixed, components.received, components.usedSheetPending ? components.pending : undefined)
+    const fees = { fixed: components.fixed, received: components.received, pending: components.pending }
     const rowWarnings: string[] = []
-    if (resolved.usedSheetPending && fees.pending !== calculatedPending) {
+    if ('sheetPaidSplit' in components && components.sheetPaidSplit) {
+      rowWarnings.push(`Tuition/Mess/OTAC split taken from sheet (Due ${components.fixed}, Paid ${components.received})`)
+    } else if (components.foldedAddOns) {
+      rowWarnings.push(`Mess/OTAC folded into Total Due (${fixed} → ${components.fixed})`)
+    } else if (resolved.usedSheetPending && fees.pending !== calculatedPending) {
       rowWarnings.push(`Pending ${fees.pending} kept from sheet (Fixed-Received is ${calculatedPending})`)
     }
 
@@ -463,8 +551,6 @@ export function validateSpreadsheetRows(
       invalidRows.push({ excelRow, reason: installments.error, studentName, sdmId })
       continue
     }
-
-    const session = String(sessionRaw || '').trim().replace(/\s+/g, '')
 
     valid.push({
       excelRow,
@@ -488,6 +574,16 @@ export function validateSpreadsheetRows(
       srNo: cell(row, columns.sno) || String(valid.length + 1),
       university: university.university,
       fees,
+      hostelFee: 'hostelFee' in components ? Number(components.hostelFee || 0) : 0,
+      messOptedIn: components.messOptedIn,
+      messCharges: components.messCharges,
+      messReceived: 'messReceived' in components ? Number(components.messReceived || 0) : undefined,
+      messPending: 'messPending' in components ? Number(components.messPending || 0) : undefined,
+      otacOptedIn: components.otacOptedIn,
+      otac: components.otac,
+      otacReceived: 'otacReceived' in components ? Number(components.otacReceived || 0) : undefined,
+      otacPending: 'otacPending' in components ? Number(components.otacPending || 0) : undefined,
+      sheetPaidSplit: Boolean('sheetPaidSplit' in components && components.sheetPaidSplit),
       paymentStatus: derivePaymentStatusFromFees(fees.fixed, fees.received, fees.pending),
       accountSetupRequired: !phone.phone,
       installments,

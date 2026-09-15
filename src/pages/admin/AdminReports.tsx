@@ -40,6 +40,7 @@ import {
   masterStudentHeaders,
   masterStudentMaxInstallments,
 } from '@/utils/masterStudentReport'
+import { feeSplitUsd } from '@/utils/feeAddOns'
 
 type ReportId =
   | 'session-university'
@@ -445,6 +446,12 @@ export default function AdminReports() {
       dueUsd: number
       receivedUsd: number
       pendingUsd: number
+      messDueUsd: number
+      messReceivedUsd: number
+      messPendingUsd: number
+      otacDueUsd: number
+      otacReceivedUsd: number
+      otacPendingUsd: number
     }>()
 
     const ensure = (name: string, sessionName: string) => {
@@ -462,6 +469,12 @@ export default function AdminReports() {
           dueUsd: 0,
           receivedUsd: 0,
           pendingUsd: 0,
+          messDueUsd: 0,
+          messReceivedUsd: 0,
+          messPendingUsd: 0,
+          otacDueUsd: 0,
+          otacReceivedUsd: 0,
+          otacPendingUsd: 0,
         }
         byKey.set(key, row)
       }
@@ -479,10 +492,17 @@ export default function AdminReports() {
       const totalFee = Math.abs(Number(student.totalFee || 0))
       const paidFee = Math.abs(Number(student.paidFee || 0))
       const pendingFee = Number(student.pendingFee || 0)
+      const split = feeSplitUsd(student)
 
       row.totalStudents += 1
       row.dueUsd = addUsd(row.dueUsd, totalFee, student.currency)
       row.receivedUsd = addUsd(row.receivedUsd, paidFee, student.currency)
+      row.messDueUsd += split.messDueUsd
+      row.messReceivedUsd += split.messReceivedUsd
+      row.otacDueUsd += split.otacDueUsd
+      row.otacReceivedUsd += split.otacReceivedUsd
+      if (split.messPendingUsd > 0) row.messPendingUsd += split.messPendingUsd
+      if (split.otacPendingUsd > 0) row.otacPendingUsd += split.otacPendingUsd
 
       if (paidFee > 0) {
         row.paidCount += 1
@@ -503,6 +523,12 @@ export default function AdminReports() {
         receivedCount: row.paidCount,
         pendingUsd: row.pendingUsd,
         pendingCount: row.pendingCount,
+        messDueUsd: row.messDueUsd,
+        messReceivedUsd: row.messReceivedUsd,
+        messPendingUsd: row.messPendingUsd,
+        otacDueUsd: row.otacDueUsd,
+        otacReceivedUsd: row.otacReceivedUsd,
+        otacPendingUsd: row.otacPendingUsd,
         totalStudents: row.totalStudents,
       }))
       .filter((row) => row.totalStudents > 0)
@@ -515,6 +541,8 @@ export default function AdminReports() {
       session: string
       perYearPendingUsd: number
       oneTimePendingUsd: number
+      messPendingUsd: number
+      otacPendingUsd: number
     }>()
 
     const ensure = (name: string, sessionName: string) => {
@@ -528,6 +556,8 @@ export default function AdminReports() {
           session: sessionLabel,
           perYearPendingUsd: 0,
           oneTimePendingUsd: 0,
+          messPendingUsd: 0,
+          otacPendingUsd: 0,
         }
         byUniversitySession.set(key, row)
       }
@@ -541,6 +571,9 @@ export default function AdminReports() {
       if (pending <= 0) continue
 
       const row = ensure(student.university || 'Unknown', student.session || '—')
+      const split = feeSplitUsd(student)
+      if (split.messPendingUsd > 0) row.messPendingUsd += split.messPendingUsd
+      if (split.otacPendingUsd > 0) row.otacPendingUsd += split.otacPendingUsd
 
       if (isOneTimePackage(student)) {
         row.oneTimePendingUsd = addUsd(row.oneTimePendingUsd, pending, student.currency)
@@ -557,6 +590,8 @@ export default function AdminReports() {
           session: row.session,
           perYearLabel: formatUsdCell(row.perYearPendingUsd),
           oneTimeLabel: formatUsdCell(row.oneTimePendingUsd),
+          messPendingLabel: formatUsdCell(row.messPendingUsd),
+          otacPendingLabel: formatUsdCell(row.otacPendingUsd),
           totalLabel: formatUsdCell(totalUsd),
           totalUsd,
         }
@@ -579,6 +614,10 @@ export default function AdminReports() {
       pendingAmountUsd: number
       paidCount: number
       collectedAmountUsd: number
+      messPendingUsd: number
+      otacPendingUsd: number
+      messReceivedUsd: number
+      otacReceivedUsd: number
     }>()
 
     for (const student of students) {
@@ -599,6 +638,10 @@ export default function AdminReports() {
           pendingAmountUsd: 0,
           paidCount: 0,
           collectedAmountUsd: 0,
+          messPendingUsd: 0,
+          otacPendingUsd: 0,
+          messReceivedUsd: 0,
+          otacReceivedUsd: 0,
         }
         byUniversity.set(uniName, row)
       }
@@ -606,6 +649,11 @@ export default function AdminReports() {
       row.totalCount += 1
       const pendingFee = Number(student.pendingFee || 0)
       const paidFee = Math.abs(Number(student.paidFee || 0))
+      const split = feeSplitUsd(student)
+      if (split.messPendingUsd > 0) row.messPendingUsd += split.messPendingUsd
+      if (split.otacPendingUsd > 0) row.otacPendingUsd += split.otacPendingUsd
+      row.messReceivedUsd += split.messReceivedUsd
+      row.otacReceivedUsd += split.otacReceivedUsd
 
       if (pendingFee > 0) {
         row.pendingCount += 1
@@ -816,6 +864,8 @@ export default function AdminReports() {
             'Per Year',
             'One Time',
             'Total',
+            'Mess Pending',
+            'OTAC Pending',
           ],
           transformRow: (row: (typeof pendingRows)[number]) => [
             row.university,
@@ -823,18 +873,26 @@ export default function AdminReports() {
             row.perYearLabel,
             row.oneTimeLabel,
             row.totalLabel,
+            row.messPendingLabel,
+            row.otacPendingLabel,
           ],
         }
       case 'university-fees':
         return {
           filename: 'university-wise-fees',
-          headers: ['Universities Names', 'Session', 'Total Due Fee', 'Received Amount', 'Pending Amount'],
+          headers: ['Universities Names', 'Session', 'Total Due Fee', 'Received Amount', 'Pending Amount', 'Mess Due', 'Mess Received', 'Mess Pending', 'OTAC Due', 'OTAC Received', 'OTAC Pending'],
           transformRow: (row: (typeof universityFeeRows)[number]) => [
             row.university,
             row.session,
             formatUsdExportWithCount(row.dueUsd, row.dueCount),
             formatUsdExportWithCount(row.receivedUsd, row.receivedCount),
             formatUsdExportWithCount(row.pendingUsd, row.pendingCount),
+            formatUsdCell(row.messDueUsd),
+            formatUsdCell(row.messReceivedUsd),
+            formatUsdCell(row.messPendingUsd),
+            formatUsdCell(row.otacDueUsd),
+            formatUsdCell(row.otacReceivedUsd),
+            formatUsdCell(row.otacPendingUsd),
           ],
         }
       case 'university-comparison':
@@ -846,6 +904,10 @@ export default function AdminReports() {
             'Study',
             'Pending Amount',
             'Collected Amount',
+            'Mess Received',
+            'Mess Pending',
+            'OTAC Received',
+            'OTAC Pending',
           ],
           transformRow: (row: (typeof comparisonRows)[number]) => [
             row.university,
@@ -853,6 +915,10 @@ export default function AdminReports() {
             compareReportYear === 'all' ? 'All Years' : formatStudyYearLabel(Number(compareReportYear)),
             formatUsdExportWithCount(row.pendingAmountUsd, row.pendingCount),
             formatUsdExportWithCount(row.collectedAmountUsd, row.paidCount),
+            formatUsdCell(row.messReceivedUsd),
+            formatUsdCell(row.messPendingUsd),
+            formatUsdCell(row.otacReceivedUsd),
+            formatUsdCell(row.otacPendingUsd),
           ],
         }
       case 'received-details':
@@ -887,21 +953,28 @@ export default function AdminReports() {
             'Session',
             'Year',
             'Total Paid (USD)',
+            'Mess Received (USD)',
+            'OTAC Received (USD)',
             'Passout Date',
             'Reason',
             'Marked By',
           ],
-          transformRow: (row: (typeof passoutRows)[number]) => [
-            row.name,
-            row.sdmId,
-            row.university,
-            row.session,
-            row.yearLabel,
-            formatUsdCell(row.totalPaidUsd),
-            row.passoutDate,
-            row.reasonLabel,
-            row.markedBy,
-          ],
+          transformRow: (row: (typeof passoutRows)[number]) => {
+            const split = feeSplitUsd(row.student)
+            return [
+              row.name,
+              row.sdmId,
+              row.university,
+              row.session,
+              row.yearLabel,
+              formatUsdCell(row.totalPaidUsd),
+              formatUsdCell(split.messReceivedUsd),
+              formatUsdCell(split.otacReceivedUsd),
+              row.passoutDate,
+              row.reasonLabel,
+              row.markedBy,
+            ]
+          },
         }
       case 'master-student-data':
         return {
@@ -1240,6 +1313,12 @@ export default function AdminReports() {
                             <TableHead className={FEE_COLOR.total}>Total Due Fee</TableHead>
                             <TableHead className={FEE_COLOR.received}>Received Amount</TableHead>
                             <TableHead className={FEE_COLOR.pending}>Pending Amount</TableHead>
+                            <TableHead className={FEE_COLOR.total}>Mess Due</TableHead>
+                            <TableHead className={FEE_COLOR.received}>Mess Received</TableHead>
+                            <TableHead className={FEE_COLOR.pending}>Mess Pending</TableHead>
+                            <TableHead className={FEE_COLOR.total}>OTAC Due</TableHead>
+                            <TableHead className={FEE_COLOR.received}>OTAC Received</TableHead>
+                            <TableHead className={FEE_COLOR.pending}>OTAC Pending</TableHead>
                           </TableRow>
                         )}
                         {selectedReport === 'pending-university' && (
@@ -1268,6 +1347,8 @@ export default function AdminReports() {
                                 Total pending amount
                               </div>
                             </TableHead>
+                            <TableHead className={FEE_COLOR.pending}>Mess Pending</TableHead>
+                            <TableHead className={FEE_COLOR.pending}>OTAC Pending</TableHead>
                           </TableRow>
                         )}
                         {selectedReport === 'university-comparison' && (
@@ -1322,6 +1403,12 @@ export default function AdminReports() {
                                 amountClassName="text-red-700 dark:text-red-400"
                               />
                             </TableCell>
+                            <TableCell className="whitespace-nowrap">{formatUsdCell(row.messDueUsd)}</TableCell>
+                            <TableCell className="whitespace-nowrap text-emerald-700 dark:text-emerald-400">{formatUsdCell(row.messReceivedUsd)}</TableCell>
+                            <TableCell className="whitespace-nowrap text-red-700 dark:text-red-400">{formatUsdCell(row.messPendingUsd)}</TableCell>
+                            <TableCell className="whitespace-nowrap">{formatUsdCell(row.otacDueUsd)}</TableCell>
+                            <TableCell className="whitespace-nowrap text-emerald-700 dark:text-emerald-400">{formatUsdCell(row.otacReceivedUsd)}</TableCell>
+                            <TableCell className="whitespace-nowrap text-red-700 dark:text-red-400">{formatUsdCell(row.otacPendingUsd)}</TableCell>
                           </TableRow>
                         ))}
 
@@ -1337,6 +1424,12 @@ export default function AdminReports() {
                             </TableCell>
                             <TableCell className="whitespace-nowrap font-medium">
                               {row.totalLabel}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap text-red-700 dark:text-red-400">
+                              {row.messPendingLabel}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap text-red-700 dark:text-red-400">
+                              {row.otacPendingLabel}
                             </TableCell>
                           </TableRow>
                         ))}

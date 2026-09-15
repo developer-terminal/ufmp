@@ -1,19 +1,25 @@
+import { useMemo, useState, Fragment } from 'react'
 import { Link } from 'react-router-dom'
-import { Users, Clock, Wallet, Building2, Eye } from 'lucide-react'
+import { Users, Clock, Wallet, Building2, Eye, CalendarDays } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StatCard } from '@/components/common/StatCard'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useApp } from '@/context/AppContext'
+import { useSessions } from '@/context/SessionContext'
 import { useStudentList } from '@/hooks/useStudentList'
 import { useStudentStats } from '@/hooks/useStudentStats'
 import { formatStudentAmount, getStudentYearLabel } from '@/utils/format'
-import { activeStudentCount, rusticatedStudentCaption } from '@/utils/dashboardFees'
+import { activeStudentCount, rusticatedStudentCaption, dashboardFeeCardProps } from '@/utils/dashboardFees'
+import { normalizeToReportingCurrency } from '@/utils/currencyConversion'
 import { studentRouteId } from '@/utils/studentId'
 import { listStudentFees } from '@/utils/studentFees'
-import { type SupportedCurrency } from '@/utils/feeCalc'
+import { FeeSplitDetail, StudentNameFeeToggle } from '@/components/common/FeeSplitHint'
+import { SESSIONS } from '@/constants'
 import type { CurrencyTotals } from '@/types/studentList'
 
 function formatMultiCurrency(totals: CurrencyTotals): string {
@@ -24,41 +30,47 @@ function formatMultiCurrency(totals: CurrencyTotals): string {
   return parts.length > 0 ? parts.join(' · ') : `${formatStudentAmount(0, 'USD')} USD`
 }
 
-function multiCurrencySubtitle(totals: CurrencyTotals, primary: SupportedCurrency): string | undefined {
-  const others = (['USD', 'INR', 'RUB'] as SupportedCurrency[])
-    .filter((c) => c !== primary && totals[c] !== 0)
-    .map((c) => `${formatStudentAmount(totals[c], c)} ${c}`)
-  return others.length ? others.join(' · ') : undefined
-}
-
-function primaryCurrencyValue(totals: CurrencyTotals): { value: string; subtitle?: string } {
-  const entries = (['USD', 'INR', 'RUB'] as SupportedCurrency[])
-    .map((c) => ({ c, v: totals[c] }))
-    .filter((e) => e.v !== 0)
-  if (entries.length === 0) {
-    return { value: `${formatStudentAmount(0, 'USD')} USD` }
-  }
-  entries.sort((a, b) => Math.abs(b.v) - Math.abs(a.v))
-  const primary = entries[0].c
-  return {
-    value: `${formatStudentAmount(totals[primary], primary)} ${primary}`,
-    subtitle: multiCurrencySubtitle(totals, primary),
-  }
-}
-
 export default function UniversityDashboard() {
   const { currentUser } = useApp()
-  const { stats, loading: statsLoading } = useStudentStats({})
-  const { items: recent, loading: listLoading } = useStudentList({ page: 1, limit: 8 })
+  const { sessions } = useSessions()
+  const [selectedSession, setSelectedSession] = useState('all')
+  const [expandedFeeId, setExpandedFeeId] = useState<string | null>(null)
+  const listParams = {
+    session: selectedSession,
+  }
+  const { stats, loading: statsLoading } = useStudentStats(listParams)
+  const { items: recent, loading: listLoading } = useStudentList({ page: 1, limit: 8, ...listParams })
   const loading = statsLoading || listLoading
+
+  const sessionOptions = useMemo(() => {
+    return Array.from(new Set([
+      ...sessions.map((item) => item.name),
+      ...SESSIONS.map((item) => item.name),
+      ...stats.sessions,
+    ].filter(Boolean))).sort((a, b) => b.localeCompare(a))
+  }, [sessions, stats.sessions])
+
+  const studentsHref = selectedSession === 'all'
+    ? '/university/students'
+    : `/university/students?session=${encodeURIComponent(selectedSession)}`
+
+  const sessionLabel = selectedSession === 'all' ? 'All sessions' : selectedSession
 
   const uniName = currentUser?.universityName || 'Your University'
   const uniCode = currentUser?.universityCode
   const rusticatedCount = stats.rusticatedCount || 0
   const studentsCount = activeStudentCount(stats.totalStudents, rusticatedCount)
 
-  const collectedDisplay = primaryCurrencyValue(stats.paid)
-  const fixedDisplay = primaryCurrencyValue(stats.fixed)
+  const pendingOtherUsd = Math.max(
+    0,
+    normalizeToReportingCurrency(stats.pending, 'USD')
+      - normalizeToReportingCurrency(stats.feeBreakdown.pending.tuition, 'USD')
+      - normalizeToReportingCurrency(stats.feeBreakdown.pending.mess, 'USD')
+      - normalizeToReportingCurrency(stats.feeBreakdown.pending.otac, 'USD'),
+  )
+  const fixedCard = dashboardFeeCardProps(stats.fixed, stats.feeBreakdown.fixed)
+  const collectedCard = dashboardFeeCardProps(stats.paid, stats.feeBreakdown.paid)
+  const pendingCard = dashboardFeeCardProps(stats.pending, stats.feeBreakdown.pending, pendingOtherUsd)
 
   return (
     <div className="space-y-6">
@@ -72,9 +84,29 @@ export default function UniversityDashboard() {
             {uniCode ? (
               <Badge variant="outline" className="ml-2 font-mono text-[10px]">{uniCode}</Badge>
             ) : null}
+            <span className="block mt-1">{sessionLabel}</span>
           </p>
         </div>
-        <Badge variant="secondary" className="w-fit">View only — no edits</Badge>
+        <div className="flex flex-col sm:items-end gap-2 shrink-0">
+          <Badge variant="secondary" className="w-fit">View only — no edits</Badge>
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+              <CalendarDays className="h-3.5 w-3.5" />
+              Admission Session
+            </Label>
+            <Select value={selectedSession} onValueChange={setSelectedSession}>
+              <SelectTrigger className="w-full sm:w-[220px] h-9 font-medium">
+                <SelectValue placeholder="Select session" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All sessions</SelectItem>
+                {sessionOptions.map((name) => (
+                  <SelectItem key={name} value={name}>{name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -87,29 +119,28 @@ export default function UniversityDashboard() {
         <StatCard title="Pending Students" value={String(stats.pendingCount)} icon={Clock} variant="danger" />
         <StatCard
           title="Collected (Paid)"
-          value={collectedDisplay.value}
-          subtitle={collectedDisplay.subtitle}
+          value={collectedCard.exact}
+          breakdown={collectedCard.breakdown}
           icon={Wallet}
           variant="success"
         />
         <StatCard
           title="Fixed Fees"
-          value={fixedDisplay.value}
-          subtitle={fixedDisplay.subtitle}
+          value={fixedCard.exact}
+          breakdown={fixedCard.breakdown}
           icon={Building2}
           variant="info"
         />
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Pending amount</CardDescription>
-            <CardTitle className="text-xl text-red-700 dark:text-red-400 leading-snug">
-              {formatMultiCurrency(stats.pending)}
-            </CardTitle>
-          </CardHeader>
-        </Card>
+        <StatCard
+          title="Pending Amount"
+          value={pendingCard.exact}
+          breakdown={pendingCard.breakdown}
+          icon={Clock}
+          variant="danger"
+        />
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Paid students (Received &gt; 0)</CardDescription>
@@ -133,22 +164,32 @@ export default function UniversityDashboard() {
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
             <CardTitle>Recent students</CardTitle>
-            <CardDescription>Same fee logic as admin — excess is the absolute value of a negative pending fee</CardDescription>
+            <CardDescription>
+              {sessionLabel} — excess is the absolute value of a negative pending fee
+            </CardDescription>
           </div>
           <Button variant="outline" size="sm" asChild>
-            <Link to="/university/students">View all</Link>
+            <Link to={studentsHref}>View all</Link>
           </Button>
         </CardHeader>
         <CardContent>
           {loading ? (
             <p className="text-sm text-muted-foreground py-8 text-center">Loading…</p>
           ) : recent.length === 0 ? (
-            <p className="text-sm text-muted-foreground py-8 text-center">No students linked to this university yet.</p>
+            <p className="text-sm text-muted-foreground py-8 text-center">
+              {selectedSession === 'all'
+                ? 'No students linked to this university yet.'
+                : `No students in session ${selectedSession}.`}
+            </p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Student</TableHead>
+                  <TableHead>
+                    Student
+                    <div className="text-[10px] font-normal text-muted-foreground">Click name for T/M/O</div>
+                  </TableHead>
+                  <TableHead>Session</TableHead>
                   <TableHead>Year</TableHead>
                   <TableHead className="text-right">Fixed</TableHead>
                   <TableHead className="text-right">Paid</TableHead>
@@ -161,12 +202,20 @@ export default function UniversityDashboard() {
                 {recent.map((s) => {
                   const { fixed, received, pending, excess, currency: cur } = listStudentFees(s)
                   const pendingDue = pending > 0 ? pending : 0
+                  const expanded = expandedFeeId === s.id
                   return (
-                    <TableRow key={s.id}>
+                    <Fragment key={s.id}>
+                    <TableRow>
                       <TableCell>
-                        <div className="font-medium">{s.name}</div>
+                        <StudentNameFeeToggle
+                          name={s.name}
+                          expanded={expanded}
+                          onToggle={() => setExpandedFeeId(expanded ? null : s.id)}
+                          className="text-sm"
+                        />
                         <div className="text-xs font-mono text-muted-foreground">{s.sdmId}</div>
                       </TableCell>
+                      <TableCell className="text-sm whitespace-nowrap">{s.session || '—'}</TableCell>
                       <TableCell className="text-sm">{getStudentYearLabel(s)}</TableCell>
                       <TableCell className="text-sm text-right">{formatStudentAmount(fixed, cur)}</TableCell>
                       <TableCell className="text-sm text-right text-emerald-700">{formatStudentAmount(received, cur)}</TableCell>
@@ -182,6 +231,14 @@ export default function UniversityDashboard() {
                         </Button>
                       </TableCell>
                     </TableRow>
+                    {expanded && (
+                      <TableRow className="bg-muted/30 hover:bg-muted/30">
+                        <TableCell colSpan={8} className="py-2 pl-4">
+                          <FeeSplitDetail student={s} native />
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    </Fragment>
                   )
                 })}
               </TableBody>

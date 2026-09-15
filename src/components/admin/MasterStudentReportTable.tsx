@@ -40,6 +40,17 @@ export function MasterStudentReportTable({ rows, maxInstallments }: Props) {
           <TableHead className="min-w-[9rem]">University</TableHead>
           <TableHead className="min-w-[7rem]">Session</TableHead>
           <TableHead className="min-w-[8rem]">Fee Type (Yearly/Package)</TableHead>
+          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.total)}>Fixed Fees</TableHead>
+          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.pending)}>Pending Fees</TableHead>
+          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.received)}>Paid Fees</TableHead>
+          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.total)}>Mess Due</TableHead>
+          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.received)}>Mess Received</TableHead>
+          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.pending)}>Mess Pending</TableHead>
+          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.total)}>OTAC Due</TableHead>
+          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.received)}>OTAC Received</TableHead>
+          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.pending)}>OTAC Pending</TableHead>
+          <TableHead className="min-w-[8rem]">Payment Mode</TableHead>
+          <TableHead className="min-w-[12rem]">Retain By / Office</TableHead>
           {Array.from({ length: instCols }, (_, index) => (
             <TableHead key={`inst-${index + 1}`} className="min-w-[9.5rem]">
               <div className="font-semibold">Instalment {index + 1}</div>
@@ -48,11 +59,6 @@ export function MasterStudentReportTable({ rows, maxInstallments }: Props) {
               </div>
             </TableHead>
           ))}
-          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.total)}>Fixed Fees</TableHead>
-          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.pending)}>Pending Fees</TableHead>
-          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.received)}>Paid Fees</TableHead>
-          <TableHead className="min-w-[8rem]">Payment Mode</TableHead>
-          <TableHead className="min-w-[12rem]">Retain By / Office</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -69,11 +75,6 @@ export function MasterStudentReportTable({ rows, maxInstallments }: Props) {
             </TableCell>
             <TableCell className="whitespace-nowrap text-muted-foreground">{row.session}</TableCell>
             <TableCell className="whitespace-nowrap">{row.feeType}</TableCell>
-            {Array.from({ length: instCols }, (_, index) => (
-              <TableCell key={`${row.id}-inst-${index + 1}`}>
-                <InstallmentCell item={installmentFor(row, index + 1)} />
-              </TableCell>
-            ))}
             <TableCell className="whitespace-nowrap font-mono text-sm">
               {formatStudentAmount(row.fixedFeeUsd, 'USD')}
             </TableCell>
@@ -83,12 +84,35 @@ export function MasterStudentReportTable({ rows, maxInstallments }: Props) {
             <TableCell className={cn('whitespace-nowrap font-mono text-sm', FEE_COLOR.received)}>
               {formatStudentAmount(row.paidFeeUsd, 'USD')}
             </TableCell>
+            <TableCell className="whitespace-nowrap font-mono text-sm">
+              {formatStudentAmount(row.messDueUsd, 'USD')}
+            </TableCell>
+            <TableCell className={cn('whitespace-nowrap font-mono text-sm', FEE_COLOR.received)}>
+              {formatStudentAmount(row.messReceivedUsd, 'USD')}
+            </TableCell>
+            <TableCell className={cn('whitespace-nowrap font-mono text-sm', FEE_COLOR.pending)}>
+              {formatStudentAmount(row.messPendingUsd, 'USD')}
+            </TableCell>
+            <TableCell className="whitespace-nowrap font-mono text-sm">
+              {formatStudentAmount(row.otacDueUsd, 'USD')}
+            </TableCell>
+            <TableCell className={cn('whitespace-nowrap font-mono text-sm', FEE_COLOR.received)}>
+              {formatStudentAmount(row.otacReceivedUsd, 'USD')}
+            </TableCell>
+            <TableCell className={cn('whitespace-nowrap font-mono text-sm', FEE_COLOR.pending)}>
+              {formatStudentAmount(row.otacPendingUsd, 'USD')}
+            </TableCell>
             <TableCell className="text-xs max-w-[12rem]" title={row.paymentMode}>
               {row.paymentMode}
             </TableCell>
             <TableCell className="text-xs max-w-[14rem]" title={row.retainBy}>
               {row.retainBy}
             </TableCell>
+            {Array.from({ length: instCols }, (_, index) => (
+              <TableCell key={`${row.id}-inst-${index + 1}`}>
+                <InstallmentCell item={installmentFor(row, index + 1)} />
+              </TableCell>
+            ))}
           </TableRow>
         ))}
       </TableBody>

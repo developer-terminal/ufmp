@@ -9,6 +9,9 @@ type SplitVariant = 'primary' | 'info'
 
 interface SplitStatCardProps {
   title?: string
+  /** Large total shown under the title, above the Amount / Students split. */
+  headline?: string
+  headlineCaption?: string
   leftLabel: string
   leftValue: string | number
   leftCaption?: string
@@ -48,6 +51,8 @@ const variantStyles: Record<SplitVariant, {
 
 export function SplitStatCard({
   title,
+  headline,
+  headlineCaption,
   leftLabel,
   leftValue,
   leftCaption,
@@ -77,54 +82,74 @@ export function SplitStatCard({
           className,
         )}
       >
-        <CardContent className="relative p-5 h-full flex flex-col justify-between gap-3">
-          <div className={cn('absolute right-4 top-4 rounded-xl p-3', styles.icon)}>
-            <Icon className="h-5 w-5" />
+        <CardContent className="p-5 h-full flex flex-col justify-start gap-4">
+          <div className="flex items-start justify-between gap-3">
+            {title ? (
+              <p className={cn('text-xs font-semibold uppercase tracking-wider leading-snug min-w-0 pt-0.5', styles.label)}>
+                {titleCaseText(title)}
+              </p>
+            ) : (
+              <p className={cn('text-xs font-semibold uppercase tracking-wider leading-snug min-w-0 pt-0.5', styles.label)}>
+                {`${titleCaseText(leftLabel)} & ${titleCaseText(rightLabel)}`}
+              </p>
+            )}
+            <div className={cn('rounded-xl p-3 shrink-0', styles.icon)}>
+              <Icon className="h-5 w-5" />
+            </div>
           </div>
 
-          {title ? (
-            <p className={cn('text-xs font-semibold uppercase tracking-wider leading-snug pr-14', styles.label)}>
-              {titleCaseText(title)}
-            </p>
+          {headline ? (
+            <div className="space-y-1 min-w-0">
+              <p className={cn('text-2xl font-bold tracking-tight leading-none break-words', styles.value)}>
+                {headline}
+              </p>
+              {headlineCaption ? (
+                <p className="text-[11px] italic text-muted-foreground leading-snug">{headlineCaption}</p>
+              ) : null}
+            </div>
           ) : null}
 
-          <div className={cn('grid grid-cols-2 divide-x pr-14', styles.divider)}>
-            <div className="flex flex-col items-center justify-center text-center px-2 py-1">
+          <div className={cn('grid grid-cols-2 divide-x min-w-0', styles.divider)}>
+            <div className="flex flex-col items-center justify-center text-center px-2 py-1 min-w-0">
               <p className={cn('text-[11px] font-semibold uppercase tracking-wider leading-snug', styles.label)}>
                 {titleCaseText(leftLabel)}
               </p>
               <p className={cn(
-                'mt-2 font-bold tracking-tight tabular-nums leading-none break-words',
-                compactValues ? 'text-lg sm:text-xl' : 'text-3xl',
+                'mt-2 font-bold tracking-tight tabular-nums leading-tight break-words max-w-full',
+                compactValues ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl',
                 styles.value,
               )}
               >
                 {leftValue}
               </p>
               {leftCaption ? (
-                <p className="mt-1 text-[11px] italic text-muted-foreground leading-snug">{leftCaption}</p>
+                <p className={cn('mt-1.5 text-xs font-semibold tabular-nums leading-snug break-words max-w-full', styles.value)}>
+                  {leftCaption}
+                </p>
               ) : null}
             </div>
-            <div className="flex flex-col items-center justify-center text-center px-2 py-1">
+            <div className="flex flex-col items-center justify-center text-center px-2 py-1 min-w-0">
               <p className={cn('text-[11px] font-semibold uppercase tracking-wider leading-snug', styles.label)}>
                 {titleCaseText(rightLabel)}
               </p>
               <p className={cn(
-                'mt-2 font-bold tracking-tight tabular-nums leading-none break-words',
-                compactValues ? 'text-lg sm:text-xl' : 'text-3xl',
+                'mt-2 font-bold tracking-tight tabular-nums leading-tight break-words max-w-full',
+                compactValues ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl',
                 styles.value,
               )}
               >
                 {rightValue}
               </p>
               {rightCaption ? (
-                <p className="mt-1 text-[11px] italic text-muted-foreground leading-snug">{rightCaption}</p>
+                <p className={cn('mt-1.5 text-xs font-semibold tabular-nums leading-snug break-words max-w-full', styles.value)}>
+                  {rightCaption}
+                </p>
               ) : null}
             </div>
           </div>
 
           {hasBreakdown && (
-            <div className="space-y-0.5 pt-1 pr-14">
+            <div className="space-y-0.5 pt-1">
               {breakdown!.map((item, index) => (
                 <div
                   key={`${item.label}-${index}`}

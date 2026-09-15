@@ -138,7 +138,13 @@ export async function applyUniversityFeeForStudyYear(
     return { applied: false, amount: 0, academicYear, reason: `no university fee for year ${studyYear}` }
   }
 
-  const amounts = resolveUniversityYearAmounts(uniYear as unknown as Record<string, unknown>)
+  const catalogAmounts = resolveUniversityYearAmounts(uniYear as unknown as Record<string, unknown>)
+  const amounts = {
+    ...catalogAmounts,
+    messFixed: 0,
+    adminCharge: 0,
+    combinedFixed: catalogAmounts.tuitionFixed + catalogAmounts.hostelFixed,
+  }
   if (amounts.combinedFixed <= 0) {
     return { applied: false, amount: 0, academicYear, reason: 'university year fee is zero' }
   }

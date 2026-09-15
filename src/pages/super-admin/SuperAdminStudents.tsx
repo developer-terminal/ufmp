@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react'
+import { Fragment, useState, useMemo, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { SearchInput } from '@/components/common/SearchInput'
@@ -16,6 +16,7 @@ import { getInitials, getStudentYearLabel } from '@/utils/format'
 import { formatStudentAmountUsd } from '@/utils/currencyConversion'
 import { FEE_COLOR } from '@/utils/feeColors'
 import { listStudentFees } from '@/utils/studentFees'
+import { FeeSplitDetail, StudentNameFeeToggle } from '@/components/common/FeeSplitHint'
 import { cn } from '@/utils/cn'
 
 const PAGE_SIZE = 30
@@ -54,6 +55,7 @@ export default function SuperAdminStudents() {
   }, [search])
 
   const [page, setPage] = useState(1)
+  const [expandedFeeId, setExpandedFeeId] = useState<string | null>(null)
   const [sortField, setSortField] = useState<'name' | 'pendingFee'>('name')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
 
@@ -204,7 +206,10 @@ export default function SuperAdminStudents() {
             <Table>
               <TableHeader className="sticky top-0 bg-card z-10">
                 <TableRow>
-                  <TableHead className="cursor-pointer" onClick={() => toggleSort('name')}>Student {sortField === 'name' && (sortDir === 'asc' ? '↑' : '↓')}</TableHead>
+                  <TableHead className="cursor-pointer" onClick={() => toggleSort('name')}>
+                    Student {sortField === 'name' && (sortDir === 'asc' ? '↑' : '↓')}
+                    <div className="text-[10px] font-normal text-muted-foreground">Click name for T/M/O</div>
+                  </TableHead>
                   <TableHead>SDM ID</TableHead>
                   <TableHead>University</TableHead>
                   <TableHead>Session</TableHead>
@@ -220,12 +225,19 @@ export default function SuperAdminStudents() {
               <TableBody>
                 {paginated.map((s) => {
                   const { fixedUsd, receivedUsd, pendingUsd, pending, excessUsd } = listStudentFees(s)
+                  const expanded = expandedFeeId === s.id
                   return (
-                  <TableRow key={s.id}>
+                  <Fragment key={s.id}>
+                  <TableRow>
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <Avatar className="h-8 w-8"><AvatarFallback className="text-xs bg-primary/10 text-primary">{getInitials(s.name)}</AvatarFallback></Avatar>
-                        <span className="font-medium whitespace-nowrap">{s.name}</span>
+                        <StudentNameFeeToggle
+                          name={s.name}
+                          expanded={expanded}
+                          onToggle={() => setExpandedFeeId(expanded ? null : s.id)}
+                          className="whitespace-nowrap"
+                        />
                       </div>
                     </TableCell>
                     <TableCell className="font-mono text-sm">{s.sdmId}</TableCell>
@@ -236,8 +248,12 @@ export default function SuperAdminStudents() {
                         {getStudentYearLabel(s)}
                       </span>
                     </TableCell>
-                    <TableCell className={cn('text-right font-medium', FEE_COLOR.total)}>{formatStudentAmountUsd(fixedUsd, 'USD')}</TableCell>
-                    <TableCell className={cn('text-right font-medium', FEE_COLOR.received)}>{formatStudentAmountUsd(receivedUsd, 'USD')}</TableCell>
+                    <TableCell className={cn('text-right font-medium', FEE_COLOR.total)}>
+                      {formatStudentAmountUsd(fixedUsd, 'USD')}
+                    </TableCell>
+                    <TableCell className={cn('text-right font-medium', FEE_COLOR.received)}>
+                      {formatStudentAmountUsd(receivedUsd, 'USD')}
+                    </TableCell>
                     <TableCell className={cn('text-right font-medium', FEE_COLOR.pending)}>
                       {pending > 0 ? formatStudentAmountUsd(pendingUsd, 'USD') : '—'}
                     </TableCell>
@@ -247,6 +263,14 @@ export default function SuperAdminStudents() {
                     <TableCell><StatusBadge status={s.paymentStatus} /></TableCell>
                     <TableCell><Badge variant={s.status === 'active' ? 'success' : 'secondary'}>{s.status}</Badge></TableCell>
                   </TableRow>
+                  {expanded && (
+                    <TableRow className="bg-muted/30 hover:bg-muted/30">
+                      <TableCell colSpan={11} className="py-2 pl-16">
+                        <FeeSplitDetail student={s} />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  </Fragment>
                   )
                 })}
               </TableBody>

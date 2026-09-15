@@ -34,6 +34,11 @@ import {
   findStudentDocument,
   FeeUpdateLog,
 } from './feeUpdate.js'
+import {
+  FEE_TOTALS_REQUEST,
+  normalizeEditRequestType,
+  pendingRequestQuery,
+} from './editRequests.js'
 import { feeUpdateBodySchema, loginBodySchema, studentBodySchema } from './schemas.js'
 import { clampStudyYear, formatStudyYearLabel } from './academicYear.js'
 import { parseSession, parseStudyYear } from './importYear.js'
@@ -1030,6 +1035,9 @@ app.patch('/api/students/:id/fees', authenticate(['admin', 'super-admin']), requ
         academicFee: body.academicFee,
         hostelFee: body.hostelFee,
         messCharges: body.messCharges,
+        messOptedIn: body.messOptedIn,
+        otac: body.otac,
+        otacOptedIn: body.otacOptedIn,
         totalFee: body.totalFee,
         paidFee: body.paidFee,
         currency: body.currency,
@@ -1040,7 +1048,23 @@ app.patch('/api/students/:id/fees', authenticate(['admin', 'super-admin']), requ
         installments: body.installments,
         clientRequestId: body.clientRequestId,
       },
-      { id: user.id, role: user.role, name: body.adminName, email: body.adminEmail },
+      {
+        id: user.id,
+        role: user.role,
+        name: body.adminName,
+        email: body.adminEmail,
+        allowTotalsOverride: user.role === 'super-admin' || Boolean(
+          await EditRequest.findOne({
+            status: 'approved',
+            requestType: FEE_TOTALS_REQUEST,
+            $or: [
+              { studentId: String(doc._id) },
+              { studentId: String(doc.sdmId || '') },
+              { sdmId: String(doc.sdmId || '') },
+            ].filter((clause) => Object.values(clause).some(Boolean)),
+          }),
+        ),
+      },
       studentScopeFilter(user),
     )
 
@@ -1570,6 +1594,7 @@ app.get('/api/edit-requests', authenticate(['admin', 'super-admin']), async (req
     const filter: Record<string, unknown> = {}
     if (request.query.status) filter.status = request.query.status
     if (request.query.studentId) filter.studentId = String(request.query.studentId)
+    if (request.query.requestType) filter.requestType = normalizeEditRequestType(request.query.requestType)
     response.json(await EditRequest.find(filter).sort({ createdAt: -1 }).limit(300).lean())
   } catch (error) { next(error) }
 })
@@ -1578,16 +1603,25 @@ app.post('/api/edit-requests', authenticate(['admin', 'super-admin']), async (re
   try {
     const user = response.locals.user as { id: string; role: string }
     const { studentId, studentName, sdmId, notes } = request.body || {}
+    const requestType = normalizeEditRequestType(request.body?.requestType)
     if (!studentId || !studentName) {
       return response.status(400).json({ error: 'studentId and studentName are required' })
+    }
+    if (requestType === FEE_TOTALS_REQUEST && String(notes || '').trim().length < 8) {
+      return response.status(400).json({ error: 'A reason (at least 8 characters) is required to change locked fee totals' })
     }
     const doc = await findStudentDocument(Student, String(studentId))
     const access = authorizeStudentRecord(getAuthUser(response), doc as Record<string, unknown> | null)
     if (!access.ok) return response.status(access.status).json({ error: access.error, code: access.code })
 
-    const existing = await EditRequest.findOne({ studentId: String(studentId), status: 'pending' })
+    const existing = await EditRequest.findOne(pendingRequestQuery(String(studentId), requestType))
     if (existing) {
-      return response.status(409).json({ error: 'An edit request is already pending for this student', request: existing })
+      return response.status(409).json({
+        error: requestType === FEE_TOTALS_REQUEST
+          ? 'A fee-totals change request is already pending for this student'
+          : 'An edit request is already pending for this student',
+        request: existing,
+      })
     }
 
     const requester = await User.findById(user.id).select('name email').lean()
@@ -1595,6 +1629,7 @@ app.post('/api/edit-requests', authenticate(['admin', 'super-admin']), async (re
       studentId: String(studentId),
       studentName: String(studentName),
       sdmId: String(sdmId || ''),
+      requestType,
       notes: notes ? String(notes) : undefined,
       requestedById: user.id,
       requestedByName: requester?.name || 'Administrator',
@@ -1607,8 +1642,10 @@ app.post('/api/edit-requests', authenticate(['admin', 'super-admin']), async (re
       id: `act-${Date.now()}`,
       adminName: requester?.name || 'Administrator',
       adminEmail: requester?.email || '',
-      action: 'REQUEST_EDIT',
-      description: `Requested edit access for ${studentName} (${sdmId || studentId})`,
+      action: requestType === FEE_TOTALS_REQUEST ? 'REQUEST_FEE_TOTALS_EDIT' : 'REQUEST_EDIT',
+      description: requestType === FEE_TOTALS_REQUEST
+        ? `Requested fee totals change for ${studentName} (${sdmId || studentId}): ${String(notes).trim()}`
+        : `Requested edit access for ${studentName} (${sdmId || studentId})`,
       timestamp: new Date().toISOString(),
     })
 

@@ -16,12 +16,16 @@ import {
   calculateStudentFee,
   buildStudentFeeStoragePatch,
 } from './feeCalculationService.js'
+import { addOnDue, composeTotalDue, resolveComponentReceived } from './feeAddOns.js'
 
 export interface FeeUpdatePayload {
   sdmId?: string
   academicFee?: number
   hostelFee?: number
   messCharges?: number
+  messOptedIn?: boolean
+  otac?: number
+  otacOptedIn?: boolean
   totalFee?: number
   paidFee?: number
   currency?: string
@@ -38,6 +42,8 @@ export interface AdminActor {
   role: string
   name?: string
   email?: string
+  /** When true, admin may override Total Due / Received / Currency / Payment Status. Super-admin always can. */
+  allowTotalsOverride?: boolean
 }
 
 const feeUpdateLogSchema = new mongoose.Schema({
@@ -236,9 +242,40 @@ export async function applyFeeUpdate(
     }
   }
 
-  const currency = normalizeCurrency(body.currency ?? existing.currency)
+  const allowTotalsOverride = admin.role === 'super-admin' || Boolean(admin.allowTotalsOverride)
+  const currency = normalizeCurrency(
+    allowTotalsOverride ? (body.currency ?? existing.currency) : existing.currency,
+  )
   const hostelFee = Number(body.hostelFee ?? existing.hostelFee ?? 0)
-  const messCharges = Number(body.messCharges ?? existing.messCharges ?? 0)
+  const messOptedIn = body.messOptedIn ?? Boolean(existing.messOptedIn)
+  const otacOptedIn = body.otacOptedIn ?? Boolean(existing.otacOptedIn)
+  const messCharges = addOnDue(messOptedIn, body.messCharges ?? existing.messCharges)
+  const otac = addOnDue(otacOptedIn, body.otac ?? existing.otac)
+  const storedTuition = Number(existing.academicFee || 0) || Math.max(
+    0,
+    Number(existing.totalFee || 0)
+      - Number(existing.messCharges || 0)
+      - Number(existing.otac || 0)
+      - Number(existing.hostelFee || 0),
+  )
+  const academicFeeInput = allowTotalsOverride && body.academicFee != null
+    ? Number(body.academicFee)
+    : storedTuition
+  const composedDue = allowTotalsOverride
+    ? ((messOptedIn || otacOptedIn)
+      ? composeTotalDue({
+        tuition: academicFeeInput || Number(body.totalFee ?? existing.totalFee ?? 0) - messCharges - otac,
+        hostel: hostelFee,
+        messDue: messCharges,
+        otacDue: otac,
+      })
+      : undefined)
+    : composeTotalDue({
+      tuition: academicFeeInput,
+      hostel: hostelFee,
+      messDue: messCharges,
+      otacDue: otac,
+    })
 
   const beforeInstallments = (existing.installments || existing.paymentHistory || []) as Array<Record<string, unknown>>
   const rawLedger = body.paymentHistory || body.installments
@@ -251,15 +288,18 @@ export async function applyFeeUpdate(
   const normalizedInstallments = normalizeInstallments(
     rawLedger,
     currency,
-    { totalDue: Number(body.totalFee ?? existing.totalFee ?? 0) },
+    { totalDue: composedDue ?? Number(body.totalFee ?? existing.totalFee ?? 0) },
   )
 
   const totals = computeStudentFeeTotals(existing, {
-    totalFee: body.totalFee,
-    paidFee: body.paidFee,
-    academicFee: body.academicFee,
+    totalFee: composedDue ?? (allowTotalsOverride ? body.totalFee : existing.totalFee),
+    paidFee: allowTotalsOverride ? body.paidFee : (rawLedger ? undefined : existing.paidFee),
+    academicFee: allowTotalsOverride ? (body.academicFee ?? academicFeeInput) : academicFeeInput,
     hostelFee,
     messCharges,
+    messOptedIn,
+    otac,
+    otacOptedIn,
     paymentHistory: normalizedInstallments as unknown as Array<Record<string, unknown>>,
   })
 
@@ -268,11 +308,13 @@ export async function applyFeeUpdate(
     return { ok: false as const, status: validation.status, error: validation.error, code: validation.code }
   }
 
-  const academicFee = body.academicFee != null
+  const academicFee = allowTotalsOverride && body.academicFee != null
     ? Number(body.academicFee)
-    : totals.academicFee
+    : (academicFeeInput || totals.academicFee)
 
-  const paymentStatus = body.paymentStatus || totals.paymentStatus
+  const paymentStatus = allowTotalsOverride
+    ? (body.paymentStatus || totals.paymentStatus)
+    : totals.paymentStatus
   const mutationFingerprint = feeMutationFingerprint(String(existing._id), totals, normalizedInstallments)
   const clientRequestId = String(body.clientRequestId || '').trim() || undefined
 
@@ -331,19 +373,29 @@ export async function applyFeeUpdate(
   )
 
   const feeSnapshot = calculateStudentFee(
-    { ...existing, yearFees },
+    { ...existing, yearFees, messOptedIn, otacOptedIn, otac },
     {
       overrides: {
-        totalFee: body.totalFee,
-        paidFee: body.paidFee,
+        totalFee: composedDue ?? (allowTotalsOverride ? body.totalFee : existing.totalFee),
+        paidFee: allowTotalsOverride ? body.paidFee : (rawLedger ? undefined : existing.paidFee),
         academicFee,
         hostelFee,
         messCharges,
+        messOptedIn,
+        otac,
+        otacOptedIn,
         installments: normalizedInstallments as unknown as Array<Record<string, unknown>>,
       },
     },
   )
   const storagePatch = buildStudentFeeStoragePatch(feeSnapshot)
+  const componentSplit = resolveComponentReceived({
+    installments: normalizedInstallments as unknown as Array<Record<string, unknown>>,
+    totalReceived: storagePatch.paidFee,
+    messDue: messCharges,
+    otacDue: otac,
+    currency,
+  })
 
   const newValues = {
     totalFee: storagePatch.totalFee,
@@ -352,7 +404,7 @@ export async function applyFeeUpdate(
     academicFee,
     hostelFee,
     messCharges,
-    paymentStatus: storagePatch.paymentStatus,
+    paymentStatus: paymentStatus,
     installmentCount: normalizedInstallments.length,
   }
 
@@ -360,8 +412,16 @@ export async function applyFeeUpdate(
     academicFee,
     hostelFee,
     messCharges,
+    messOptedIn,
+    messReceived: componentSplit.mess,
+    messPending: messCharges - componentSplit.mess,
+    otac,
+    otacOptedIn,
+    otacReceived: componentSplit.otac,
+    otacPending: otac - componentSplit.otac,
+    otherCharges: otac,
     ...storagePatch,
-    paymentStatus: storagePatch.paymentStatus,
+    paymentStatus: paymentStatus,
     currency,
     remark: body.remark ?? existing.remark ?? '',
     installments: normalizedInstallments,

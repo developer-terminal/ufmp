@@ -1,6 +1,6 @@
 import { useForm } from 'react-hook-form'
 import { useNavigate, useParams, Link } from 'react-router-dom'
-import { Receipt, ArrowLeft } from 'lucide-react'
+import { Receipt, ArrowLeft, Lock } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { formatUSD, formatINR, DEFAULT_EXCHANGE_RATE, formatStudentAmount, displayText } from '@/utils/format'
 import {
   calculateFees,
@@ -21,10 +22,18 @@ import { useApp } from '@/context/AppContext'
 import { useStudents } from '@/context/StudentContext'
 import { EmptyState } from '@/components/common/EmptyState'
 import { apiRequest } from '@/utils/api'
-import { resolveStudentApiKey } from '@/utils/studentId'
+import { resolveStudentApiKey, studentRouteId } from '@/utils/studentId'
 import { FEE_COLOR } from '@/utils/feeColors'
 import { SecureFileLink } from '@/components/common/SecureFileLink'
 import { PAYMENT_MODES } from '@/constants'
+import {
+  DEFAULT_MESS_USD,
+  DEFAULT_OTAC_USD,
+  addOnDue,
+  composeTotalDue,
+  normalizeAppliedTo,
+  type FeeAppliedTo,
+} from '@/utils/feeAddOns'
 import { useUniversities } from '@/context/UniversityContext'
 import type { Student } from '@/types'
 
@@ -42,7 +51,7 @@ import { Badge } from '@/components/ui/badge'
 export default function AdminFeeUpdate() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { addToast, logActivity, currentUser } = useApp()
+  const { addToast, logActivity, currentUser, role } = useApp()
   const { getStudentById, refreshStudents, loadError } = useStudents()
   const { universities } = useUniversities()
   const contextStudent = getStudentById(id ?? '')
@@ -103,10 +112,23 @@ export default function AdminFeeUpdate() {
   const [instUniversityName, setInstUniversityName] = useState<string>('')
   const [instStatus, setInstStatus] = useState<'success' | 'pending' | 'failed'>('success')
   const [instReceiptUrl, setInstReceiptUrl] = useState<string>('')
+  const [instRemark, setInstRemark] = useState<string>('')
   const [pendingStr, setPendingStr] = useState<string>('')
   const [pendingEditing, setPendingEditing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const submitLock = useRef(false)
+  const [messOptedIn, setMessOptedIn] = useState(false)
+  const [otacOptedIn, setOtacOptedIn] = useState(false)
+  const [messDueStr, setMessDueStr] = useState(String(DEFAULT_MESS_USD))
+  const [otacDueStr, setOtacDueStr] = useState(String(DEFAULT_OTAC_USD))
+  const [instAppliedTo, setInstAppliedTo] = useState<FeeAppliedTo>('tuition')
+  const [totalsRequestId, setTotalsRequestId] = useState<string | null>(null)
+  const [totalsRequestState, setTotalsRequestState] = useState<'locked' | 'pending' | 'approved'>('locked')
+  const [requestDialogOpen, setRequestDialogOpen] = useState(false)
+  const [requestReason, setRequestReason] = useState('')
+  const [requestingTotals, setRequestingTotals] = useState(false)
+
+  const canEditTotals = role === 'super-admin' || totalsRequestState === 'approved'
 
   const { register, handleSubmit, setValue, watch, reset } = useForm<{
     totalFee: number
@@ -155,6 +177,8 @@ export default function AdminFeeUpdate() {
       setInstUniversityName(inst.universityName || '')
       setInstStatus(inst.status || 'success')
       setInstReceiptUrl(inst.receiptUrl || '')
+      setInstRemark(inst.remark || inst.notes || inst.description || '')
+      setInstAppliedTo(normalizeAppliedTo(inst.appliedTo))
     } else {
       setInstDate('')
       setInstRateStr(String(DEFAULT_EXCHANGE_RATE))
@@ -167,6 +191,8 @@ export default function AdminFeeUpdate() {
       setInstUniversityName(student?.university || '')
       setInstStatus('success')
       setInstReceiptUrl('')
+      setInstRemark('')
+      setInstAppliedTo('tuition')
     }
   }, [selectedInstNo, history, student, watchedCurrency])
 
@@ -181,7 +207,54 @@ export default function AdminFeeUpdate() {
       remarks: student.remark || '',
     })
     setPendingEditing(false)
+    setMessOptedIn(Boolean(student.messOptedIn || (student.messCharges || 0) > 0))
+    setOtacOptedIn(Boolean(student.otacOptedIn || (student.otac || 0) > 0))
+    setMessDueStr(String(student.messCharges || DEFAULT_MESS_USD))
+    setOtacDueStr(String(student.otac || DEFAULT_OTAC_USD))
   }, [student, reset])
+
+  useEffect(() => {
+    if (!student || role === 'super-admin') {
+      if (role === 'super-admin') setTotalsRequestState('approved')
+      return
+    }
+    const ids = new Set([student.id, studentRouteId(student), student.sdmId].filter(Boolean))
+    apiRequest<Record<string, unknown>[]>('/api/edit-requests?requestType=fee-totals')
+      .then((data) => {
+        const rows = (Array.isArray(data) ? data : []).filter((doc) =>
+          ids.has(String(doc.studentId || '')) || ids.has(String(doc.sdmId || '')),
+        )
+        const approved = rows.find((doc) => String(doc.status) === 'approved')
+        if (approved) {
+          setTotalsRequestId(String(approved._id || approved.id || ''))
+          setTotalsRequestState('approved')
+        } else if (rows.some((doc) => String(doc.status) === 'pending')) {
+          setTotalsRequestState('pending')
+        } else {
+          setTotalsRequestState('locked')
+        }
+      })
+      .catch(() => setTotalsRequestState('locked'))
+  }, [student?.id, student?.sdmId, role])
+
+  useEffect(() => {
+    if (!student || canEditTotals) return
+    const messDue = addOnDue(messOptedIn, messDueStr)
+    const otacDue = addOnDue(otacOptedIn, otacDueStr)
+    const tuition = Number(student.academicFee || 0) || Math.max(
+      0,
+      Number(student.totalFee || 0)
+        - Number(student.messCharges || 0)
+        - Number(student.otac || 0)
+        - Number(student.hostelFee || 0),
+    )
+    setValue('totalFee', composeTotalDue({
+      tuition,
+      hostel: student.hostelFee || 0,
+      messDue,
+      otacDue,
+    }))
+  }, [student, messOptedIn, messDueStr, otacOptedIn, otacDueStr, canEditTotals, setValue])
 
   const fixedFee = Number(watch('totalFee')) || 0
   const receivedFee = normalizeReceived(watch('paidFee'))
@@ -269,6 +342,16 @@ export default function AdminFeeUpdate() {
     return true
   }
 
+  const validateInstallmentProof = () => {
+    if (String(instReceiptUrl || '').trim()) return true
+    addToast({
+      title: 'Proof of payment required',
+      description: 'Upload a receipt image (JPG, JPEG, PNG, or WEBP) before saving this installment.',
+      variant: 'error',
+    })
+    return false
+  }
+
   const modeExtraFields = () => ({
     otherDetail: showOtherFields ? instOtherDetail.trim() : '',
     otherReference: showOtherFields ? instOtherReference.trim() : '',
@@ -281,6 +364,7 @@ export default function AdminFeeUpdate() {
       return
     }
     if (!validateModeExtras()) return
+    if (!validateInstallmentProof()) return
 
     const rateVal = parseInstRate()
     const inputAmt = parseInstAmount()
@@ -310,6 +394,8 @@ export default function AdminFeeUpdate() {
       ...modeExtraFields(),
       status: instStatus,
       receiptUrl: instReceiptUrl,
+      remark: instRemark.trim(),
+      appliedTo: instAppliedTo,
     }
 
     setHistory((prev) => {
@@ -319,7 +405,7 @@ export default function AdminFeeUpdate() {
 
     addToast({
       title: 'Installment updated',
-      description: `Installment ${selectedInstNo} saved to preview. You can still edit Total Due / Received / Pending manually above.`,
+      description: `Installment ${selectedInstNo} saved to preview. Received and Pending update from the ledger.`,
       variant: 'success',
     })
   }
@@ -376,6 +462,7 @@ export default function AdminFeeUpdate() {
     const inputAmt = parseInstAmount()
     if (inputAmt > 0) {
       if (!validateModeExtras()) return
+      if (!validateInstallmentProof()) return
       const rateVal = parseInstRate()
       let amountUsd = 0
       let inrAmount = 0
@@ -403,13 +490,24 @@ export default function AdminFeeUpdate() {
         ...modeExtraFields(),
         status: instStatus,
         receiptUrl: instReceiptUrl,
+        remark: instRemark.trim(),
+        appliedTo: instAppliedTo,
       }
 
       const filtered = finalHistory.filter((p) => p.installmentNo !== selectedInstNo && p.installmentNumber !== selectedInstNo)
       finalHistory = [...filtered, activeInst].sort((a, b) => (a.installmentNo || 0) - (b.installmentNo || 0))
     }
 
-    const calcTotalFee = Number(data.totalFee) || 0
+    const messDue = addOnDue(messOptedIn, messDueStr)
+    const otacDue = addOnDue(otacOptedIn, otacDueStr)
+    const calcTotalFee = (messOptedIn || otacOptedIn)
+      ? composeTotalDue({
+        tuition: Number(student.academicFee || 0) || Math.max(0, (Number(data.totalFee) || 0) - messDue - otacDue),
+        hostel: student.hostelFee || 0,
+        messDue,
+        otacDue,
+      })
+      : Number(data.totalFee) || 0
     // Installment ledger drives Received when present
     const fromInstallments = finalHistory
       .filter((p) => p.status === 'success' || !p.status)
@@ -439,9 +537,12 @@ export default function AdminFeeUpdate() {
       totalFee: feeMath.fixed,
       paidFee: feeMath.received,
       currency: normalizeCurrency(data.currency || student.currency),
-      academicFee: student.academicFee ?? feeMath.fixed,
+      academicFee: student.academicFee ?? Math.max(0, feeMath.fixed - messDue - otacDue),
       hostelFee: student.hostelFee || 0,
-      messCharges: student.messCharges || 0,
+      messCharges: messDue,
+      messOptedIn,
+      otac: otacDue,
+      otacOptedIn,
       paymentStatus: derivedStatus,
       remark: data.remarks,
       exchangeRate: parseInstRate(),
@@ -469,6 +570,16 @@ export default function AdminFeeUpdate() {
         method: 'PATCH',
         body: JSON.stringify(feePayload),
       })
+      if (canEditTotals && totalsRequestId && role !== 'super-admin') {
+        try {
+          await apiRequest(`/api/edit-requests/${totalsRequestId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'used' }),
+          })
+        } catch {
+          // non-blocking — fee already saved
+        }
+      }
       await refreshStudents()
       await logActivity('UPDATE_FEE', `Updated fee structure & installments for ${student.name} (${student.sdmId})`)
       addToast({
@@ -487,6 +598,44 @@ export default function AdminFeeUpdate() {
     } finally {
       submitLock.current = false
       setSubmitting(false)
+    }
+  }
+
+  const handleRequestTotalsEdit = async () => {
+    if (!student) return
+    const reason = requestReason.trim()
+    if (reason.length < 8) {
+      addToast({
+        title: 'Reason required',
+        description: 'Explain why Total Due, Received, Pending, Currency, or Payment Status must change.',
+        variant: 'error',
+      })
+      return
+    }
+    setRequestingTotals(true)
+    try {
+      await apiRequest('/api/edit-requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          studentId: student.id,
+          studentName: student.name,
+          sdmId: student.sdmId,
+          requestType: 'fee-totals',
+          notes: reason,
+        }),
+      })
+      setTotalsRequestState('pending')
+      setRequestDialogOpen(false)
+      setRequestReason('')
+      addToast({
+        title: 'Request sent',
+        description: 'Super Admin must approve before you can change locked fee totals.',
+        variant: 'success',
+      })
+    } catch (err: any) {
+      addToast({ title: 'Request failed', description: err.message || 'Could not raise request.', variant: 'error' })
+    } finally {
+      setRequestingTotals(false)
     }
   }
 
@@ -525,36 +674,70 @@ export default function AdminFeeUpdate() {
         <div className="lg:col-span-2 space-y-6">
           {/* Card 1: Total Due / Received / Pending */}
           <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Fee Details (Total Due / Received / Pending)</CardTitle>
-              <CardDescription>
-                Pending is always Total Due − Received. Overpayment yields a negative Pending (credit).
-              </CardDescription>
+            <CardHeader className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div>
+                <CardTitle className="text-base">Fee Details (Total Due / Received / Pending)</CardTitle>
+                <CardDescription>
+                  {canEditTotals
+                    ? 'Pending is always Total Due − Received. Overpayment yields a negative Pending (credit).'
+                    : 'These amounts are the current fee status. Change Mess/OTAC or add installments below — Super Admin must approve any edit to Currency, Payment Status, Total Due, Received, or Pending.'}
+                </CardDescription>
+              </div>
+              {role !== 'super-admin' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={totalsRequestState === 'pending' || totalsRequestState === 'approved'}
+                  onClick={() => setRequestDialogOpen(true)}
+                >
+                  <Lock className="h-3.5 w-3.5 mr-1.5" />
+                  {totalsRequestState === 'approved'
+                    ? 'Change approved'
+                    : totalsRequestState === 'pending'
+                      ? 'Approval pending'
+                      : 'Request change'}
+                </Button>
+              )}
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
+              {totalsRequestState === 'approved' && role !== 'super-admin' && (
+                <p className="sm:col-span-2 text-xs text-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 rounded-md px-3 py-2">
+                  Super Admin approved a one-time correction. Locked fields are editable for this save.
+                </p>
+              )}
               <div className="space-y-2">
                 <Label>Currency</Label>
                 <Select
                   value={studentCurrency}
+                  disabled={!canEditTotals}
                   onValueChange={(v) => {
                     const c = normalizeCurrency(v)
                     setValue('currency', c)
                     setInstCurrency(c === 'INR' ? 'INR' : 'USD')
                   }}
                 >
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className={!canEditTotals ? 'bg-muted' : undefined}><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {SUPPORTED_CURRENCIES.map((c) => (
                       <SelectItem key={c} value={c}>{c}{c === 'RUB' ? ' (Rubles)' : ''}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-[11px] text-muted-foreground">Changing currency is a data correction — amounts are not converted.</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {canEditTotals
+                    ? 'Changing currency is a data correction — amounts are not converted.'
+                    : 'Reference only. Request Super Admin approval to change.'}
+                </p>
               </div>
               <div className="space-y-2">
                 <Label>Payment Status</Label>
-                <Select value={watch('paymentStatus')} onValueChange={(v) => setValue('paymentStatus', v as any)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                <Select
+                  value={watch('paymentStatus')}
+                  disabled={!canEditTotals}
+                  onValueChange={(v) => setValue('paymentStatus', v as any)}
+                >
+                  <SelectTrigger className={!canEditTotals ? 'bg-muted' : undefined}><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="paid">Paid</SelectItem>
                     <SelectItem value="pending">Pending</SelectItem>
@@ -567,6 +750,8 @@ export default function AdminFeeUpdate() {
                 <Input
                   type="number"
                   step="1"
+                  readOnly={!canEditTotals}
+                  className={!canEditTotals ? 'bg-muted' : undefined}
                   {...register('totalFee', {
                     valueAsNumber: true,
                     onChange: () => setPendingEditing(false),
@@ -579,12 +764,12 @@ export default function AdminFeeUpdate() {
                   type="number"
                   step="1"
                   min={0}
-                  readOnly={history.length > 0}
-                  className={history.length > 0 ? 'bg-muted' : undefined}
+                  readOnly={!canEditTotals || history.length > 0}
+                  className={!canEditTotals || history.length > 0 ? 'bg-muted' : undefined}
                   {...register('paidFee', {
                     valueAsNumber: true,
                     onChange: (e) => {
-                      if (history.length > 0) return
+                      if (!canEditTotals || history.length > 0) return
                       const v = normalizeReceived(e.target.value)
                       setValue('paidFee', v)
                       setPendingEditing(false)
@@ -594,7 +779,9 @@ export default function AdminFeeUpdate() {
                 <p className="text-[11px] text-muted-foreground">
                   {history.length > 0
                     ? 'Auto-calculated from successful installments below (Pending updates with it).'
-                    : 'Edit freely, or add installments to auto-sync Received.'}
+                    : canEditTotals
+                      ? 'Edit freely, or add installments to auto-sync Received.'
+                      : 'Reference only. Add installments to update Received, or request approval to type a correction.'}
                 </p>
               </div>
               <div className="space-y-2 sm:col-span-2">
@@ -602,10 +789,10 @@ export default function AdminFeeUpdate() {
                 <Input
                   type="number"
                   step="1"
-                  readOnly={history.length > 0}
+                  readOnly={!canEditTotals || history.length > 0}
                   value={pendingStr}
                   onChange={(e) => {
-                    if (history.length > 0) return
+                    if (!canEditTotals || history.length > 0) return
                     const raw = e.target.value
                     setPendingEditing(true)
                     setPendingStr(raw)
@@ -618,13 +805,41 @@ export default function AdminFeeUpdate() {
                     setPendingEditing(false)
                     setPendingStr(String(calculateFees(fixedFee, normalizeReceived(watch('paidFee'))).pending))
                   }}
-                  className={`font-semibold ${history.length > 0 ? 'bg-muted' : ''}`}
+                  className={`font-semibold ${!canEditTotals || history.length > 0 ? 'bg-muted' : ''}`}
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  {history.length > 0
-                    ? 'Pending = Total Due − Received (from installments).'
+                  {history.length > 0 || !canEditTotals
+                    ? 'Pending = Total Due − Received.'
                     : 'Changing Pending updates Received (Received = Total Due − Pending).'}
                 </p>
+              </div>
+              <div className="space-y-3 sm:col-span-2 border rounded-md p-3">
+                <p className="text-sm font-medium">Mess and OTAC (admin charge)</p>
+                <p className="text-[11px] text-muted-foreground">Default $1,500 each. Turn on to include in Total Due. Amounts can be changed.</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={messOptedIn} onChange={(e) => setMessOptedIn(e.target.checked)} />
+                    Mess
+                  </label>
+                  <Input
+                    type="number"
+                    min={0}
+                    disabled={!messOptedIn}
+                    value={messDueStr}
+                    onChange={(e) => setMessDueStr(e.target.value)}
+                  />
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={otacOptedIn} onChange={(e) => setOtacOptedIn(e.target.checked)} />
+                    OTAC
+                  </label>
+                  <Input
+                    type="number"
+                    min={0}
+                    disabled={!otacOptedIn}
+                    value={otacDueStr}
+                    onChange={(e) => setOtacDueStr(e.target.value)}
+                  />
+                </div>
               </div>
               <div className="space-y-2 sm:col-span-2">
                 <Label>Remarks</Label>
@@ -722,6 +937,17 @@ export default function AdminFeeUpdate() {
                 </div>
 
                 <div className="space-y-2">
+                  <Label>Apply payment to</Label>
+                  <Select value={instAppliedTo} onValueChange={(v) => setInstAppliedTo(v as FeeAppliedTo)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="tuition">Tuition</SelectItem>
+                      <SelectItem value="mess">Mess</SelectItem>
+                      <SelectItem value="otac">OTAC</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
                   <Label>Payment Mode</Label>
                   <Select value={instMode} onValueChange={handlePaymentModeChange}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
@@ -817,8 +1043,21 @@ export default function AdminFeeUpdate() {
                 </div>
 
                 <div className="space-y-2 sm:col-span-2">
-                  <Label>Proof of Payment (Image Receipt - JPG, JPEG, PNG, WEBP)</Label>
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-3 border rounded-md bg-muted/20">
+                  <Label>Installment Remark</Label>
+                  <Textarea
+                    value={instRemark}
+                    onChange={(e) => setInstRemark(e.target.value)}
+                    placeholder="Any remark related to this installment…"
+                    rows={3}
+                  />
+                </div>
+
+                <div className="space-y-2 sm:col-span-2">
+                  <Label>
+                    Proof of Payment <span className="text-rose-600">*</span>
+                    <span className="font-normal text-muted-foreground"> (Image Receipt — JPG, JPEG, PNG, WEBP)</span>
+                  </Label>
+                  <div className={`flex flex-col sm:flex-row items-start sm:items-center gap-4 p-3 border rounded-md ${instReceiptUrl ? 'bg-muted/20' : 'bg-rose-50/40 dark:bg-rose-950/10 border-rose-200/70'}`}>
                     <Input
                       type="file"
                       accept="image/jpeg,image/jpg,image/png,image/webp"
@@ -841,6 +1080,9 @@ export default function AdminFeeUpdate() {
                       </div>
                     )}
                   </div>
+                  {!instReceiptUrl && (
+                    <p className="text-[11px] text-rose-600">Required for every installment.</p>
+                  )}
                 </div>
               </div>
 
@@ -858,15 +1100,17 @@ export default function AdminFeeUpdate() {
                       <TableHead>Date</TableHead>
                       <TableHead className="text-right">Exchange Rate</TableHead>
                       <TableHead className="text-right">Amount ({studentCurrency})</TableHead>
+                      <TableHead>Applied to</TableHead>
                       <TableHead>Mode / Retain By</TableHead>
                       <TableHead className="text-center">Receipt</TableHead>
                       <TableHead>Status</TableHead>
+                      <TableHead>Remark</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {history.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={6} className="text-center text-xs text-muted-foreground py-4">No installments recorded yet.</TableCell>
+                        <TableCell colSpan={9} className="text-center text-xs text-muted-foreground py-4">No installments recorded yet.</TableCell>
                       </TableRow>
                     ) : (
                       history.map((h, i) => {
@@ -888,6 +1132,7 @@ export default function AdminFeeUpdate() {
                                 <div className="text-[10px] text-muted-foreground">{formatUSD(usd)}</div>
                               )}
                             </TableCell>
+                            <TableCell className="capitalize">{normalizeAppliedTo(h.appliedTo)}</TableCell>
                             <TableCell>
                               <div className="font-medium">{displayText(h.mode)}</div>
                               <div className="text-[10px] text-muted-foreground truncate max-w-[140px]">{displayText(h.retainBy)}</div>
@@ -915,6 +1160,9 @@ export default function AdminFeeUpdate() {
                               <Badge variant={h.status === 'failed' ? 'destructive' : h.status === 'pending' ? 'secondary' : 'success'} className="text-[10px] px-1 py-0">
                                 {h.status || 'success'}
                               </Badge>
+                            </TableCell>
+                            <TableCell className="text-[11px] text-muted-foreground max-w-[160px]">
+                              <span className="line-clamp-2" title={h.remark || ''}>{h.remark || '—'}</span>
                             </TableCell>
                           </TableRow>
                         )
@@ -960,6 +1208,33 @@ export default function AdminFeeUpdate() {
           </CardContent>
         </Card>
       </form>
+
+      <Dialog open={requestDialogOpen} onOpenChange={setRequestDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Request fee totals change</DialogTitle>
+            <DialogDescription>
+              Super Admin must approve before Currency, Payment Status, Total Due, Received, or Pending can be edited. Mess, OTAC, and installments do not need approval.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="fee-totals-reason">Reason</Label>
+            <Textarea
+              id="fee-totals-reason"
+              value={requestReason}
+              onChange={(e) => setRequestReason(e.target.value)}
+              placeholder="Why do these locked amounts need to change?"
+              rows={4}
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setRequestDialogOpen(false)}>Cancel</Button>
+            <Button type="button" onClick={() => void handleRequestTotalsEdit()} disabled={requestingTotals}>
+              {requestingTotals ? 'Sending…' : 'Send request'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

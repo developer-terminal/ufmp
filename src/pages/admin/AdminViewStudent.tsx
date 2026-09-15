@@ -112,8 +112,9 @@ export default function AdminViewStudent() {
         const rows = (Array.isArray(data) ? data : []).map((doc) => ({
           studentId: String(doc.studentId || ''),
           status: String(doc.status || ''),
+          requestType: String(doc.requestType || 'student-edit'),
         }))
-        const forStudent = rows.filter((r) => ids.has(r.studentId))
+        const forStudent = rows.filter((r) => ids.has(r.studentId) && r.requestType !== 'fee-totals')
         if (forStudent.some((r) => r.status === 'approved')) setEditState('approved')
         else if (forStudent.some((r) => r.status === 'pending')) setEditState('pending')
         else setEditState('locked')
@@ -590,6 +591,44 @@ export default function AdminViewStudent() {
             </Card>
           </div>
 
+          {(student.messOptedIn || student.otacOptedIn || (student.messCharges || 0) > 0 || (student.otac || 0) > 0) && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Mess and OTAC record</CardTitle>
+                <CardDescription>Due / received / pending for add-on fees. Edit on Update Fee.</CardDescription>
+              </CardHeader>
+              <CardContent className="p-0 overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Component</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Due</TableHead>
+                      <TableHead className="text-right">Received</TableHead>
+                      <TableHead className="text-right">Pending</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    <TableRow>
+                      <TableCell className="font-medium">Mess</TableCell>
+                      <TableCell>{student.messOptedIn || (student.messCharges || 0) > 0 ? 'On' : 'Off'}</TableCell>
+                      <TableCell className="text-right">{formatStudentAmount(student.messCharges || 0, currency)}</TableCell>
+                      <TableCell className="text-right text-emerald-600">{formatStudentAmount(student.messReceived || 0, currency)}</TableCell>
+                      <TableCell className="text-right text-amber-600">{formatStudentAmount(student.messPending || 0, currency)}</TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell className="font-medium">OTAC</TableCell>
+                      <TableCell>{student.otacOptedIn || (student.otac || 0) > 0 ? 'On' : 'Off'}</TableCell>
+                      <TableCell className="text-right">{formatStudentAmount(student.otac || 0, currency)}</TableCell>
+                      <TableCell className="text-right text-emerald-600">{formatStudentAmount(student.otacReceived || 0, currency)}</TableCell>
+                      <TableCell className="text-right text-amber-600">{formatStudentAmount(student.otacPending || 0, currency)}</TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Year-wise structure */}
           <Card>
             <CardHeader className="pb-3">
@@ -661,10 +700,12 @@ export default function AdminViewStudent() {
                       <TableHead>Date</TableHead>
                       <TableHead className="text-center">Rate</TableHead>
                       <TableHead className="text-right">Amount (USD)</TableHead>
+                      <TableHead>Applied to</TableHead>
                       <TableHead>Mode</TableHead>
                       <TableHead>Retain By</TableHead>
                       <TableHead className="text-center">Proof</TableHead>
                       <TableHead>Status</TableHead>
+                      <TableHead>Remark</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -697,6 +738,7 @@ export default function AdminViewStudent() {
                           <TableCell className="text-right font-semibold text-emerald-600 whitespace-nowrap">
                             {formatStudentAmount(usdAmt || 0, 'USD')}
                           </TableCell>
+                          <TableCell className="text-xs capitalize whitespace-nowrap">{pay.appliedTo || 'tuition'}</TableCell>
                           <TableCell className="text-xs font-medium whitespace-nowrap">{displayText(pay.mode)}</TableCell>
                           <TableCell className="text-xs text-muted-foreground max-w-[140px] truncate">
                             {displayText(pay.retainBy)}
@@ -719,6 +761,9 @@ export default function AdminViewStudent() {
                             <Badge variant={pay.status === 'failed' ? 'destructive' : 'success'}>
                               {pay.status || 'success'}
                             </Badge>
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground max-w-[180px]">
+                            <span className="line-clamp-2" title={pay.remark || ''}>{pay.remark || '—'}</span>
                           </TableCell>
                         </TableRow>
                       )

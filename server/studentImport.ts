@@ -11,8 +11,9 @@ import {
   type ImportWarning,
   type ValidatedStudentRow,
 } from './studentImportParse.js'
-import { mergeIncomingIntoExisting } from './importMerge.js'
+import { applySheetPaidSplitPatch, mergeIncomingIntoExisting } from './importMerge.js'
 import { convertSheetInstallmentToUsd, normalizeInstallments } from './feeModel.js'
+import { resolveComponentReceived } from './feeAddOns.js'
 
 export const DESTRUCTIVE_CONFIRMATION = 'DELETE-STUDENTS'
 export const DEFAULT_BATCH_SIZE = 500
@@ -132,8 +133,23 @@ export function toInsertDocument(row: ValidatedStudentRow): Record<string, unkno
   const installments = normalizeInstallments(
     (row.installments || []).map((inst) => convertSheetInstallmentToUsd(inst)),
     row.currency,
-    { totalDue: row.fees.fixed, sheetAmountsAreInr: true },
+    { totalDue: row.fees.fixed, sheetAmountsAreInr: row.currency === 'INR' },
   )
+  const messDue = row.messOptedIn ? Number(row.messCharges || 0) : 0
+  const otacDue = row.otacOptedIn ? Number(row.otac || 0) : 0
+  const split = row.sheetPaidSplit
+    ? {
+        mess: Math.round(Number(row.messReceived || 0)),
+        otac: Math.round(Number(row.otacReceived || 0)),
+        tuition: Math.round(Number(row.fees.received || 0) - Number(row.messReceived || 0) - Number(row.otacReceived || 0)),
+      }
+    : resolveComponentReceived({
+        installments,
+        totalReceived: row.fees.received,
+        messDue,
+        otacDue,
+        currency: row.currency,
+      })
   return {
     srNo: row.srNo,
     sdmId: row.sdmId,
@@ -163,10 +179,17 @@ export function toInsertDocument(row: ValidatedStudentRow): Record<string, unkno
     university: row.university.name,
     universityId: row.university.id,
     universityCode: row.university.code,
-    academicFee: row.fees.fixed,
-    hostelFee: 0,
-    messCharges: 0,
-    otherCharges: 0,
+    academicFee: Math.max(0, row.fees.fixed - (row.messCharges || 0) - (row.otac || 0) - Number(row.hostelFee || 0)),
+    hostelFee: Number(row.hostelFee || 0),
+    messCharges: row.messCharges || 0,
+    messOptedIn: Boolean(row.messOptedIn),
+    messReceived: split.mess,
+    messPending: messDue - split.mess,
+    otac: row.otac || 0,
+    otacOptedIn: Boolean(row.otacOptedIn),
+    otacReceived: split.otac,
+    otacPending: otacDue - split.otac,
+    otherCharges: row.otac || 0,
     totalFee: row.fees.fixed,
     paidFee: row.fees.received,
     pendingFee: row.fees.pending,
@@ -189,7 +212,11 @@ export function toInsertDocument(row: ValidatedStudentRow): Record<string, unkno
 }
 
 export function toUpdatePatch(row: ValidatedStudentRow, existing: ExistingStudent): Record<string, unknown> {
-  return mergeIncomingIntoExisting(existing, toInsertDocument(row))
+  const incoming = toInsertDocument(row)
+  return {
+    ...mergeIncomingIntoExisting(existing, incoming),
+    ...applySheetPaidSplitPatch(existing, incoming, row.sheetPaidSplit),
+  }
 }
 
 async function loadExistingBySdm(sdmIds: string[]): Promise<Map<string, ExistingStudent>> {

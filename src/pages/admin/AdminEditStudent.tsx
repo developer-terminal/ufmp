@@ -56,7 +56,9 @@ export default function AdminEditStudent() {
     apiRequest<Record<string, unknown>[]>('/api/edit-requests')
       .then((data) => {
         const approved = (Array.isArray(data) ? data : []).find((doc) =>
-          ids.has(String(doc.studentId || '')) && String(doc.status) === 'approved',
+          ids.has(String(doc.studentId || ''))
+          && String(doc.status) === 'approved'
+          && String(doc.requestType || 'student-edit') !== 'fee-totals',
         )
         if (approved) {
           setApprovedRequestId(String(approved._id || approved.id || ''))

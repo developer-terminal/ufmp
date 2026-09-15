@@ -28,6 +28,7 @@ export type FeeCategoryBreakdown = {
   tuition: CurrencyTotals
   hostel: CurrencyTotals
   mess: CurrencyTotals
+  otac: CurrencyTotals
 }
 
 export interface StudentStatsResponse {
@@ -52,6 +53,7 @@ export interface StudentStatsResponse {
   academic: CurrencyTotals
   hostel: CurrencyTotals
   mess: CurrencyTotals
+  otac: CurrencyTotals
   feeBreakdown: {
     fixed: FeeCategoryBreakdown
     paid: FeeCategoryBreakdown

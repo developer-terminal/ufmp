@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useCallback, useEffect } from 'react'
+import { Fragment, useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   Eye, Pencil, Trash2, IndianRupee, Plus, Filter, Users, CheckCircle2, Clock, AlertOctagon,
@@ -33,6 +33,7 @@ import { getInitials, getStudentYearLabel } from '@/utils/format'
 import { formatStudentAmountUsd } from '@/utils/currencyConversion'
 import { SUPPORTED_CURRENCIES } from '@/utils/feeCalc'
 import { listStudentFees } from '@/utils/studentFees'
+import { FeeSplitDetail, StudentNameFeeToggle } from '@/components/common/FeeSplitHint'
 import { isMongoObjectId, resolveStudentApiKey, studentRouteId } from '@/utils/studentId'
 import type { Student, StudentEditRequest } from '@/types'
 import { cn } from '@/utils/cn'
@@ -87,6 +88,7 @@ export default function AdminStudents() {
   }, [searchParams])
 
   const [page, setPage] = useState(1)
+  const [expandedFeeId, setExpandedFeeId] = useState<string | null>(null)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [editRequests, setEditRequests] = useState<StudentEditRequest[]>([])
   const [requestingEditId, setRequestingEditId] = useState<string | null>(null)
@@ -116,6 +118,7 @@ export default function AdminStudents() {
         requestedByName: String(doc.requestedByName || ''),
         requestedByEmail: String(doc.requestedByEmail || ''),
         requestedById: doc.requestedById ? String(doc.requestedById) : undefined,
+        requestType: String(doc.requestType || '') === 'fee-totals' ? 'fee-totals' : 'student-edit',
         status: (doc.status as StudentEditRequest['status']) || 'pending',
         requestDate: String(doc.requestDate || doc.createdAt || ''),
         processedAt: doc.processedAt ? String(doc.processedAt) : undefined,
@@ -132,7 +135,7 @@ export default function AdminStudents() {
 
   const getEditState = useCallback((student: Student) => {
     const ids = new Set([student.id, studentRouteId(student)].filter(Boolean))
-    const forStudent = editRequests.filter((r) => ids.has(r.studentId))
+    const forStudent = editRequests.filter((r) => ids.has(r.studentId) && r.requestType !== 'fee-totals')
     if (forStudent.some((r) => r.status === 'approved')) return 'approved' as const
     if (forStudent.some((r) => r.status === 'pending')) return 'pending' as const
     return 'locked' as const
@@ -771,6 +774,7 @@ export default function AdminStudents() {
           const sdmDisplay = s.sdmId.replace('rus-sdm-', '')
           const { fixedUsd, receivedUsd, pendingUsd, pending, excessUsd, currency: cur } = listStudentFees(s)
           const recentlyNotified = isRecentlyNotified(s)
+          const expanded = expandedFeeId === s.id
           return (
             <Card
               key={s.id}
@@ -790,7 +794,12 @@ export default function AdminStudents() {
                       aria-label={`Select ${s.name}`}
                     />
                     <div className="min-w-0">
-                      <Link to={`/admin/students/${studentRouteId(s)}`} className="font-semibold text-sm truncate block">{s.name}</Link>
+                      <StudentNameFeeToggle
+                        name={s.name}
+                        expanded={expanded}
+                        onToggle={() => setExpandedFeeId(expanded ? null : s.id)}
+                        className="text-sm"
+                      />
                       <div className="text-[10px] font-mono text-muted-foreground">
                         ID: {sdmDisplay} · {cur}{cur !== 'USD' ? ' → USD' : ''}
                       </div>
@@ -802,11 +811,21 @@ export default function AdminStudents() {
                   <Badge className="text-[10px] shrink-0">{s.status || 'Studying'}</Badge>
                 </div>
                 <div className="grid grid-cols-4 gap-1.5 text-center text-[11px]">
-                  <div className="rounded bg-blue-500/5 p-1.5"><div className={FEE_COLOR.total}>Total Due</div><div className={cn('font-bold', FEE_COLOR.total)}>{formatStudentAmountUsd(fixedUsd, 'USD')}</div></div>
-                  <div className="rounded bg-emerald-500/5 p-1.5"><div className={FEE_COLOR.received}>Recv</div><div className={cn('font-bold', FEE_COLOR.received)}>{formatStudentAmountUsd(receivedUsd, 'USD')}</div></div>
-                  <div className="rounded bg-red-500/5 p-1.5"><div className={FEE_COLOR.pending}>Pend</div><div className={cn('font-bold', FEE_COLOR.pending)}>{pending > 0 ? formatStudentAmountUsd(pendingUsd, 'USD') : '—'}</div></div>
+                  <div className="rounded bg-blue-500/5 p-1.5">
+                    <div className={FEE_COLOR.total}>Total Due</div>
+                    <div className={cn('font-bold', FEE_COLOR.total)}>{formatStudentAmountUsd(fixedUsd, 'USD')}</div>
+                  </div>
+                  <div className="rounded bg-emerald-500/5 p-1.5">
+                    <div className={FEE_COLOR.received}>Recv</div>
+                    <div className={cn('font-bold', FEE_COLOR.received)}>{formatStudentAmountUsd(receivedUsd, 'USD')}</div>
+                  </div>
+                  <div className="rounded bg-red-500/5 p-1.5">
+                    <div className={FEE_COLOR.pending}>Pend</div>
+                    <div className={cn('font-bold', FEE_COLOR.pending)}>{pending > 0 ? formatStudentAmountUsd(pendingUsd, 'USD') : '—'}</div>
+                  </div>
                   <div className="rounded bg-sky-500/5 p-1.5"><div className={FEE_COLOR.excess}>Excess</div><div className={cn('font-bold', FEE_COLOR.excess)}>{excessUsd > 0 ? formatStudentAmountUsd(excessUsd, 'USD') : '—'}</div></div>
                 </div>
+                {expanded && <FeeSplitDetail student={s} />}
                 <div className="flex gap-2">
                   <Button asChild variant="outline" size="sm" className="flex-1 h-9"><Link to={`/admin/students/${studentRouteId(s)}`}>View</Link></Button>
                   <Button asChild size="sm" className="flex-1 h-9"><Link to={`/admin/students/${studentRouteId(s)}/fees`}>Fees</Link></Button>
@@ -871,7 +890,10 @@ export default function AdminStudents() {
                     />
                   </TableHead>
                   <TableHead className="w-10 text-center text-xs h-9">#</TableHead>
-                  <TableHead className="text-xs h-9 sticky left-0 z-[2] bg-background/95 min-w-[180px]">Student</TableHead>
+                  <TableHead className="text-xs h-9 sticky left-0 z-[2] bg-background/95 min-w-[180px]">
+                    Student
+                    <div className="text-[10px] font-normal text-muted-foreground">Click name for T/M/O</div>
+                  </TableHead>
                   <TableHead className="text-xs h-9 whitespace-nowrap">Session</TableHead>
                   <TableHead className="text-xs h-9 whitespace-nowrap">Year</TableHead>
                   <TableHead className="text-xs h-9 whitespace-nowrap">Branch / Counselor</TableHead>
@@ -897,12 +919,13 @@ export default function AdminStudents() {
                     const sdmDisplay = s.sdmId.replace('rus-sdm-', '')
                     const { fixed, fixedUsd, receivedUsd, pendingUsd, pending, excessUsd } = listStudentFees(s)
                     const recentlyNotified = isRecentlyNotified(s)
+                    const expanded = expandedFeeId === s.id
 
                     return (
+                      <Fragment key={s.id}>
                       <TableRow
-                        key={s.id}
                         className={cn(
-                          'h-11 hover:bg-muted/40',
+                          'hover:bg-muted/40',
                           recentlyNotified && 'bg-emerald-50/90 hover:bg-emerald-50 dark:bg-emerald-950/25 dark:hover:bg-emerald-950/40',
                           selectedIds.has(s.id) && !recentlyNotified && 'bg-indigo-50/50 dark:bg-indigo-950/20',
                         )}
@@ -931,13 +954,12 @@ export default function AdminStudents() {
                               </AvatarFallback>
                             </Avatar>
                             <div className="min-w-0">
-                              <Link
-                                to={`/admin/students/${studentRouteId(s)}`}
-                                className="font-semibold text-xs hover:text-primary truncate block"
-                                data-no-drag
-                              >
-                                {s.name}
-                              </Link>
+                              <StudentNameFeeToggle
+                                name={s.name}
+                                expanded={expanded}
+                                onToggle={() => setExpandedFeeId(expanded ? null : s.id)}
+                                className="text-xs"
+                              />
                               <span className="font-mono text-[10px] text-muted-foreground">{sdmDisplay}</span>
                               {recentlyNotified && (
                                 <div className="text-[9px] font-semibold text-emerald-700 dark:text-emerald-400">
@@ -970,7 +992,7 @@ export default function AdminStudents() {
                         </TableCell>
                         <TableCell className="text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap">
                           {pending > 0 ? (
-                            <span className={FEE_COLOR.pending}>{formatStudentAmountUsd(pendingUsd, 'USD')}</span>
+                            <div className={FEE_COLOR.pending}>{formatStudentAmountUsd(pendingUsd, 'USD')}</div>
                           ) : fixed ? (
                             <span className={FEE_COLOR.received} title="Fully paid">✓</span>
                           ) : '—'}
@@ -1031,6 +1053,14 @@ export default function AdminStudents() {
                           </DropdownMenu>
                         </TableCell>
                       </TableRow>
+                      {expanded && (
+                        <TableRow className="bg-muted/30 hover:bg-muted/30">
+                          <TableCell colSpan={13} className="py-2 pl-16">
+                            <FeeSplitDetail student={s} />
+                          </TableCell>
+                        </TableRow>
+                      )}
+                      </Fragment>
                     )
                   })
                 )}

@@ -226,9 +226,11 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
       setValue('academicFee', tuition)
       setValue('hostelFee', yearOne.hostelFee ?? formatAmount(yearOne.hostelFeeRub, 'RUB'))
       setValue('medicalInsurance', yearOne.medicalInsurance ?? formatAmount(yearOne.medicalInsuranceRub, 'RUB'))
-      setValue('otac', formatAmount(yearOne.otherChargesRub, 'RUB'))
-      setValue('messCharges', typeof yearOne.messFee === 'number' ? formatAmount(yearOne.messFee, 'USD') : yearOne.messFee)
-      setValue('adminCharge', formatAmount(yearOne.adminCharge, 'USD'))
+      const messDefault = typeof yearOne.messFee === 'number' && yearOne.messFee > 0 ? yearOne.messFee : 1500
+      const otacDefault = Number(yearOne.adminCharge) > 0 ? Number(yearOne.adminCharge) : 1500
+      setValue('otac', String(otacDefault))
+      setValue('messCharges', String(messDefault))
+      setValue('adminCharge', String(otacDefault))
       setValue('packageTotal', formatTotal(yearOne.totalFee))
     }
     setFeesUnlocked(false)
@@ -377,6 +379,18 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
     } else {
       payload.currentYearOfStudy = calculatedCurrentYear
       payload.status = 'Studying'
+    }
+    const messNum = Number(String(data.messCharges || '').replace(/[^0-9.]/g, ''))
+    const otacNum = Number(String(data.otac || data.adminCharge || '').replace(/[^0-9.]/g, ''))
+    const yearWise = String(data.packageType || '').toLowerCase() !== 'one-time'
+    payload.messOptedIn = yearWise && messNum > 0
+    payload.otacOptedIn = yearWise && otacNum > 0
+    if (yearWise && messNum > 0) payload.messCharges = messNum
+    if (yearWise && otacNum > 0) payload.otac = otacNum
+    if (yearWise && (messNum > 0 || otacNum > 0)) {
+      const tuition = Number(String(data.academicFee || '').replace(/[^0-9.]/g, '')) || 0
+      payload.academicFee = tuition
+      payload.totalFee = tuition + (payload.messOptedIn ? messNum : 0) + (payload.otacOptedIn ? otacNum : 0)
     }
     return payload
   }

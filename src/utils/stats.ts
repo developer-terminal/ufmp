@@ -3,22 +3,22 @@ import { SESSIONS, UNIVERSITIES } from '@/constants'
 
 export function getFeeBreakdown(sourceStudents: Student[]): ChartDataPoint[] {
   const totalAcademic = sourceStudents.reduce((sum, s) => sum + s.academicFee, 0)
-  const totalHostel = sourceStudents.reduce((sum, s) => sum + s.hostelFee, 0)
-  const totalOther = sourceStudents.reduce((sum, s) => sum + (s.messCharges || s.otherCharges || 0), 0)
-  const grand = totalAcademic + totalHostel + totalOther
+  const totalOtac = sourceStudents.reduce((sum, s) => sum + (s.otac || 0), 0)
+  const totalMess = sourceStudents.reduce((sum, s) => sum + (s.messCharges || 0), 0)
+  const grand = totalAcademic + totalOtac + totalMess
 
   if (grand === 0) {
     return [
       { name: 'Academic', value: 0 },
-      { name: 'Hostel', value: 0 },
-      { name: 'Other', value: 0 },
+      { name: 'Mess', value: 0 },
+      { name: 'OTAC', value: 0 },
     ]
   }
 
   return [
     { name: 'Academic', value: Math.round((totalAcademic / grand) * 100) },
-    { name: 'Hostel', value: Math.round((totalHostel / grand) * 100) },
-    { name: 'Other', value: Math.round((totalOther / grand) * 100) },
+    { name: 'Mess', value: Math.round((totalMess / grand) * 100) },
+    { name: 'OTAC', value: Math.round((totalOtac / grand) * 100) },
   ]
 }
 

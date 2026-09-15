@@ -4,7 +4,6 @@ import { motion } from 'framer-motion'
 import { Users, Wallet, Clock, BookOpen, Globe, RotateCcw, CalendarDays, ArrowUpCircle } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StatCard } from '@/components/common/StatCard'
-import { SplitStatCard } from '@/components/common/SplitStatCard'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -13,8 +12,8 @@ import { Label } from '@/components/ui/label'
 import { useUniversities } from '@/context/UniversityContext'
 import { useSessions } from '@/context/SessionContext'
 import { useStudentStats } from '@/hooks/useStudentStats'
-import { formatCompactUsd, formatCurrency } from '@/utils/format'
-import { dashboardFeeCardProps, activeStudentCount, rusticatedStudentCaption } from '@/utils/dashboardFees'
+import { formatCurrency } from '@/utils/format'
+import { dashboardFeeCardProps, activeStudentCount } from '@/utils/dashboardFees'
 import { normalizeToReportingCurrency } from '@/utils/currencyConversion'
 import { FEE_COLOR } from '@/utils/feeColors'
 import { formatStudyYearLabel, getCurrentAdmissionSessionName, getNowInIst } from '@/utils/academicYear'
@@ -99,8 +98,8 @@ export default function AdminDashboard() {
     0,
     (stats.normalizedUsd?.pendingOutstanding ?? normalizeToReportingCurrency(stats.pending, 'USD'))
       - normalizeToReportingCurrency(stats.feeBreakdown.pending.tuition, 'USD')
-      - normalizeToReportingCurrency(stats.feeBreakdown.pending.hostel, 'USD')
-      - normalizeToReportingCurrency(stats.feeBreakdown.pending.mess, 'USD'),
+      - normalizeToReportingCurrency(stats.feeBreakdown.pending.mess, 'USD')
+      - normalizeToReportingCurrency(stats.feeBreakdown.pending.otac, 'USD'),
   )
 
   const totalFeeCard = dashboardFeeCardProps(stats.fixed, stats.feeBreakdown.fixed)
@@ -208,36 +207,41 @@ export default function AdminDashboard() {
 
       {/* Row 1 — Countries/Universities · Students · Total Due Fees */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <SplitStatCard
-          leftLabel="Countries"
-          leftValue={totalCountries.toLocaleString()}
-          rightLabel="Universities"
-          rightValue={universityCount.toLocaleString()}
+        <StatCard
+          title="Countries & Universities"
+          value={totalCountries.toLocaleString()}
+          exactAmount={`${universityCount.toLocaleString()} universities`}
+          breakdown={[
+            { label: 'Countries', value: totalCountries.toLocaleString() },
+            { label: 'Universities', value: universityCount.toLocaleString() },
+          ]}
           icon={Globe}
+          variant="primary"
         />
         <Link to="/admin/students" className="block transition-transform hover:-translate-y-0.5">
           <StatCard
             title="Students"
             value={studentsCount.toLocaleString()}
-            subtitle={studentsSubtitle}
-            caption={rusticatedStudentCaption(rusticatedCount)}
+            exactAmount={studentsSubtitle}
+            breakdown={[
+              { label: 'Active students', value: studentsCount.toLocaleString() },
+              { label: 'Rusticated (excluded)', value: rusticatedCount.toLocaleString() },
+            ]}
             icon={Users}
             variant="primary"
           />
         </Link>
         <Link to="/admin/reports" className="block transition-transform hover:-translate-y-0.5">
-          <SplitStatCard
+          <StatCard
             title="Total Due Fees"
-            leftLabel="Total Amount"
-            leftValue={totalFeeCard.value}
-            leftCaption={`${totalFeeCard.exact} · ${(stats.billedCount || 0).toLocaleString()} student${stats.billedCount === 1 ? '' : 's'}`}
-            rightLabel="6-Year / Package"
-            rightValue={formatCompactUsd(stats.programFeeUsd || 0)}
-            rightCaption={formatCurrency(stats.programFeeUsd || 0)}
+            value={totalFeeCard.value}
+            exactAmount={`${totalFeeCard.exact} · ${(stats.billedCount || 0).toLocaleString()} student${stats.billedCount === 1 ? '' : 's'}`}
+            breakdown={[
+              { label: '6-Year / Package', value: formatCurrency(stats.programFeeUsd || 0) },
+              ...totalFeeCard.breakdown,
+            ]}
             icon={BookOpen}
             variant="info"
-            compactValues
-            breakdown={totalFeeCard.breakdown}
           />
         </Link>
       </div>
@@ -265,16 +269,16 @@ export default function AdminDashboard() {
           />
         </Link>
         <Link to="/admin/students?filter=excess" className="block transition-transform hover:-translate-y-0.5">
-          <SplitStatCard
+          <StatCard
             title="Excess Fees"
-            leftLabel="Amount"
-            leftValue={formatCompactUsd(excessUsd)}
-            leftCaption={formatCurrency(excessUsd)}
-            rightLabel="Students"
-            rightValue={excessCount.toLocaleString()}
+            value={formatCurrency(excessUsd)}
+            exactAmount={`${excessCount.toLocaleString()} student${excessCount === 1 ? '' : 's'}`}
+            breakdown={[
+              { label: 'Amount', value: formatCurrency(excessUsd) },
+              { label: 'Students', value: excessCount.toLocaleString() },
+            ]}
             icon={ArrowUpCircle}
             variant="info"
-            compactValues
           />
         </Link>
       </div>

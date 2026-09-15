@@ -167,6 +167,9 @@ export function calculateStudentFee(
       academicFee?: unknown
       hostelFee?: unknown
       messCharges?: unknown
+      messOptedIn?: unknown
+      otac?: unknown
+      otacOptedIn?: unknown
       installments?: Array<Record<string, unknown>>
     }
   },
@@ -177,6 +180,9 @@ export function calculateStudentFee(
     academicFee: options?.overrides?.academicFee,
     hostelFee: options?.overrides?.hostelFee,
     messCharges: options?.overrides?.messCharges,
+    messOptedIn: options?.overrides?.messOptedIn,
+    otac: options?.overrides?.otac,
+    otacOptedIn: options?.overrides?.otacOptedIn,
     yearFees: doc.yearFees as Array<Record<string, unknown>> | undefined,
   })
 

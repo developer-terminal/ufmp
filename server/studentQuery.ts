@@ -410,6 +410,7 @@ export async function studentStats(
                       { $ifNull: ['$academicFee', 0] },
                       { $ifNull: ['$hostelFee', 0] },
                       { $ifNull: ['$messCharges', 0] },
+                      { $ifNull: ['$otac', 0] },
                     ],
                   },
                 ],
@@ -480,12 +481,60 @@ export async function studentStats(
               0,
             ],
           },
+          _otacDue: {
+            $cond: [
+              {
+                $or: [
+                  { $eq: [{ $ifNull: ['$otacOptedIn', false] }, true] },
+                  { $gt: [{ $ifNull: ['$otac', 0] }, 0] },
+                ],
+              },
+              { $ifNull: ['$otac', 0] },
+              0,
+            ],
+          },
+          _otacPaid: { $ifNull: ['$otacReceived', 0] },
+          _otacPending: {
+            $max: [
+              0,
+              {
+                $subtract: [
+                  {
+                    $cond: [
+                      {
+                        $or: [
+                          { $eq: [{ $ifNull: ['$otacOptedIn', false] }, true] },
+                          { $gt: [{ $ifNull: ['$otac', 0] }, 0] },
+                        ],
+                      },
+                      { $ifNull: ['$otac', 0] },
+                      0,
+                    ],
+                  },
+                  { $ifNull: ['$otacReceived', 0] },
+                ],
+              },
+            ],
+          },
           _overdueFee: studentOverdueFeeExpr(),
           _programFeeUsd: studentProgramFeeUsdExpr(),
           _currentDueUsd: studentCurrentDueUsdExpr(),
           _currentYearTuitionUsd: studentCurrentYearTuitionUsdExpr(),
           _currentYearHostelUsd: studentCurrentYearHostelUsdExpr(),
           _currentYearMessUsd: studentCurrentYearMessUsdExpr(),
+        },
+      },
+      {
+        $addFields: {
+          _otacDueUsd: { $multiply: ['$_otacDue', '$_usdFactor'] },
+          _otacPaidUsd: { $multiply: ['$_otacPaid', '$_usdFactor'] },
+          _otacPendingUsd: {
+            $cond: [
+              { $gt: ['$pendingFee', 0] },
+              { $multiply: ['$_otacPending', '$_usdFactor'] },
+              0,
+            ],
+          },
         },
       },
       {
@@ -526,12 +575,15 @@ export async function studentStats(
           academicFee: { $sum: { $ifNull: ['$_currentYearTuitionUsd', 0] } },
           hostelFee: { $sum: { $ifNull: ['$_currentYearHostelUsd', 0] } },
           messFee: { $sum: { $ifNull: ['$_currentYearMessUsd', 0] } },
+          otacFee: { $sum: { $ifNull: ['$_otacDueUsd', 0] } },
           paidTuition: { $sum: usdOf('$_paidTuitionShare') },
           paidHostel: { $sum: usdOf('$_paidHostelShare') },
           paidMess: { $sum: usdOf('$_paidMessShare') },
+          paidOtac: { $sum: { $ifNull: ['$_otacPaidUsd', 0] } },
           pendingTuition: { $sum: usdOf('$_pendingTuitionShare') },
           pendingHostel: { $sum: usdOf('$_pendingHostelShare') },
           pendingMess: { $sum: usdOf('$_pendingMessShare') },
+          pendingOtac: { $sum: { $ifNull: ['$_otacPendingUsd', 0] } },
         },
       },
     ]),
@@ -600,12 +652,15 @@ export async function studentStats(
   const academic = emptyCurrency()
   const hostel = emptyCurrency()
   const mess = emptyCurrency()
+  const otac = emptyCurrency()
   const paidTuition = emptyCurrency()
   const paidHostel = emptyCurrency()
   const paidMess = emptyCurrency()
+  const paidOtac = emptyCurrency()
   const pendingTuition = emptyCurrency()
   const pendingHostel = emptyCurrency()
   const pendingMess = emptyCurrency()
+  const pendingOtac = emptyCurrency()
 
   let totalStudents = 0
   let rusticatedCount = 0
@@ -636,12 +691,15 @@ export async function studentStats(
     academic.USD += row.academicFee || 0
     hostel.USD += row.hostelFee || 0
     mess.USD += row.messFee || 0
+    otac.USD += row.otacFee || 0
     paidTuition.USD += row.paidTuition || 0
     paidHostel.USD += row.paidHostel || 0
     paidMess.USD += row.paidMess || 0
+    paidOtac.USD += row.paidOtac || 0
     pendingTuition.USD += row.pendingTuition || 0
     pendingHostel.USD += row.pendingHostel || 0
     pendingMess.USD += row.pendingMess || 0
+    pendingOtac.USD += row.pendingOtac || 0
   }
 
   const byUniversitySession = groupRows.map((row: any) => {
@@ -735,11 +793,12 @@ export async function studentStats(
     academic,
     hostel,
     mess,
+    otac,
     normalizedUsd,
     feeBreakdown: {
-      fixed: { tuition: academic, hostel, mess },
-      paid: { tuition: paidTuition, hostel: paidHostel, mess: paidMess },
-      pending: { tuition: pendingTuition, hostel: pendingHostel, mess: pendingMess },
+      fixed: { tuition: academic, hostel, mess, otac },
+      paid: { tuition: paidTuition, hostel: paidHostel, mess: paidMess, otac: paidOtac },
+      pending: { tuition: pendingTuition, hostel: pendingHostel, mess: pendingMess, otac: pendingOtac },
     },
     byUniversity: Array.from(byUniversityMap.values()).sort((a, b) => a.university.localeCompare(b.university)),
     bySession: Array.from(bySessionMap.values()).sort((a, b) => b.session.localeCompare(a.session)),
@@ -767,10 +826,36 @@ export async function exportStudentRows(
   return docs.map((doc: Record<string, unknown>) => mapDbStudentToFrontend(doc))
 }
 
+function csvFeeSplit(row: Record<string, any>) {
+  const messDue = (row.messOptedIn || Number(row.messCharges) > 0) ? Math.round(Number(row.messCharges || 0)) : 0
+  const otacDue = (row.otacOptedIn || Number(row.otac) > 0) ? Math.round(Number(row.otac || 0)) : 0
+  let tuitionDue = Math.round(Number(row.academicFee || 0))
+  const total = Math.round(Number(row.totalFee || 0))
+  if (!tuitionDue && total > 0) tuitionDue = Math.max(0, total - messDue - otacDue)
+  const messReceived = Math.round(Number(row.messReceived || 0))
+  const otacReceived = Math.round(Number(row.otacReceived || 0))
+  const tuitionReceived = Math.round(Number(row.paidFee || 0) - messReceived - otacReceived)
+  return {
+    tuitionDue,
+    messDue,
+    otacDue,
+    tuitionReceived,
+    messReceived,
+    otacReceived,
+    tuitionPending: tuitionDue - tuitionReceived,
+    messPending: messDue - messReceived,
+    otacPending: otacDue - otacReceived,
+  }
+}
+
 export function studentsToCsv(rows: Array<Record<string, any>>) {
   const headers = [
     'SDM ID', 'Name', 'University', 'Session', 'Year', 'Branch', 'Phone', 'Email',
-    'Currency', 'Fixed Fee', 'Paid Fee', 'Pending Fee', 'Status',
+    'Currency', 'Fixed Fee', 'Paid Fee', 'Pending Fee',
+    'Tuition Due', 'Mess Due', 'OTAC Due',
+    'Tuition Received', 'Mess Received', 'OTAC Received',
+    'Tuition Pending', 'Mess Pending', 'OTAC Pending',
+    'Status',
   ]
   const escape = (value: unknown) => {
     const text = String(value ?? '')
@@ -779,9 +864,14 @@ export function studentsToCsv(rows: Array<Record<string, any>>) {
   }
   const lines = [headers.join(',')]
   for (const row of rows) {
+    const split = csvFeeSplit(row)
     lines.push([
       row.sdmId, row.name, row.university, row.session, row.course, row.branch || row.branchName,
-      row.phone, row.email, row.currency, row.totalFee, row.paidFee, row.pendingFee, row.paymentStatus,
+      row.phone, row.email, row.currency, row.totalFee, row.paidFee, row.pendingFee,
+      split.tuitionDue, split.messDue, split.otacDue,
+      split.tuitionReceived, split.messReceived, split.otacReceived,
+      split.tuitionPending, split.messPending, split.otacPending,
+      row.paymentStatus,
     ].map(escape).join(','))
   }
   return lines.join('\n')

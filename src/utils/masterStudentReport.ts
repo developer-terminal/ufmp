@@ -1,6 +1,7 @@
 import type { PaymentHistoryItem, Student } from '@/types'
 import { convertToUsd } from '@/utils/currencyConversion'
 import { formatStudentAmount } from '@/utils/format'
+import { feeSplitUsd } from '@/utils/feeAddOns'
 
 export type MasterInstallment = {
   no: number
@@ -21,6 +22,12 @@ export type MasterStudentRow = {
   fixedFeeUsd: number
   pendingFeeUsd: number
   paidFeeUsd: number
+  messDueUsd: number
+  messReceivedUsd: number
+  messPendingUsd: number
+  otacDueUsd: number
+  otacReceivedUsd: number
+  otacPendingUsd: number
   paymentMode: string
   retainBy: string
 }
@@ -104,6 +111,8 @@ export function buildMasterStudentRows(students: Student[]): MasterStudentRow[] 
         retainOffices.push(office)
       }
 
+      const split = feeSplitUsd(student)
+
       return {
         id: student.id,
         name: student.name || '—',
@@ -116,6 +125,12 @@ export function buildMasterStudentRows(students: Student[]): MasterStudentRow[] 
         fixedFeeUsd: convertToUsd(Number(student.totalFee || 0), student.currency),
         pendingFeeUsd: convertToUsd(Math.max(0, Number(student.pendingFee || 0)), student.currency),
         paidFeeUsd: convertToUsd(Math.abs(Number(student.paidFee || 0)), student.currency),
+        messDueUsd: split.messDueUsd,
+        messReceivedUsd: split.messReceivedUsd,
+        messPendingUsd: Math.max(0, split.messPendingUsd),
+        otacDueUsd: split.otacDueUsd,
+        otacReceivedUsd: split.otacReceivedUsd,
+        otacPendingUsd: Math.max(0, split.otacPendingUsd),
         paymentMode: modes.join(', ') || '—',
         retainBy: retainOffices.join(', ') || '—',
       }
@@ -151,13 +166,19 @@ export function masterStudentHeaders(maxInst: number): string[] {
     'University',
     'Session',
     'Fee Type (Yearly/Package)',
-    ...installmentHeaders,
-    'Instalment Count',
     'Fixed Fees',
     'Pending Fees',
     'Paid Fees',
+    'Mess Due',
+    'Mess Received',
+    'Mess Pending',
+    'OTAC Due',
+    'OTAC Received',
+    'OTAC Pending',
     'Payment Mode',
     'Retain By / Office',
+    'Instalment Count',
+    ...installmentHeaders,
   ]
 }
 
@@ -178,12 +199,18 @@ export function masterStudentExportRow(row: MasterStudentRow, maxInst: number): 
     row.university,
     row.session,
     row.feeType,
-    ...installmentCells,
-    row.installmentCount,
     formatStudentAmount(row.fixedFeeUsd, 'USD'),
     formatStudentAmount(row.pendingFeeUsd, 'USD'),
     formatStudentAmount(row.paidFeeUsd, 'USD'),
+    formatStudentAmount(row.messDueUsd, 'USD'),
+    formatStudentAmount(row.messReceivedUsd, 'USD'),
+    formatStudentAmount(row.messPendingUsd, 'USD'),
+    formatStudentAmount(row.otacDueUsd, 'USD'),
+    formatStudentAmount(row.otacReceivedUsd, 'USD'),
+    formatStudentAmount(row.otacPendingUsd, 'USD'),
     row.paymentMode,
     row.retainBy,
+    row.installmentCount,
+    ...installmentCells,
   ]
 }

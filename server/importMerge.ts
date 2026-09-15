@@ -33,6 +33,7 @@ const TEXT_FIELDS = [
 
 const NUMBER_FIELDS = [
   'academicFee', 'hostelFee', 'messCharges', 'otherCharges',
+  'otac', 'messReceived', 'messPending', 'otacReceived', 'otacPending',
   'totalFee', 'paidFee', 'pendingFee',
   'enrollmentYearOfStudy', 'currentYearOfStudy', 'yearManualOverride',
 ] as const
@@ -103,6 +104,28 @@ function mergeNestedPerson(
   return changed ? next : undefined
 }
 
+const SHEET_SPLIT_FIELDS = [
+  'academicFee', 'hostelFee', 'messCharges', 'otac',
+  'messReceived', 'messPending', 'otacReceived', 'otacPending',
+  'messOptedIn', 'otacOptedIn', 'totalFee', 'paidFee', 'pendingFee', 'paymentStatus',
+] as const
+
+/** When the sheet has explicit Tuition/Mess/OTAC paid columns, those figures replace stored add-on splits. */
+export function applySheetPaidSplitPatch(
+  existing: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+  enabled?: boolean,
+): Record<string, unknown> {
+  if (!enabled) return {}
+  const patch: Record<string, unknown> = {}
+  for (const key of SHEET_SPLIT_FIELDS) {
+    if (incoming[key] != null && incoming[key] !== existing[key]) {
+      patch[key] = incoming[key]
+    }
+  }
+  return patch
+}
+
 function installmentPaid(item: Record<string, unknown>): number {
   const status = String(item.status || 'success').toLowerCase()
   if (status === 'failed') return 0
@@ -128,6 +151,12 @@ export function mergeIncomingIntoExisting(
 
   for (const key of NUMBER_FIELDS) {
     if (isBlankNumber(existing[key]) && !isBlankNumber(incoming[key])) {
+      patch[key] = incoming[key]
+    }
+  }
+
+  for (const key of ['messOptedIn', 'otacOptedIn'] as const) {
+    if (existing[key] == null && incoming[key] != null) {
       patch[key] = incoming[key]
     }
   }

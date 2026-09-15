@@ -9,6 +9,7 @@ function emptyFeeBreakdown() {
     tuition: { ...emptyTotals },
     hostel: { ...emptyTotals },
     mess: { ...emptyTotals },
+    otac: { ...emptyTotals },
   }
 }
 
@@ -30,6 +31,7 @@ const emptyStats: StudentStatsResponse = {
   academic: { ...emptyTotals },
   hostel: { ...emptyTotals },
   mess: { ...emptyTotals },
+  otac: { ...emptyTotals },
   feeBreakdown: {
     fixed: emptyFeeBreakdown(),
     paid: emptyFeeBreakdown(),
@@ -72,7 +74,12 @@ export function useStudentStats(params: StudentListParams = {}) {
         ...emptyStats,
         ...data,
         mess: data.mess ?? emptyStats.mess,
-        feeBreakdown: data.feeBreakdown ?? emptyStats.feeBreakdown,
+        otac: data.otac ?? emptyStats.otac,
+        feeBreakdown: {
+          fixed: { ...emptyFeeBreakdown(), ...data.feeBreakdown?.fixed },
+          paid: { ...emptyFeeBreakdown(), ...data.feeBreakdown?.paid },
+          pending: { ...emptyFeeBreakdown(), ...data.feeBreakdown?.pending },
+        },
         normalizedUsd: data.normalizedUsd ?? emptyStats.normalizedUsd,
       })
       setError(null)

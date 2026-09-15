@@ -49,7 +49,8 @@ export default function SuperAdminAnalytics() {
 
   const feeBreakdownData = [
     { name: 'Tuition Fee', value: Math.max(0, stats.academic.USD || 0) },
-    { name: 'Hostel Fee', value: Math.max(0, stats.hostel.USD || 0) },
+    { name: 'Mess Fee', value: Math.max(0, stats.mess.USD || 0) },
+    { name: 'OTAC', value: Math.max(0, stats.otac.USD || 0) },
   ]
 
   const collectionTrend = sessionWiseData.map((row) => ({

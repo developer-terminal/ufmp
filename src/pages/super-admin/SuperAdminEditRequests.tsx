@@ -14,11 +14,13 @@ import { formatDate } from '@/utils/format'
 import type { StudentEditRequest } from '@/types'
 
 function mapEditRequest(doc: Record<string, unknown>): StudentEditRequest {
+  const requestType = String(doc.requestType || '') === 'fee-totals' ? 'fee-totals' : 'student-edit'
   return {
     id: String(doc._id || doc.id || ''),
     studentId: String(doc.studentId || ''),
     studentName: String(doc.studentName || ''),
     sdmId: String(doc.sdmId || ''),
+    requestType,
     requestedByName: String(doc.requestedByName || 'Administrator'),
     requestedByEmail: String(doc.requestedByEmail || ''),
     requestedById: doc.requestedById ? String(doc.requestedById) : undefined,
@@ -66,7 +68,9 @@ export default function SuperAdminEditRequests() {
       r.studentName.toLowerCase().includes(q) ||
       r.sdmId.toLowerCase().includes(q) ||
       r.requestedByName.toLowerCase().includes(q) ||
-      r.requestedByEmail.toLowerCase().includes(q),
+      r.requestedByEmail.toLowerCase().includes(q) ||
+      String(r.notes || '').toLowerCase().includes(q) ||
+      String(r.requestType || '').toLowerCase().includes(q),
     )
   }, [tab, pending, processed, search])
 
@@ -82,8 +86,10 @@ export default function SuperAdminEditRequests() {
       addToast({
         title: status === 'approved' ? 'Edit Approved' : 'Edit Rejected',
         description: status === 'approved'
-          ? 'Admin can now edit this student once.'
-          : 'Edit request has been rejected.',
+          ? mapped.requestType === 'fee-totals'
+            ? 'Admin can now correct locked fee totals once.'
+            : 'Admin can now edit this student once.'
+          : 'Request has been rejected.',
         variant: status === 'approved' ? 'success' : 'info',
       })
     } catch (err: any) {
@@ -115,7 +121,7 @@ export default function SuperAdminEditRequests() {
             <Lock className="h-6 w-6 text-indigo-500" />
             Student Edit Requests
           </h1>
-          <p className="text-muted-foreground">Approve or reject admin requests to edit student records</p>
+          <p className="text-muted-foreground">Approve or reject admin requests to edit student records or locked fee totals</p>
         </div>
         <Button variant="outline" onClick={() => void loadRequests()} disabled={loading}>
           <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
@@ -133,7 +139,7 @@ export default function SuperAdminEditRequests() {
         <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <CardTitle className="text-base">Request Queue</CardTitle>
-            <CardDescription>Admins cannot edit students until you approve their request</CardDescription>
+            <CardDescription>Admins need your approval to edit a student record, or to change Currency / Payment Status / Total Due / Received / Pending</CardDescription>
           </div>
           <SearchInput value={search} onChange={setSearch} placeholder="Search student or admin..." className="w-full sm:w-72" />
         </CardHeader>
@@ -149,8 +155,10 @@ export default function SuperAdminEditRequests() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Student</TableHead>
+                      <TableHead>Type</TableHead>
                       <TableHead>SDM ID</TableHead>
                       <TableHead>Requested By</TableHead>
+                      <TableHead>Reason</TableHead>
                       <TableHead>Requested On</TableHead>
                       <TableHead>Status</TableHead>
                       {tab === 'pending' ? <TableHead className="text-right">Actions</TableHead> : <TableHead>Processed</TableHead>}
@@ -159,11 +167,11 @@ export default function SuperAdminEditRequests() {
                   <TableBody>
                     {loading ? (
                       <TableRow>
-                        <TableCell colSpan={6} className="text-center py-10 text-muted-foreground">Loading requests...</TableCell>
+                        <TableCell colSpan={8} className="text-center py-10 text-muted-foreground">Loading requests...</TableCell>
                       </TableRow>
                     ) : filtered.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={6} className="text-center py-10 text-muted-foreground">
+                        <TableCell colSpan={8} className="text-center py-10 text-muted-foreground">
                           {tab === 'pending' ? 'No pending edit requests.' : 'No processed requests yet.'}
                         </TableCell>
                       </TableRow>
@@ -171,10 +179,18 @@ export default function SuperAdminEditRequests() {
                       filtered.map((req) => (
                         <TableRow key={req.id}>
                           <TableCell className="font-medium">{req.studentName}</TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className="whitespace-nowrap">
+                              {req.requestType === 'fee-totals' ? 'Fee totals' : 'Student record'}
+                            </Badge>
+                          </TableCell>
                           <TableCell className="font-mono text-xs">{req.sdmId || '—'}</TableCell>
                           <TableCell>
                             <div className="text-sm font-medium">{req.requestedByName}</div>
                             <div className="text-xs text-muted-foreground">{req.requestedByEmail || '—'}</div>
+                          </TableCell>
+                          <TableCell className="text-sm max-w-[220px]">
+                            <span className="line-clamp-2" title={req.notes || ''}>{req.notes || '—'}</span>
                           </TableCell>
                           <TableCell className="text-sm whitespace-nowrap">{formatDate(req.requestDate)}</TableCell>
                           <TableCell>{statusBadge(req.status)}</TableCell>

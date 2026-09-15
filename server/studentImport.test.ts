@@ -11,7 +11,8 @@ import { MongoMemoryServer } from 'mongodb-memory-server'
 import { parseStudyYear, parseProgram, resolveYearOfStudy } from './importYear.js'
 import { resolveUniversity } from './importUniversities.js'
 import { extractBulkErrors, importFromRows, assertDestructiveAllowed } from './studentImport.js'
-import { validateSpreadsheetRows } from './studentImportParse.js'
+import { readSpreadsheetRows, validateSpreadsheetRows } from './studentImportParse.js'
+import path from 'node:path'
 
 const HEADER = [
   'S.No.', 'Session', 'Course', 'Branch', 'Counsellor', 'Student Name', 'Admission Type',
@@ -142,6 +143,41 @@ describe('Phase 3 import parsing', () => {
     assert.equal(row.installments.length, 1)
     assert.equal(row.installments[0].amount, 2000)
     assert.equal(parsed.warnings.some((w) => w.message.includes('Pending')), true)
+  })
+
+  it('reads Pskov Batch Updated Details Tuition/Mess/OTAC due and paid columns', () => {
+    const file = path.resolve(process.cwd(), 'PSKOV Batch Updated Details.xlsx')
+    const parsed = validateSpreadsheetRows(readSpreadsheetRows(file), {
+      universityCode: 'PSU',
+      session: '2026-2032',
+      year: '1',
+      applyPlacement: true,
+    })
+    const bySdm = new Map(parsed.valid.map((row) => [row.sdmId.replace(/^rus-sdm-/i, ''), row]))
+    const prachi = bySdm.get('21334')
+    assert.ok(prachi)
+    assert.equal(prachi.fees.fixed, 7500)
+    assert.equal(prachi.fees.received, 7500)
+    assert.equal(prachi.fees.pending, 0)
+    assert.equal(prachi.messCharges, 1500)
+    assert.equal(prachi.otac, 1500)
+    assert.equal(prachi.messReceived, 1500)
+    assert.equal(prachi.sheetPaidSplit, true)
+
+    const dadi = bySdm.get('21711')
+    assert.ok(dadi)
+    assert.equal(dadi.fees.fixed, 7500)
+    assert.equal(dadi.fees.received, 6750)
+    assert.equal(dadi.fees.pending, 750)
+    assert.equal(dadi.messReceived, 750)
+    assert.equal(dadi.otacReceived, 1500)
+
+    const swaraj = bySdm.get('21402')
+    assert.ok(swaraj)
+    assert.equal(swaraj.fees.fixed, 23000)
+    assert.equal(swaraj.fees.received, 13000)
+    assert.equal(swaraj.fees.pending, 10000)
+    assert.match(String(swaraj.mode), /package/i)
   })
 
   it('keeps a negative Fixed column as a credit and does not flip it for Total', () => {
