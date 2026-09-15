@@ -49,10 +49,10 @@ export function MasterStudentReportTable({ rows, maxInstallments }: Props) {
           <TableHead className="min-w-[7rem]">Session</TableHead>
           <TableHead className="min-w-[8rem]">Fee Type (Yearly/Package)</TableHead>
           <TableHead className="min-w-[7rem]">Hostel Room</TableHead>
-          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.total)}>Fixed Tuition Fee</TableHead>
-          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.total)}>Fixed Mess Fee</TableHead>
-          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.total)}>Fixed Admin Fee</TableHead>
-          <TableHead className={cn('min-w-[8rem] font-semibold', FEE_COLOR.total)}>Total Fixed Fees</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.total)}>Tuition Due</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.total)}>Mess Due</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.total)}>Admin Due</TableHead>
+          <TableHead className={cn('min-w-[8rem] font-semibold', FEE_COLOR.total)}>Total Due Fees</TableHead>
           <TableHead className={cn('min-w-[8rem]', FEE_COLOR.received)}>Received Tuition Fee</TableHead>
           <TableHead className={cn('min-w-[8rem]', FEE_COLOR.received)}>Received Mess Fee</TableHead>
           <TableHead className={cn('min-w-[8rem]', FEE_COLOR.received)}>Received Admin Fee</TableHead>

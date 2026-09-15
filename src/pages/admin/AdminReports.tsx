@@ -169,7 +169,7 @@ const REPORT_CARDS: Array<{
   {
     id: 'master-student-data',
     title: 'Master Student Data',
-    description: 'University-wise and session-wide student fee ledger: hostel room, tuition/mess/admin fixed · pending · received, installments. Export Excel/CSV.',
+    description: 'University-wise and session-wide student fee ledger: hostel room, tuition/mess/admin due · received · pending, installments. Export Excel/CSV.',
     icon: Database,
   },
 ]
@@ -1165,7 +1165,7 @@ export default function AdminReports() {
                     </p>
                     <p>
                       After <span className="font-medium text-foreground">Hostel Room</span>, fee columns are
-                      Fixed Tuition / Mess / Admin + Total, then Received, then Pending (USD).
+                      Tuition / Mess / Admin Due + Total Due Fees, then Received, then Pending (USD).
                       <span className="font-medium text-foreground"> Payment Mode</span> and{' '}
                       <span className="font-medium text-foreground">Retain By / Office</span> list distinct values from instalments.
                     </p>

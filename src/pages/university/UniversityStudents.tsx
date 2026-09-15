@@ -151,7 +151,7 @@ export default function UniversityStudents() {
                     </TableHead>
                     <TableHead>Session</TableHead>
                     <TableHead>Year</TableHead>
-                    <TableHead className="text-right">Fixed</TableHead>
+                    <TableHead className="text-right">Due</TableHead>
                     <TableHead className="text-right">Received</TableHead>
                     <TableHead className="text-right">Pending</TableHead>
                     <TableHead className="text-right">Excess</TableHead>

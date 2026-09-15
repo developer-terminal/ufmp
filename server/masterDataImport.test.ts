@@ -139,7 +139,7 @@ describe('Master data Mess / Admin import', () => {
     assert.equal(rowFees.otac, 1500)
   })
 
-  it('reads grouped Fixed / Pending / Received tuition-mess-admin columns', () => {
+  it('reads grouped Due / Received / Pending tuition-mess-admin columns', () => {
     const header = [
       'SDM ID',
       'Student Name',
@@ -148,10 +148,10 @@ describe('Master data Mess / Admin import', () => {
       'Year',
       'Course',
       'Hostel Room',
-      'Fixed Tuition Fee',
-      'Fixed Mess Fee',
-      'Fixed Admin Fee',
-      'Total Fixed Fees',
+      'Tuition Due',
+      'Mess Due',
+      'Admin Due',
+      'Total Due Fees',
       'Pending Tuition Fee',
       'Pending Mess Fee',
       'Pending Admin Fee',

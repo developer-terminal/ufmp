@@ -214,7 +214,7 @@ export default function AdminMasterData() {
             course, branch, counsellor, admission type, fee mode/currency.
           </p>
           <p>
-            <span className="font-medium text-foreground">Fees:</span> after Hostel Room — Fixed Tuition / Mess / Admin + Total Fixed,
+            <span className="font-medium text-foreground">Fees:</span> after Hostel Room — Tuition / Mess / Admin Due + Total Due Fees,
             then Received Tuition / Mess / Admin + Total Received, then Pending Tuition / Mess / Admin + Total Pending.
             Mess and Admin opted-in flags and hostel fee follow. Year rows include Y1–Y3 tuition + mess + Admin in the sample
             (add Y4–Y6 the same way). Installments 1–6 with amount, date, mode, rate, retain by, status, and applied to
@@ -239,8 +239,8 @@ export default function AdminMasterData() {
           <DialogHeader>
             <DialogTitle>Import Master Data</DialogTitle>
             <DialogDescription>
-              Upload the filled master-data CSV or Excel file. After Hostel Room, include Fixed Tuition / Mess / Admin
-              and Total Fixed Fees, then Received, then Pending, plus Mess Opted In and Admin Opted In.
+              Upload the filled master-data CSV or Excel file. After Hostel Room, include Tuition / Mess / Admin Due
+              and Total Due Fees, then Received, then Pending, plus Mess Opted In and Admin Opted In.
               University, session, and year defaults are optional — use them only when those columns
               are blank in the file.
             </DialogDescription>

@@ -225,7 +225,7 @@ export default function AdminViewStudent() {
     const confirmed = window.confirm(
       `ALERT: You are manually changing ${student.name}'s year of study.\n\n` +
       `This is intended for FAIL / BACKLOG cases and will STOP automatic +1 advancement after 10 August until you resume auto year.\n\n` +
-      `If the new year is higher than the current year, university fee for that year will be added to Fixed and Pending.\n\n` +
+      `If the new year is higher than the current year, university fee for that year will be added to Due and Pending.\n\n` +
       `Continue?`,
     )
     if (!confirmed) return
@@ -546,7 +546,7 @@ export default function AdminViewStudent() {
                   </p>
                 ) : (
                   <p className="text-[11px] text-muted-foreground mt-1">
-                    Auto-advances +1 after every 10 August, and university fee for the new year is added to Fixed / Pending.
+                    Auto-advances +1 after every 10 August, and university fee for the new year is added to Due / Pending.
                   </p>
                 )}
               </div>
@@ -561,7 +561,7 @@ export default function AdminViewStudent() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Card className="border-l-4 border-l-primary">
               <CardContent className="p-4">
-                <p className="text-xs text-muted-foreground uppercase tracking-wide">Fixed Fee</p>
+                <p className="text-xs text-muted-foreground uppercase tracking-wide">Total Due</p>
                 <p className="text-2xl font-bold mt-1">{formatStudentAmountUsd(fees.fixedUsd, 'USD')}</p>
               </CardContent>
             </Card>
@@ -634,7 +634,7 @@ export default function AdminViewStudent() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Year-wise Fee Structure</CardTitle>
-              <CardDescription>Fixed / received / pending by academic year</CardDescription>
+              <CardDescription>Due / received / pending by academic year</CardDescription>
             </CardHeader>
             <CardContent className="p-0 overflow-x-auto">
               {yearFees.length === 0 ? (
@@ -646,10 +646,10 @@ export default function AdminViewStudent() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Academic Year</TableHead>
-                      <TableHead className="text-right">Tuition Fixed</TableHead>
+                      <TableHead className="text-right">Tuition Due</TableHead>
                       <TableHead className="text-right">Received</TableHead>
                       <TableHead className="text-right">Pending</TableHead>
-                      <TableHead className="text-right">Combined Fixed</TableHead>
+                      <TableHead className="text-right">Combined Due</TableHead>
                       <TableHead className="text-right">Combined Recv</TableHead>
                       <TableHead className="text-right">Combined Pending</TableHead>
                     </TableRow>
@@ -863,7 +863,7 @@ export default function AdminViewStudent() {
             </DialogTitle>
             <DialogDescription>
               Use this for fail/backlog holds, or to move a student up a year.
-              Increasing the year adds that year&apos;s university fee into Fixed / Pending and creates a year fee row.
+              Increasing the year adds that year&apos;s university fee into Due / Pending and creates a year fee row.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">

@@ -292,7 +292,7 @@ export default function AdminDashboard() {
               University Report (Year-Wise)
             </CardTitle>
               <CardDescription className="text-xs text-muted-foreground mt-1">
-                Total = Σ Fixed where Fixed &gt; 0 (negative Fixed excluded). Pending = Σ positive pending. Received = Σ Received. Excess = |negative pending|. INR ÷ 98.5, RUB via 1.7.
+                Total = Σ Due where Due &gt; 0 (negative Due excluded). Pending = Σ positive pending. Received = Σ Received. Excess = |negative pending|. INR ÷ 98.5, RUB via 1.7.
               </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">

@@ -125,7 +125,7 @@ export default function UniversityDashboard() {
           variant="success"
         />
         <StatCard
-          title="Fixed Fees"
+          title="Total Due Fees"
           value={fixedCard.exact}
           breakdown={fixedCard.breakdown}
           icon={Building2}
@@ -191,7 +191,7 @@ export default function UniversityDashboard() {
                   </TableHead>
                   <TableHead>Session</TableHead>
                   <TableHead>Year</TableHead>
-                  <TableHead className="text-right">Fixed</TableHead>
+                  <TableHead className="text-right">Due</TableHead>
                   <TableHead className="text-right">Received</TableHead>
                   <TableHead className="text-right">Pending</TableHead>
                   <TableHead className="text-right">Excess</TableHead>

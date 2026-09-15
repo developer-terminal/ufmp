@@ -110,6 +110,10 @@ const HEADER_ALIASES: Record<string, string> = {
   currency: 'currency',
   fixed: 'fixed',
   'fixed fee': 'fixed',
+  'total due': 'fixed',
+  'total due fee': 'fixed',
+  'total due fees': 'fixed',
+  'due fee': 'fixed',
   'total fee': 'fixed',
   'total fees': 'fixed',
   'total amount': 'fixed',
@@ -526,7 +530,7 @@ export const IMPORT_TEMPLATE_HEADERS = [
   'SDM ID',
   'Mode',
   'Currency',
-  'Fixed',
+  'Total Due',
   'Received',
   'Pending',
   'Phone',
@@ -720,7 +724,7 @@ export function validateSpreadsheetRows(
     const receivedCell = parseNumberCell(cell(row, columns.received))
     const pendingCell = parseNumberCell(cell(row, columns.pending))
     if ('error' in fixedCell) {
-      invalidRows.push({ excelRow, reason: `Invalid Fixed: ${fixedCell.error}`, studentName, sdmId })
+      invalidRows.push({ excelRow, reason: `Invalid Total Due: ${fixedCell.error}`, studentName, sdmId })
       continue
     }
     if ('error' in receivedCell) {

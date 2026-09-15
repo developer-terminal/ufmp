@@ -11,7 +11,7 @@ export const STUDENT_IMPORT_HEADERS = [
   'SDM ID',
   'Mode',
   'Currency',
-  'Fixed',
+  'Total Due',
   'Received',
   'Pending',
   'Phone',

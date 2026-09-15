@@ -256,13 +256,13 @@ function parseYearFees(map: Map<string, number>, row: unknown[]): YearFeeRow[] {
   for (let year = 1; year <= 6; year++) {
     const prefix = `y${year}`
     const academicYear = pick(map, row, `${prefix} academic year`, `year ${year} academic year`)
-    const tuitionFixed = parseNumber(pick(map, row, `${prefix} tuition fixed`, `year ${year} tuition fixed`))
+    const tuitionFixed = parseNumber(pick(map, row, `${prefix} tuition due`, `${prefix} tuition fixed`, `year ${year} tuition due`, `year ${year} tuition fixed`))
     const tuitionReceived = parseNumber(pick(map, row, `${prefix} tuition received`, `year ${year} tuition received`))
-    const messFixed = parseNumber(pick(map, row, `${prefix} mess fixed`, `${prefix} mess charges`, `year ${year} mess fixed`))
+    const messFixed = parseNumber(pick(map, row, `${prefix} mess due`, `${prefix} mess fixed`, `${prefix} mess charges`, `year ${year} mess due`, `year ${year} mess fixed`))
     const messReceived = parseNumber(pick(map, row, `${prefix} mess received`, `year ${year} mess received`))
-    const otacFixed = parseNumber(pick(map, row, `${prefix} admin fixed`, `${prefix} otac fixed`, `${prefix} admin`, `${prefix} otac`, `year ${year} admin fixed`, `year ${year} otac fixed`))
+    const otacFixed = parseNumber(pick(map, row, `${prefix} admin due`, `${prefix} admin fixed`, `${prefix} otac fixed`, `${prefix} admin`, `${prefix} otac`, `year ${year} admin due`, `year ${year} admin fixed`, `year ${year} otac fixed`))
     const otacReceived = parseNumber(pick(map, row, `${prefix} admin received`, `${prefix} otac received`, `year ${year} admin received`, `year ${year} otac received`))
-    const combinedFixed = parseNumber(pick(map, row, `${prefix} combined fixed`, `year ${year} combined fixed`))
+    const combinedFixed = parseNumber(pick(map, row, `${prefix} combined due`, `${prefix} combined fixed`, `year ${year} combined due`, `year ${year} combined fixed`))
     const combinedReceived = parseNumber(pick(map, row, `${prefix} combined received`, `year ${year} combined received`))
 
     const tf = Math.abs('value' in tuitionFixed ? tuitionFixed.value : 0)
@@ -528,6 +528,9 @@ export function parseMasterRows(
     const fixedCell = parseNumber(pick(
       map,
       row,
+      'total due fees',
+      'total due fee',
+      'total due',
       'total of all these fixed fees',
       'total fixed fees',
       'total fixed fee',
@@ -563,7 +566,7 @@ export function parseMasterRows(
       'pending $',
     ))
     if ('error' in fixedCell) {
-      invalidRows.push({ excelRow, studentName: name, sdmId, reason: `Invalid Fixed: ${fixedCell.error}` })
+      invalidRows.push({ excelRow, studentName: name, sdmId, reason: `Invalid Total Due: ${fixedCell.error}` })
       continue
     }
     if ('error' in receivedCell) {
@@ -622,7 +625,7 @@ export function parseMasterRows(
     } else if (components.foldedAddOns) {
       rowWarnings.push(`Mess/Admin folded into Total Due (${tuitionFixed} → ${components.fixed})`)
     } else if (resolved.usedSheetPending && fees.pending !== calculatedPending) {
-      rowWarnings.push(`Pending ${fees.pending} kept from sheet (Fixed-Received is ${calculatedPending})`)
+      rowWarnings.push(`Pending ${fees.pending} kept from sheet (Due − Received is ${calculatedPending})`)
     }
 
     const installments = parseMasterInstallments(row, header)

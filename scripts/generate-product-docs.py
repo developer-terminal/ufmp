@@ -458,11 +458,11 @@ def section_calc(doc):
     h1(doc, "6. Calculation logic and algorithms")
     h2(doc, "6.1 Canonical fee identity")
     p(doc, "All fee positions start from three integers in the student’s native currency:")
-    formula(doc, "Pending = Fixed − Received")
+    formula(doc, "Pending = Due − Received")
     bullets(
         doc,
         [
-            "Fixed (Total Due) — rounded finite number; invalid → 0.",
+            "Total Due — rounded finite number; invalid → 0.",
             "Received — non-negative; negatives/NaN → 0; rounded.",
             "Pending — can be negative. Negative pending is Excess (credit / overpayment).",
             "Pending outstanding — max(0, Pending).",
@@ -581,7 +581,7 @@ def section_calc(doc):
             "Reject duplicate SDM IDs inside the file.",
             "Resolve year from Year column, Course column, or Session; UI placement overrides when selected.",
             "Resolve university from sheet or from the selected university code.",
-            "Parse Fixed / Received / Pending; recalculate pending = fixed − received if the sheet pending disagrees (warning).",
+            "Parse Total Due / Received / Pending; recalculate pending = due − received if the sheet pending disagrees (warning).",
             "Optional installment columns: Installment N Amount / Date / Mode.",
             "Upsert: insert unknown SDM IDs; update existing; refuse silently moving a student to another university code (conflict).",
             "Replace mode deletes that university’s students first and is disabled unless IMPORT_ALLOW_DESTRUCTIVE=true and confirm-delete=DELETE-STUDENTS.",
@@ -845,7 +845,7 @@ def section_usage(doc):
         doc,
         [
             "On Students or Add Student, click Sample CSV. Open in Excel (keep the header row).",
-            "Fill Student Name, SDM ID, Phone, Email, Course (usually MBBS), Branch, Counsellor, Admission Type (Fresh), Mode (Per Year or one-time), Currency, Fixed, Received, Pending.",
+            "Fill Student Name, SDM ID, Phone, Email, Course (usually MBBS), Branch, Counsellor, Admission Type (Fresh), Mode (Per Year or one-time), Currency, Total Due, Received, Pending.",
             "Session, University, and Year columns may stay blank.",
             "Click Import Data. Select University, Session, and Year of study. Choose the filled file. Import.",
             "Review inserted / updated / invalid counts. Fix invalid rows (missing SDM, bad email/phone) and re-import (upsert updates existing SDM IDs).",
@@ -855,7 +855,7 @@ def section_usage(doc):
     p(doc, "Sample header row:")
     formula(
         doc,
-        "S.No., Session, Course, Branch, Counsellor, Student Name, Admission Type, SDM ID, Mode, Currency, Fixed, Received, Pending, Phone, Email, University, Year",
+        "S.No., Session, Course, Branch, Counsellor, Student Name, Admission Type, SDM ID, Mode, Currency, Total Due, Received, Pending, Phone, Email, University, Year",
     )
 
     h2(doc, "10.4 Master Student Data report")
@@ -864,7 +864,7 @@ def section_usage(doc):
         [
             "Admin → Report Generation → Master Student Data.",
             "Filter by university and session.",
-            "Preview shows each instalment (amount, conversion rate, mode), then Fixed, Pending, Received, Payment Mode, Retain By / Office.",
+            "Preview shows each instalment (amount, conversion rate, mode), then Due, Received, Pending, Payment Mode, Retain By / Office.",
             "Export CSV or Excel for the full filtered set (not only the current page).",
         ],
     )
@@ -1040,9 +1040,9 @@ def section_appendix(doc):
         ["Term", "Meaning"],
         [
             ["SDM ID", "Student identity, stored as rus-sdm-…"],
-            ["Fixed / Total Due", "Amount the student is billed"],
+            ["Total Due", "Amount the student is billed"],
             ["Received", "Amount collected (ledger sum when present)"],
-            ["Pending", "Fixed − Received; negative = excess"],
+            ["Pending", "Due − Received; negative = excess"],
             ["Excess", "Overpayment credit"],
             ["Overdue", "Upcoming year catalogue fee after 10 August, not old arrears"],
             ["Session", "Six-year admission batch"],

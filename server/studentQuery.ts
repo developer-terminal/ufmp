@@ -851,7 +851,7 @@ function csvFeeSplit(row: Record<string, any>) {
 export function studentsToCsv(rows: Array<Record<string, any>>) {
   const headers = [
     'SDM ID', 'Name', 'University', 'Session', 'Year', 'Branch', 'Phone', 'Email',
-    'Currency', 'Fixed Fee', 'Received Fee', 'Pending Fee',
+    'Currency', 'Total Due Fee', 'Received Fee', 'Pending Fee',
     'Tuition Due', 'Mess Due', 'Admin Due',
     'Tuition Received', 'Mess Received', 'Admin Received',
     'Tuition Pending', 'Mess Pending', 'Admin Pending',

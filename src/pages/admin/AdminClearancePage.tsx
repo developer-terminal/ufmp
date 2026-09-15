@@ -259,7 +259,7 @@ export default function AdminClearancePage() {
                       </div>
                       <div className="grid grid-cols-3 gap-3 mt-4">
                         <div className="rounded-lg bg-secondary/50 p-3">
-                          <div className="text-[10px] uppercase text-muted-foreground">Fixed</div>
+                          <div className="text-[10px] uppercase text-muted-foreground">Due</div>
                           <div className="font-bold">{formatStudentAmount(selected.totalFee, selected.currency)}</div>
                         </div>
                         <div className="rounded-lg bg-emerald-500/10 p-3">

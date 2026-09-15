@@ -11,10 +11,10 @@ export type MasterInstallment = {
 }
 
 export const MASTER_REPORT_FEE_HEADERS = [
-  'Fixed Tuition Fee',
-  'Fixed Mess Fee',
-  'Fixed Admin Fee',
-  'Total Fixed Fees',
+  'Tuition Due',
+  'Mess Due',
+  'Admin Due',
+  'Total Due Fees',
   'Received Tuition Fee',
   'Received Mess Fee',
   'Received Admin Fee',
