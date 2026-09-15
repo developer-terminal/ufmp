@@ -1165,7 +1165,7 @@ export default function AdminReports() {
                     </p>
                     <p>
                       After <span className="font-medium text-foreground">Hostel Room</span>, fee columns are
-                      Fixed Tuition / Mess / Admin + Total, then Pending, then Received (USD).
+                      Fixed Tuition / Mess / Admin + Total, then Received, then Pending (USD).
                       <span className="font-medium text-foreground"> Payment Mode</span> and{' '}
                       <span className="font-medium text-foreground">Retain By / Office</span> list distinct values from instalments.
                     </p>

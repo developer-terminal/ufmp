@@ -53,14 +53,14 @@ export function MasterStudentReportTable({ rows, maxInstallments }: Props) {
           <TableHead className={cn('min-w-[8rem]', FEE_COLOR.total)}>Fixed Mess Fee</TableHead>
           <TableHead className={cn('min-w-[8rem]', FEE_COLOR.total)}>Fixed Admin Fee</TableHead>
           <TableHead className={cn('min-w-[8rem] font-semibold', FEE_COLOR.total)}>Total Fixed Fees</TableHead>
-          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.pending)}>Pending Tuition Fee</TableHead>
-          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.pending)}>Pending Mess Fee</TableHead>
-          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.pending)}>Pending Admin Fee</TableHead>
-          <TableHead className={cn('min-w-[8rem] font-semibold', FEE_COLOR.pending)}>Total Pending Fees</TableHead>
           <TableHead className={cn('min-w-[8rem]', FEE_COLOR.received)}>Received Tuition Fee</TableHead>
           <TableHead className={cn('min-w-[8rem]', FEE_COLOR.received)}>Received Mess Fee</TableHead>
           <TableHead className={cn('min-w-[8rem]', FEE_COLOR.received)}>Received Admin Fee</TableHead>
           <TableHead className={cn('min-w-[8rem] font-semibold', FEE_COLOR.received)}>Total Received Fees</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.pending)}>Pending Tuition Fee</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.pending)}>Pending Mess Fee</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.pending)}>Pending Admin Fee</TableHead>
+          <TableHead className={cn('min-w-[8rem] font-semibold', FEE_COLOR.pending)}>Total Pending Fees</TableHead>
           <TableHead className="min-w-[8rem]">Payment Mode</TableHead>
           <TableHead className="min-w-[12rem]">Retain By / Office</TableHead>
           {Array.from({ length: instCols }, (_, index) => (
@@ -92,14 +92,14 @@ export function MasterStudentReportTable({ rows, maxInstallments }: Props) {
             <UsdCell value={row.messFixedUsd} className={FEE_COLOR.total} />
             <UsdCell value={row.adminFixedUsd} className={FEE_COLOR.total} />
             <UsdCell value={row.totalFixedUsd} className={cn('font-semibold', FEE_COLOR.total)} />
-            <UsdCell value={row.tuitionPendingUsd} className={FEE_COLOR.pending} />
-            <UsdCell value={row.messPendingUsd} className={FEE_COLOR.pending} />
-            <UsdCell value={row.adminPendingUsd} className={FEE_COLOR.pending} />
-            <UsdCell value={row.totalPendingUsd} className={cn('font-semibold', FEE_COLOR.pending)} />
             <UsdCell value={row.tuitionReceivedUsd} className={FEE_COLOR.received} />
             <UsdCell value={row.messReceivedUsd} className={FEE_COLOR.received} />
             <UsdCell value={row.adminReceivedUsd} className={FEE_COLOR.received} />
             <UsdCell value={row.totalReceivedUsd} className={cn('font-semibold', FEE_COLOR.received)} />
+            <UsdCell value={row.tuitionPendingUsd} className={FEE_COLOR.pending} />
+            <UsdCell value={row.messPendingUsd} className={FEE_COLOR.pending} />
+            <UsdCell value={row.adminPendingUsd} className={FEE_COLOR.pending} />
+            <UsdCell value={row.totalPendingUsd} className={cn('font-semibold', FEE_COLOR.pending)} />
             <TableCell className="text-xs max-w-[12rem]" title={row.paymentMode}>
               {row.paymentMode}
             </TableCell>
