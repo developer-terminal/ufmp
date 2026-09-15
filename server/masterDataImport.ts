@@ -15,12 +15,14 @@ import {
   type SupportedCurrency,
 } from './feeCalc.js'
 import { convertSheetInstallmentToUsd, normalizeInstallments } from './feeModel.js'
-import { composeFromSheetComponents, resolveComponentReceived, resolveImportedComponentFees } from './feeAddOns.js'
+import { resolveComponentReceived } from './feeAddOns.js'
 import { applySheetPaidSplitPatch, mergeIncomingIntoExisting, mergeInstallments } from './importMerge.js'
 import {
   findComponentFeeColumns,
+  findNamedAddOnColumns,
   headerKey,
   readSpreadsheetBuffer,
+  resolveRowAddOnComponents,
   type ImportIssue,
   type ImportWarning,
 } from './studentImportParse.js'
@@ -78,6 +80,9 @@ type YearFeeRow = {
   messFixed: number
   messReceived: number
   messPending: number
+  otacFixed: number
+  otacReceived: number
+  otacPending: number
   combinedFixed: number
   combinedReceived: number
   combinedPending: number
@@ -135,6 +140,7 @@ type MasterRow = {
   otacReceived?: number
   otacPending?: number
   sheetPaidSplit?: boolean
+  addonUpdate?: boolean
   paymentStatus: 'paid' | 'pending' | 'partial' | 'overdue'
   installments: Array<Record<string, unknown>>
   yearFees: YearFeeRow[]
@@ -193,7 +199,7 @@ function parseMasterInstallments(
   const byNo = new Map<number, Record<string, unknown>>()
   for (let i = 0; i < header.length; i++) {
     const key = headerKey(header[i])
-    const match = key.match(/^(?:installment|instalment|instl|inst)\s*(\d+)\s*(amount|date|mode|rate|conversion rate|retain by|retainby|status)?$/)
+    const match = key.match(/^(?:installment|instalment|instl|inst)\s*(\d+)\s*(amount|date|mode|rate|conversion rate|retain by|retainby|status|applied to|appliedto|fee type)?$/)
     if (!match) continue
     const n = Number(match[1])
     const field = match[2] || 'amount'
@@ -225,6 +231,8 @@ function parseMasterInstallments(
       current.retainBy = raw
     } else if (field === 'status') {
       current.status = raw.toLowerCase()
+    } else if (field === 'applied to' || field === 'appliedto' || field === 'fee type') {
+      current.appliedTo = raw
     } else {
       current.mode = raw
     }
@@ -250,15 +258,23 @@ function parseYearFees(map: Map<string, number>, row: unknown[]): YearFeeRow[] {
     const academicYear = pick(map, row, `${prefix} academic year`, `year ${year} academic year`)
     const tuitionFixed = parseNumber(pick(map, row, `${prefix} tuition fixed`, `year ${year} tuition fixed`))
     const tuitionReceived = parseNumber(pick(map, row, `${prefix} tuition received`, `year ${year} tuition received`))
+    const messFixed = parseNumber(pick(map, row, `${prefix} mess fixed`, `${prefix} mess charges`, `year ${year} mess fixed`))
+    const messReceived = parseNumber(pick(map, row, `${prefix} mess received`, `year ${year} mess received`))
+    const otacFixed = parseNumber(pick(map, row, `${prefix} otac fixed`, `${prefix} otac`, `year ${year} otac fixed`))
+    const otacReceived = parseNumber(pick(map, row, `${prefix} otac received`, `year ${year} otac received`))
     const combinedFixed = parseNumber(pick(map, row, `${prefix} combined fixed`, `year ${year} combined fixed`))
     const combinedReceived = parseNumber(pick(map, row, `${prefix} combined received`, `year ${year} combined received`))
 
     const tf = Math.abs('value' in tuitionFixed ? tuitionFixed.value : 0)
     const tr = 'value' in tuitionReceived ? tuitionReceived.value : 0
-    const cf = Math.abs('value' in combinedFixed ? combinedFixed.value : tf)
-    const cr = 'value' in combinedReceived ? combinedReceived.value : tr
+    const mf = Math.abs('value' in messFixed ? messFixed.value : 0)
+    const mr = 'value' in messReceived ? messReceived.value : 0
+    const of = Math.abs('value' in otacFixed ? otacFixed.value : 0)
+    const orcv = 'value' in otacReceived ? otacReceived.value : 0
+    const cf = Math.abs('value' in combinedFixed ? combinedFixed.value : tf + mf + of)
+    const cr = 'value' in combinedReceived ? combinedReceived.value : tr + mr + orcv
 
-    if (!academicYear && tf === 0 && tr === 0 && cf === 0 && cr === 0) continue
+    if (!academicYear && tf === 0 && tr === 0 && mf === 0 && of === 0 && cf === 0 && cr === 0) continue
 
     out.push({
       academicYear: academicYear || `Year ${year}`,
@@ -268,9 +284,12 @@ function parseYearFees(map: Map<string, number>, row: unknown[]): YearFeeRow[] {
       hostelFixed: 0,
       hostelReceived: 0,
       hostelPending: 0,
-      messFixed: 0,
-      messReceived: 0,
-      messPending: 0,
+      messFixed: mf,
+      messReceived: mr,
+      messPending: Math.max(0, mf - mr),
+      otacFixed: of,
+      otacReceived: orcv,
+      otacPending: Math.max(0, of - orcv),
       combinedFixed: cf,
       combinedReceived: cr,
       combinedPending: Math.max(0, cf - cr),
@@ -420,7 +439,7 @@ function toStudentDocument(row: MasterRow): Record<string, unknown> {
   }
 }
 
-function parseMasterRows(
+export function parseMasterRows(
   rows: unknown[][],
   options: MasterImportOptions,
 ): {
@@ -431,6 +450,7 @@ function parseMasterRows(
 } {
   const { headerIndex, map, header } = findMasterHeaderRow(rows)
   const componentCols = findComponentFeeColumns(header)
+  const namedCols = findNamedAddOnColumns(header)
   const valid: MasterRow[] = []
   const invalidRows: ImportIssue[] = []
   const warnings: ImportWarning[] = []
@@ -527,51 +547,36 @@ function parseMasterRows(
     const sheetPending = 'value' in pendingCell ? pendingCell.value : undefined
 
     const hostelFee = parseNumber(pick(map, row, 'hostel fee'))
-    const messCharges = parseNumber(pick(map, row, 'mess charges', 'mess fee', 'mess'))
-    const otherCharges = parseNumber(pick(map, row, 'other charges', 'otac', 'admin charge', 'otac/admin'))
-    if ('error' in hostelFee || 'error' in messCharges || 'error' in otherCharges) {
-      invalidRows.push({ excelRow, studentName: name, sdmId, reason: 'Invalid hostel/mess/other fee number' })
+    if ('error' in hostelFee) {
+      invalidRows.push({ excelRow, studentName: name, sdmId, reason: 'Invalid hostel fee number' })
       continue
     }
 
     const academicCell = parseNumber(pick(map, row, 'academic fee', 'tuition fee', 'tuition'))
-    const academicFee = 'value' in academicCell && !('error' in academicCell) ? academicCell.value : tuitionFixed
-    const messValue = 'value' in messCharges ? messCharges.value : 0
-    const otacValue = 'value' in otherCharges ? otherCharges.value : 0
-    const numAt = (idx: number | undefined) => {
-      if (idx == null) return undefined
-      const parsed = parseNumber(cell(row, idx))
-      return 'value' in parsed ? parsed.value : undefined
+    if ('error' in academicCell) {
+      invalidRows.push({ excelRow, studentName: name, sdmId, reason: 'Invalid academic/tuition fee number' })
+      continue
     }
-    const components = componentCols.hasPaidSplit
-      ? composeFromSheetComponents({
-          tuitionDue: numAt(componentCols.due.tuition),
-          hostelDue: numAt(componentCols.due.hostel),
-          messDue: numAt(componentCols.due.mess),
-          otacDue: numAt(componentCols.due.otac),
-          tuitionPaid: numAt(componentCols.paid.tuition),
-          hostelPaid: numAt(componentCols.paid.hostel),
-          messPaid: numAt(componentCols.paid.mess),
-          otacPaid: numAt(componentCols.paid.otac),
-          totalReceived: 'value' in receivedCell ? receivedCell.value : undefined,
-          sheetPending,
-        })
-      : resolveImportedComponentFees({
-          fixed: tuitionFixed,
-          received,
-          sheetPending,
-          academicFee,
-          messCharges: messValue,
-          otac: otacValue,
-          yearOfStudy: year.currentYearOfStudy,
-          session,
-        })
+    const academicFee = 'value' in academicCell ? academicCell.value : undefined
+    const { components, addonUpdate } = resolveRowAddOnComponents({
+      row,
+      componentCols,
+      namedCols,
+      fixed: tuitionFixed,
+      received,
+      sheetPending,
+      academicFee,
+      yearOfStudy: year.currentYearOfStudy,
+      session,
+    })
     const calculatedPending = calculateFees(components.fixed, components.received).pending
     const resolved = resolveImportedFees(components.fixed, components.received, components.usedSheetPending ? components.pending : undefined)
     const fees = { fixed: components.fixed, received: components.received, pending: components.pending }
     const rowWarnings: string[] = []
-    if ('sheetPaidSplit' in components && components.sheetPaidSplit) {
+    if (components.sheetPaidSplit) {
       rowWarnings.push(`Tuition/Mess/OTAC split taken from sheet (Due ${components.fixed}, Paid ${components.received})`)
+    } else if (addonUpdate) {
+      rowWarnings.push(`Mess/OTAC updated from sheet (Due ${components.fixed}, Paid ${components.received})`)
     } else if (components.foldedAddOns) {
       rowWarnings.push(`Mess/OTAC folded into Total Due (${tuitionFixed} → ${components.fixed})`)
     } else if (resolved.usedSheetPending && fees.pending !== calculatedPending) {
@@ -634,17 +639,20 @@ function parseMasterRows(
       srNo: pick(map, row, 's no', 's no.', 'sr no', 'serial') || String(valid.length + 1),
       university: university.university,
       fees,
-      hostelFee: 'hostelFee' in components ? Number(components.hostelFee || 0) : ('value' in hostelFee ? hostelFee.value : 0),
+      hostelFee: 'hostelFee' in components && components.hostelFee != null
+        ? Number(components.hostelFee || 0)
+        : ('value' in hostelFee ? hostelFee.value : 0),
       messCharges: components.messCharges,
       otherCharges: components.otac,
       messOptedIn: components.messOptedIn,
       otacOptedIn: components.otacOptedIn,
       otac: components.otac,
-      messReceived: 'messReceived' in components ? Number(components.messReceived || 0) : undefined,
-      messPending: 'messPending' in components ? Number(components.messPending || 0) : undefined,
-      otacReceived: 'otacReceived' in components ? Number(components.otacReceived || 0) : undefined,
-      otacPending: 'otacPending' in components ? Number(components.otacPending || 0) : undefined,
-      sheetPaidSplit: Boolean('sheetPaidSplit' in components && components.sheetPaidSplit),
+      messReceived: components.messReceived,
+      messPending: components.messPending,
+      otacReceived: components.otacReceived,
+      otacPending: components.otacPending,
+      sheetPaidSplit: Boolean(components.sheetPaidSplit),
+      addonUpdate,
       paymentStatus: derivePaymentStatusFromFees(fees.fixed, fees.received, fees.pending),
       installments,
       yearFees: parseYearFees(map, row),
@@ -759,7 +767,7 @@ export async function importMasterDataFromBuffer(
         }
         const patch = {
           ...mergeIncomingIntoExisting(existing, payload),
-          ...applySheetPaidSplitPatch(existing, payload, row.sheetPaidSplit),
+          ...applySheetPaidSplitPatch(existing, payload, row.sheetPaidSplit || row.addonUpdate),
         }
         if (Object.keys(patch).length > 0) {
           await Student.updateOne({ _id: existingId }, { $set: patch })

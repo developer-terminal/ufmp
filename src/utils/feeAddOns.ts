@@ -247,7 +247,12 @@ export function resolveImportedComponentFees(input: {
     ) {
       fixed += addOns
       folded = true
-    } else if (fixed >= 3000 && fixed <= 8000 && addOns >= 1000 && addOns <= 4000) {
+    } else if (
+      fixed >= 3000
+      && fixed < addOns * 2
+      && addOns >= 1000
+      && addOns <= 4000
+    ) {
       fixed += addOns
       folded = true
     }

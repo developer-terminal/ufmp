@@ -173,9 +173,9 @@ export default function AdminMasterData() {
           Master Data
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-3xl">
-          Import previous student records — personal details, fee totals, year-wise fee calculations,
-          installment submissions, and payment history. Each SDM ID is unique: if the student already
-          exists, only missing fields are added so portal data is never overwritten or duplicated.
+          Import previous student records — personal details, fee totals (including Mess and OTAC),
+          year-wise fee calculations, installment submissions, and payment history. Each SDM ID is unique:
+          if the student already exists, personal fields stay; Mess/OTAC amounts in the file update the ledger.
         </p>
       </div>
 
@@ -183,8 +183,9 @@ export default function AdminMasterData() {
         <CardHeader>
           <CardTitle>Student master import</CardTitle>
           <CardDescription>
-            Download the sample CSV, fill one student per row, then import. SDM ID is unique: existing
-            students are never duplicated. Portal data stays; the file only fills blank fields.
+            Download the sample CSV, fill one student per row (Mess/OTAC due, received, pending, and
+            opted-in), then import. SDM ID is unique: existing students are never duplicated. Personal
+            portal data stays; Mess and OTAC columns in the file update those fees.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-3">
@@ -213,13 +214,15 @@ export default function AdminMasterData() {
             course, branch, counsellor, admission type, fee mode/currency.
           </p>
           <p>
-            <span className="font-medium text-foreground">Fees:</span> fixed / received / pending, hostel / mess / other,
-            year fee rows (Y1–Y3 in sample; add Y4–Y6 the same way), installments 1–6 with amount, date, mode, rate,
-            retain by, and status.
+            <span className="font-medium text-foreground">Fees:</span> fixed / received / pending, academic fee,
+            hostel, Mess (opted in, charges, received, pending), OTAC (opted in, amount, received, pending).
+            Year rows include Y1–Y3 tuition + mess + OTAC in the sample (add Y4–Y6 the same way). Installments
+            1–6 with amount, date, mode, rate, retain by, status, and applied to (Tuition / Mess / OTAC).
           </p>
           <p>
             Empty Branch becomes Other Branch, empty Agent becomes Other Agent, and a missing SDM ID
-            is generated as RUS-UNIVERSITYCODE-100001. Portal data still wins on existing students.
+            is generated as RUS-UNIVERSITYCODE-100001. Personal portal fields still win on existing students.
+            Filled Mess / OTAC columns update those add-ons for that SDM ID. Other Charges is accepted as OTAC.
           </p>
         </CardContent>
       </Card>
@@ -235,8 +238,10 @@ export default function AdminMasterData() {
           <DialogHeader>
             <DialogTitle>Import Master Data</DialogTitle>
             <DialogDescription>
-              Upload the filled master-data CSV or Excel file. University, session, and year defaults are optional —
-              use them only when those columns are blank in the file.
+              Upload the filled master-data CSV or Excel file. Include Mess Opted In, Mess Charges,
+              Mess Received, OTAC Opted In, OTAC, and OTAC Received to import or update add-on fees.
+              University, session, and year defaults are optional — use them only when those columns
+              are blank in the file.
             </DialogDescription>
           </DialogHeader>
 

@@ -86,6 +86,48 @@ export function hasExplicitAddOnColumns(messCharges: unknown, otac: unknown): bo
   return Number(messCharges) > 0 || Number(otac) > 0
 }
 
+export function parseYesNo(raw: unknown): boolean | undefined {
+  const v = String(raw ?? '').trim().toLowerCase()
+  if (!v) return undefined
+  if (['yes', 'y', 'true', '1', 'on', 'opted', 'opted in'].includes(v)) return true
+  if (['no', 'n', 'false', '0', 'off'].includes(v)) return false
+  return undefined
+}
+
+/** When Fixed already includes Mess+OTAC, tuition is Fixed − add-ons; otherwise Fixed is tuition-only. */
+export function inferTuitionDue(fixed: unknown, academicFee: unknown, messDue: unknown, otacDue: unknown): number {
+  const tuitionHint = Math.max(0, normalizeFixed(academicFee))
+  if (tuitionHint > 0) return tuitionHint
+  const total = normalizeFixed(fixed)
+  const mess = Math.max(0, normalizeFixed(messDue))
+  const otac = Math.max(0, normalizeFixed(otacDue))
+  const addOns = mess + otac
+  if (addOns > 0 && total >= addOns + 3000) return Math.max(0, total - addOns)
+  return Math.max(0, total)
+}
+
+export function applyOptInOverrides(
+  base: { messOptedIn: boolean; messCharges: number; otacOptedIn: boolean; otac: number },
+  flags: { messOptedIn?: boolean; otacOptedIn?: boolean },
+): { messOptedIn: boolean; messCharges: number; otacOptedIn: boolean; otac: number } {
+  let { messOptedIn, messCharges, otacOptedIn, otac } = base
+  if (flags.messOptedIn === false) {
+    messOptedIn = false
+    messCharges = 0
+  } else if (flags.messOptedIn === true) {
+    messOptedIn = true
+    messCharges = addOnDue(true, messCharges)
+  }
+  if (flags.otacOptedIn === false) {
+    otacOptedIn = false
+    otac = 0
+  } else if (flags.otacOptedIn === true) {
+    otacOptedIn = true
+    otac = addOnDue(true, otac)
+  }
+  return { messOptedIn, messCharges, otacOptedIn, otac }
+}
+
 function amt(value: unknown): number {
   const n = Number(value)
   return Number.isFinite(n) ? Math.round(n) : 0
@@ -190,7 +232,13 @@ export function resolveImportedComponentFees(input: {
     ) {
       fixed += addOns
       folded = true
-    } else if (fixed >= 3000 && fixed <= 8000 && addOns >= 1000 && addOns <= 4000 && fixed + addOns > fixed) {
+    } else if (
+      fixed >= 3000
+      && fixed < addOns * 2
+      && addOns >= 1000
+      && addOns <= 4000
+    ) {
+      // Tuition-only Fixed (e.g. 4500). Skip when Fixed already looks like tuition+add-ons (e.g. 7500).
       fixed += addOns
       folded = true
     }
