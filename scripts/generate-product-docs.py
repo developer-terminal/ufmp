@@ -463,7 +463,7 @@ def section_calc(doc):
         doc,
         [
             "Fixed (Total Due) — rounded finite number; invalid → 0.",
-            "Received (Paid) — non-negative; negatives/NaN → 0; rounded.",
+            "Received — non-negative; negatives/NaN → 0; rounded.",
             "Pending — can be negative. Negative pending is Excess (credit / overpayment).",
             "Pending outstanding — max(0, Pending).",
             "Excess — abs(Pending) when Pending < 0, else 0.",
@@ -567,7 +567,7 @@ def section_calc(doc):
     p(
         doc,
         "On Fee Update, Retain By / Office is auto-filled from payment mode: Direct-U / Direct-I / "
-        "Direct-E → “Directly Paid in University”; Quick / Meduhub / Other → “Directly Paid for Remittance”. "
+        "Direct-E → “Directly Received in University”; Quick / Meduhub / Other → “Directly Received for Remittance”. "
         "Imported historical data may contain free-text offices (branch names, adjustments). "
         "Master Student Data lists distinct retain-by values per student (case-insensitive de-duplication).",
     )
@@ -864,7 +864,7 @@ def section_usage(doc):
         [
             "Admin → Report Generation → Master Student Data.",
             "Filter by university and session.",
-            "Preview shows each instalment (amount, conversion rate, mode), then Fixed, Pending, Paid, Payment Mode, Retain By / Office.",
+            "Preview shows each instalment (amount, conversion rate, mode), then Fixed, Pending, Received, Payment Mode, Retain By / Office.",
             "Export CSV or Excel for the full filtered set (not only the current page).",
         ],
     )
@@ -1041,7 +1041,7 @@ def section_appendix(doc):
         [
             ["SDM ID", "Student identity, stored as rus-sdm-…"],
             ["Fixed / Total Due", "Amount the student is billed"],
-            ["Received / Paid", "Amount collected (ledger sum when present)"],
+            ["Received", "Amount collected (ledger sum when present)"],
             ["Pending", "Fixed − Received; negative = excess"],
             ["Excess", "Overpayment credit"],
             ["Overdue", "Upcoming year catalogue fee after 10 August, not old arrears"],

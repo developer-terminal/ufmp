@@ -18,7 +18,7 @@ export function feeCategoryBreakdownFields(
   const fields: StatCardField[] = [
     { label: 'Tuition Fee', value: usdAmount(breakdown.tuition) },
     { label: 'Mess Fee', value: usdAmount(breakdown.mess) },
-    { label: 'OTAC', value: usdAmount(breakdown.otac) },
+    { label: 'Admin', value: usdAmount(breakdown.otac) },
   ]
   if (otherUsd > 0) {
     fields.push({ label: 'Other', value: usdAmount({ USD: otherUsd, INR: 0, RUB: 0 }) })

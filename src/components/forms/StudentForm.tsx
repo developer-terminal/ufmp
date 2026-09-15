@@ -795,7 +795,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                   <div className="space-y-2"><Label>Tuition Fee</Label><Input readOnly={!feesUnlocked} {...register('academicFee')} /></div>
                   <div className="space-y-2"><Label>Hostel Fee</Label><Input readOnly={!feesUnlocked} {...register('hostelFee')} /></div>
                   <div className="space-y-2"><Label>Medical Insurance</Label><Input readOnly={!feesUnlocked} {...register('medicalInsurance')} /></div>
-                  <div className="space-y-2"><Label>OTAC</Label><Input readOnly={!feesUnlocked} {...register('otac')} /></div>
+                  <div className="space-y-2"><Label>Admin</Label><Input readOnly={!feesUnlocked} {...register('otac')} /></div>
                   <div className="space-y-2"><Label>Mess Charges</Label><Input readOnly={!feesUnlocked} {...register('messCharges')} /></div>
                   <div className="space-y-2"><Label>Administrative Charge</Label><Input readOnly={!feesUnlocked} {...register('adminCharge')} /></div>
                   <div className="space-y-2 sm:col-span-3"><Label>{selectedPackageType === 'one-time' ? 'Package Total' : 'Year 1 Total'}</Label><Input readOnly={!feesUnlocked} {...register('packageTotal')} /></div>
@@ -998,7 +998,7 @@ export function StudentForm({ defaultValues, mode, onSubmit }: StudentFormProps)
                 <div><span className="text-xs text-muted-foreground block">Tuition Fee</span><span className="font-medium">{watch('academicFee') || '—'}</span></div>
                 <div><span className="text-xs text-muted-foreground block">Hostel Fee</span><span className="font-medium">{watch('hostelFee') || '—'}</span></div>
                 <div><span className="text-xs text-muted-foreground block">Medical Insurance</span><span className="font-medium">{watch('medicalInsurance') || '—'}</span></div>
-                <div><span className="text-xs text-muted-foreground block">OTAC</span><span className="font-medium">{watch('otac') || '—'}</span></div>
+                <div><span className="text-xs text-muted-foreground block">Admin</span><span className="font-medium">{watch('otac') || '—'}</span></div>
                 <div><span className="text-xs text-muted-foreground block">Mess Charges</span><span className="font-medium">{watch('messCharges') || '—'}</span></div>
                 <div><span className="text-xs text-muted-foreground block">Admin Charges</span><span className="font-medium">{watch('adminCharge') || '—'}</span></div>
                 <div className="col-span-2 sm:col-span-3 border-t pt-2 font-bold flex justify-between">

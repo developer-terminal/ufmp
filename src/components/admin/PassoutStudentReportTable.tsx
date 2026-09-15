@@ -98,7 +98,7 @@ function FeeUpdateLogBlock({ logs }: { logs: FeeUpdateLog[] }) {
             <TableHead className="text-xs">When</TableHead>
             <TableHead className="text-xs">Admin</TableHead>
             <TableHead className="text-xs text-right">Total Due Δ</TableHead>
-            <TableHead className="text-xs text-right">Paid Δ</TableHead>
+            <TableHead className="text-xs text-right">Received Δ</TableHead>
             <TableHead className="text-xs text-right">Pending Δ</TableHead>
             <TableHead className="text-xs">Installments</TableHead>
           </TableRow>
@@ -136,7 +136,7 @@ export function PassoutStudentReportTable({ rows, feeLogsByStudent }: Props) {
             <TableHead>University</TableHead>
             <TableHead>Session</TableHead>
             <TableHead>Year</TableHead>
-            <TableHead className={cn('text-right', FEE_COLOR.received)}>Total Paid (USD)</TableHead>
+            <TableHead className={cn('text-right', FEE_COLOR.received)}>Total Received (USD)</TableHead>
             <TableHead>Passout Date</TableHead>
             <TableHead>Reason</TableHead>
             <TableHead>Marked By</TableHead>

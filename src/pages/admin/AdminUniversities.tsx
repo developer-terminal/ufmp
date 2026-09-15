@@ -475,7 +475,7 @@ export default function AdminUniversities() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard title="Active Universities" value={universities.length} icon={Building2} variant="primary" />
         <StatCard title="Total Due Fees" value={formatUSD(stats.totalExpected)} icon={Wallet} variant="info" />
-        <StatCard title="Total Paid Collection" value={formatUSD(stats.totalCollected)} icon={Wallet} variant="success" />
+        <StatCard title="Total Received Collection" value={formatUSD(stats.totalCollected)} icon={Wallet} variant="success" />
         <StatCard title="Total Pending Fees" value={formatUSD(stats.totalPending)} icon={Clock} variant="danger" />
       </div>
 
@@ -540,7 +540,7 @@ export default function AdminUniversities() {
                       </TableCell>
                       <TableCell className="text-center whitespace-nowrap">
                         <Badge variant={u.collectionRate >= 80 ? 'success' : u.collectionRate >= 50 ? 'warning' : 'outline'} className="font-mono text-xs">
-                          {u.collectionRate}% Paid
+                          {u.collectionRate}% Received
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">

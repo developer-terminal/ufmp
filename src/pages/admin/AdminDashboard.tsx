@@ -292,7 +292,7 @@ export default function AdminDashboard() {
               University Report (Year-Wise)
             </CardTitle>
               <CardDescription className="text-xs text-muted-foreground mt-1">
-                Total = Σ Fixed where Fixed &gt; 0 (negative Fixed excluded). Pending = Σ positive pending. Paid = Σ Received. Excess = |negative pending|. INR ÷ 98.5, RUB via 1.7.
+                Total = Σ Fixed where Fixed &gt; 0 (negative Fixed excluded). Pending = Σ positive pending. Received = Σ Received. Excess = |negative pending|. INR ÷ 98.5, RUB via 1.7.
               </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -325,7 +325,7 @@ export default function AdminDashboard() {
                   <TableHead className="font-semibold text-slate-700 dark:text-slate-300 text-center">Year of Study</TableHead>
                   <TableHead className={cn('font-semibold text-center min-w-[7.5rem]', FEE_COLOR.total)}>Total</TableHead>
                   <TableHead className={cn('font-semibold text-center min-w-[7.5rem]', FEE_COLOR.pending)}>Pending</TableHead>
-                  <TableHead className={cn('font-semibold text-center min-w-[7.5rem]', FEE_COLOR.received)}>Paid</TableHead>
+                  <TableHead className={cn('font-semibold text-center min-w-[7.5rem]', FEE_COLOR.received)}>Received</TableHead>
                   <TableHead className="font-semibold text-sky-700 dark:text-sky-400 text-center min-w-[7.5rem]">Excess</TableHead>
                 </TableRow>
               </TableHeader>

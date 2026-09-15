@@ -28,6 +28,7 @@ import { studentRouteId, resolveStudentApiKey } from '@/utils/studentId'
 import { formatDate, formatINR, formatStudentAmount, DEFAULT_EXCHANGE_RATE } from '@/utils/format'
 import { normalizeCurrency } from '@/utils/feeCalc'
 import { apiRequest } from '@/utils/api'
+import { retainByLabel } from '@/utils/feeAddOns'
 import type { Student } from '@/types'
 
 export default function AdminClearancePage() {
@@ -331,7 +332,7 @@ export default function AdminClearancePage() {
                                   </TableCell>
                                   <TableCell className="text-xs">{pay.mode}</TableCell>
                                   <TableCell className="text-xs text-muted-foreground max-w-[120px] truncate">
-                                    {pay.retainBy || '—'}
+                                    {retainByLabel(pay.retainBy) || '—'}
                                   </TableCell>
                                   <TableCell className="text-center">
                                     {pay.receiptUrl ? (

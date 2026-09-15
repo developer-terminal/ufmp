@@ -48,7 +48,7 @@ Use for floor pricing and proposal justification — do not lead with hour logs.
 
 - ~26,000 lines (React/Vite + Express + MongoDB)
 - Roles: Student, Admin, Super Admin, University
-- Fee engine: Total Due / Paid / Pending / Excess / Overdue; USD / INR / RUB
+- Fee engine: Total Due / Received / Pending / Excess / Overdue; USD / INR / RUB
 - Year-wise + one-time packages; academic year progression; passout lifecycle
 - Excel import, dashboards, reports, fee audit logs, clearance, notifications
 - RBAC, university scoping, automated tests, Vercel production deploy

@@ -32,13 +32,13 @@ function currencyFields(totals: CurrencyTotals, options?: { showZeroUsd?: boolea
 }
 
 /**
- * Paid = sheet Received (absolute). Excess is |negative pending| — do not add it into Paid.
+ * Received = sheet Received (absolute). Excess is |negative pending| — do not add it into Received.
  */
 function paidAndExcessFields(paid: CurrencyTotals, excess: CurrencyTotals): StatCardField[] {
   const received = paid.USD || 0
   const excessAmount = excess.USD || 0
   const fields: StatCardField[] = [
-    { label: 'Paid', value: formatStudentAmount(received, 'USD') },
+    { label: 'Received', value: formatStudentAmount(received, 'USD') },
   ]
   if (excessAmount > 0) {
     fields.push({
@@ -129,7 +129,7 @@ export default function SuperAdminDashboard() {
       : null,
     `${sectionStats.totalStudents.toLocaleString()} students`,
     `${sectionStats.pendingCount.toLocaleString()} pending`,
-    `${sectionStats.paidCount.toLocaleString()} paid (Received > 0)`,
+    `${sectionStats.paidCount.toLocaleString()} received (Received > 0)`,
     `${sectionStats.excessCount.toLocaleString()} excess`,
   ].filter(Boolean).join(' · ')
 
@@ -151,7 +151,7 @@ export default function SuperAdminDashboard() {
       variant: (sectionFeeView === 'paid' ? 'success' : 'danger') as 'success' | 'danger',
     },
     {
-      title: 'OTAC',
+      title: 'Admin',
       value: categoryUsdValue(sectionCategoryBreakdown.otac),
       icon: Receipt,
       variant: (sectionFeeView === 'paid' ? 'success' : 'danger') as 'success' | 'danger',
@@ -364,12 +364,12 @@ export default function SuperAdminDashboard() {
                   )}
                 >
                   <StatCard
-                    title="Paid Fee"
+                    title="Received Fee"
                     fields={sectionPaidExcessFields}
                     subtitle={
                       sectionFeeView === 'paid'
                         ? `${sectionStats.paidCount.toLocaleString()} students · showing breakdown below`
-                        : `${sectionStats.paidCount.toLocaleString()} students · click to view paid breakdown`
+                        : `${sectionStats.paidCount.toLocaleString()} students · click to view received breakdown`
                     }
                     icon={Wallet}
                     variant="success"
@@ -380,10 +380,10 @@ export default function SuperAdminDashboard() {
               {/* Stack 2 — category breakdown for selected pending/paid */}
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                  {sectionFeeView === 'paid' ? 'Paid fee breakdown' : 'Pending fee breakdown'}
+                  {sectionFeeView === 'paid' ? 'Received fee breakdown' : 'Pending fee breakdown'}
                 </p>
                 <Badge variant="secondary" className="text-[10px]">
-                  {sectionFeeView === 'paid' ? 'Paid Fee' : 'Pending Fee'}
+                  {sectionFeeView === 'paid' ? 'Received Fee' : 'Pending Fee'}
                 </Badge>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -392,7 +392,7 @@ export default function SuperAdminDashboard() {
                     key={card.title}
                     title={card.title}
                     value={card.value}
-                    subtitle={sectionFeeView === 'paid' ? 'Collected (USD)' : 'Outstanding (USD)'}
+                    subtitle={sectionFeeView === 'paid' ? 'Received (USD)' : 'Outstanding (USD)'}
                     icon={card.icon}
                     variant={card.variant}
                   />

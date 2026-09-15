@@ -551,7 +551,7 @@ export default function AdminStudents() {
               <Users className="h-3 w-3" /> {stats.total}
             </span>
             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 font-semibold">
-              <CheckCircle2 className="h-3 w-3" /> {stats.paid} paid
+              <CheckCircle2 className="h-3 w-3" /> {stats.paid} received
             </span>
             <span className="inline-flex items-center gap-1 rounded-md bg-red-500/10 text-red-700 dark:text-red-300 px-2 py-0.5 font-semibold">
               <Clock className="h-3 w-3" /> {stats.pending} due
@@ -651,7 +651,7 @@ export default function AdminStudents() {
               { key: 'pending' as const, label: 'Pending', active: 'bg-amber-600 border-amber-600 text-white', idle: 'hover:bg-amber-50 hover:text-amber-700' },
               { key: 'excess' as const, label: 'Excess', active: 'bg-indigo-600 border-indigo-600 text-white', idle: 'hover:bg-indigo-50 hover:text-indigo-700' },
               { key: 'rusticated' as const, label: 'Rusticated', active: 'bg-rose-600 border-rose-600 text-white', idle: 'hover:bg-rose-50 hover:text-rose-700' },
-              { key: 'paid' as const, label: 'Paid', active: 'bg-emerald-600 border-emerald-600 text-white', idle: 'hover:bg-emerald-50 hover:text-emerald-700' },
+              { key: 'paid' as const, label: 'Received', active: 'bg-emerald-600 border-emerald-600 text-white', idle: 'hover:bg-emerald-50 hover:text-emerald-700' },
             ]).map((pill) => {
               const active = quickFilter === pill.key
               return (
@@ -994,7 +994,7 @@ export default function AdminStudents() {
                           {pending > 0 ? (
                             <div className={FEE_COLOR.pending}>{formatStudentAmountUsd(pendingUsd, 'USD')}</div>
                           ) : fixed ? (
-                            <span className={FEE_COLOR.received} title="Fully paid">✓</span>
+                            <span className={FEE_COLOR.received} title="Fully received">✓</span>
                           ) : '—'}
                         </TableCell>
                         <TableCell className={cn('text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap', FEE_COLOR.excess)}>

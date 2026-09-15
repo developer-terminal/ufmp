@@ -7,6 +7,21 @@ export const DEFAULT_OTAC_USD = 1500
 
 export type FeeAppliedTo = 'tuition' | 'mess' | 'otac'
 
+export function appliedToLabel(raw: unknown): string {
+  const v = normalizeAppliedTo(raw)
+  if (v === 'mess') return 'Mess'
+  if (v === 'otac') return 'Admin'
+  return 'Tuition'
+}
+
+export function retainByLabel(raw: unknown): string {
+  const v = String(raw || '').trim()
+  if (!v) return ''
+  if (/directly paid in university/i.test(v)) return 'Directly Received in University'
+  if (/directly paid for remittance/i.test(v)) return 'Directly Received for Remittance'
+  return v
+}
+
 export function normalizeAppliedTo(raw: unknown): FeeAppliedTo {
   const v = String(raw || '').trim().toLowerCase()
   if (v === 'mess' || v === 'mess charges' || v === 'mess fee' || v === 'messcharges') return 'mess'
@@ -59,7 +74,7 @@ export function formatDueSplitLine(
   }
   push('T', split.tuition, billed.tuition !== false)
   push('M', split.mess, billed.mess)
-  push('O', split.otac, billed.otac)
+  push('A', split.otac, billed.otac)
   return parts.join(' · ')
 }
 
@@ -102,7 +117,7 @@ export function studentFeeBifurcation(s: Parameters<typeof studentDueSplit>[0] &
   }
 }
 
-/** USD amounts for fee Excel/CSV columns (Tuition / Mess / OTAC). */
+/** USD amounts for fee Excel/CSV columns (Tuition / Mess / Admin). */
 export function feeSplitUsd(s: Parameters<typeof studentFeeBifurcation>[0]) {
   const bi = studentFeeBifurcation(s)
   const toUsd = (n: number) => convertToUsd(n, bi.due.currency)
@@ -136,7 +151,7 @@ export function feeSplitCaptions(
   }
 }
 
-/** Compact caption under Total Due. Null when Mess/OTAC are not billed. */
+/** Compact caption under Total Due. Null when Mess/Admin are not billed. */
 export function dueSplitCaption(
   s: Parameters<typeof studentDueSplit>[0],
   opts?: { native?: boolean },

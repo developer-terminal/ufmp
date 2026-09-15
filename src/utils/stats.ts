@@ -11,14 +11,14 @@ export function getFeeBreakdown(sourceStudents: Student[]): ChartDataPoint[] {
     return [
       { name: 'Academic', value: 0 },
       { name: 'Mess', value: 0 },
-      { name: 'OTAC', value: 0 },
+      { name: 'Admin', value: 0 },
     ]
   }
 
   return [
     { name: 'Academic', value: Math.round((totalAcademic / grand) * 100) },
     { name: 'Mess', value: Math.round((totalMess / grand) * 100) },
-    { name: 'OTAC', value: Math.round((totalOtac / grand) * 100) },
+    { name: 'Admin', value: Math.round((totalOtac / grand) * 100) },
   ]
 }
 
@@ -54,7 +54,7 @@ export function getDashboardStats(sourceStudents: Student[], adminCount = 1) {
 
 export function getStudentFeeProgress(st: Student): ChartDataPoint[] {
   return [
-    { name: 'Paid', value: st.paidFee },
+    { name: 'Received', value: st.paidFee },
     { name: 'Pending', value: st.pendingFee },
   ]
 }

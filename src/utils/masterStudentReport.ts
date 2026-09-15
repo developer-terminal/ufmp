@@ -1,7 +1,7 @@
 import type { PaymentHistoryItem, Student } from '@/types'
 import { convertToUsd } from '@/utils/currencyConversion'
 import { formatStudentAmount } from '@/utils/format'
-import { feeSplitUsd } from '@/utils/feeAddOns'
+import { feeSplitUsd, retainByLabel } from '@/utils/feeAddOns'
 
 export type MasterInstallment = {
   no: number
@@ -10,6 +10,21 @@ export type MasterInstallment = {
   mode: string
 }
 
+export const MASTER_REPORT_FEE_HEADERS = [
+  'Fixed Tuition Fee',
+  'Fixed Mess Fee',
+  'Fixed Admin Fee',
+  'Total Fixed Fees',
+  'Pending Tuition Fee',
+  'Pending Mess Fee',
+  'Pending Admin Fee',
+  'Total Pending Fees',
+  'Received Tuition Fee',
+  'Received Mess Fee',
+  'Received Admin Fee',
+  'Total Received Fees',
+] as const
+
 export type MasterStudentRow = {
   id: string
   name: string
@@ -17,19 +32,27 @@ export type MasterStudentRow = {
   university: string
   session: string
   feeType: 'Yearly' | 'Package'
+  hostelRoom: string
   installments: MasterInstallment[]
   installmentCount: number
-  fixedFeeUsd: number
-  pendingFeeUsd: number
-  paidFeeUsd: number
-  messDueUsd: number
-  messReceivedUsd: number
+  tuitionFixedUsd: number
+  messFixedUsd: number
+  adminFixedUsd: number
+  totalFixedUsd: number
+  tuitionPendingUsd: number
   messPendingUsd: number
-  otacDueUsd: number
-  otacReceivedUsd: number
-  otacPendingUsd: number
+  adminPendingUsd: number
+  totalPendingUsd: number
+  tuitionReceivedUsd: number
+  messReceivedUsd: number
+  adminReceivedUsd: number
+  totalReceivedUsd: number
   paymentMode: string
   retainBy: string
+}
+
+function usdPositive(n: number): number {
+  return Math.max(0, Number(n) || 0)
 }
 
 function isPackageFee(student: Pick<Student, 'packageType' | 'feeMode'>): boolean {
@@ -103,7 +126,7 @@ export function buildMasterStudentRows(students: Student[]): MasterStudentRow[] 
       const retainSeen = new Set<string>()
       const retainOffices: string[] = []
       for (const item of byNo.values()) {
-        const office = String(item.retainBy || '').trim()
+        const office = retainByLabel(String(item.retainBy || '').trim())
         if (!office) continue
         const key = office.toLowerCase()
         if (retainSeen.has(key)) continue
@@ -112,6 +135,15 @@ export function buildMasterStudentRows(students: Student[]): MasterStudentRow[] 
       }
 
       const split = feeSplitUsd(student)
+      const tuitionFixedUsd = usdPositive(split.tuitionDueUsd)
+      const messFixedUsd = usdPositive(split.messDueUsd)
+      const adminFixedUsd = usdPositive(split.otacDueUsd)
+      const tuitionPendingUsd = usdPositive(split.tuitionPendingUsd)
+      const messPendingUsd = usdPositive(split.messPendingUsd)
+      const adminPendingUsd = usdPositive(split.otacPendingUsd)
+      const tuitionReceivedUsd = usdPositive(split.tuitionReceivedUsd)
+      const messReceivedUsd = usdPositive(split.messReceivedUsd)
+      const adminReceivedUsd = usdPositive(split.otacReceivedUsd)
 
       return {
         id: student.id,
@@ -120,17 +152,21 @@ export function buildMasterStudentRows(students: Student[]): MasterStudentRow[] 
         university: student.university || 'Unknown',
         session: student.session || '—',
         feeType: studentFeeTypeLabel(student),
+        hostelRoom: String(student.hostelRoom || '').trim() || '—',
         installments,
         installmentCount: installments.length,
-        fixedFeeUsd: convertToUsd(Number(student.totalFee || 0), student.currency),
-        pendingFeeUsd: convertToUsd(Math.max(0, Number(student.pendingFee || 0)), student.currency),
-        paidFeeUsd: convertToUsd(Math.abs(Number(student.paidFee || 0)), student.currency),
-        messDueUsd: split.messDueUsd,
-        messReceivedUsd: split.messReceivedUsd,
-        messPendingUsd: Math.max(0, split.messPendingUsd),
-        otacDueUsd: split.otacDueUsd,
-        otacReceivedUsd: split.otacReceivedUsd,
-        otacPendingUsd: Math.max(0, split.otacPendingUsd),
+        tuitionFixedUsd,
+        messFixedUsd,
+        adminFixedUsd,
+        totalFixedUsd: tuitionFixedUsd + messFixedUsd + adminFixedUsd,
+        tuitionPendingUsd,
+        messPendingUsd,
+        adminPendingUsd,
+        totalPendingUsd: tuitionPendingUsd + messPendingUsd + adminPendingUsd,
+        tuitionReceivedUsd,
+        messReceivedUsd,
+        adminReceivedUsd,
+        totalReceivedUsd: tuitionReceivedUsd + messReceivedUsd + adminReceivedUsd,
         paymentMode: modes.join(', ') || '—',
         retainBy: retainOffices.join(', ') || '—',
       }
@@ -166,15 +202,8 @@ export function masterStudentHeaders(maxInst: number): string[] {
     'University',
     'Session',
     'Fee Type (Yearly/Package)',
-    'Fixed Fees',
-    'Pending Fees',
-    'Paid Fees',
-    'Mess Due',
-    'Mess Received',
-    'Mess Pending',
-    'OTAC Due',
-    'OTAC Received',
-    'OTAC Pending',
+    'Hostel Room',
+    ...MASTER_REPORT_FEE_HEADERS,
     'Payment Mode',
     'Retain By / Office',
     'Instalment Count',
@@ -199,15 +228,19 @@ export function masterStudentExportRow(row: MasterStudentRow, maxInst: number): 
     row.university,
     row.session,
     row.feeType,
-    formatStudentAmount(row.fixedFeeUsd, 'USD'),
-    formatStudentAmount(row.pendingFeeUsd, 'USD'),
-    formatStudentAmount(row.paidFeeUsd, 'USD'),
-    formatStudentAmount(row.messDueUsd, 'USD'),
-    formatStudentAmount(row.messReceivedUsd, 'USD'),
+    row.hostelRoom,
+    formatStudentAmount(row.tuitionFixedUsd, 'USD'),
+    formatStudentAmount(row.messFixedUsd, 'USD'),
+    formatStudentAmount(row.adminFixedUsd, 'USD'),
+    formatStudentAmount(row.totalFixedUsd, 'USD'),
+    formatStudentAmount(row.tuitionPendingUsd, 'USD'),
     formatStudentAmount(row.messPendingUsd, 'USD'),
-    formatStudentAmount(row.otacDueUsd, 'USD'),
-    formatStudentAmount(row.otacReceivedUsd, 'USD'),
-    formatStudentAmount(row.otacPendingUsd, 'USD'),
+    formatStudentAmount(row.adminPendingUsd, 'USD'),
+    formatStudentAmount(row.totalPendingUsd, 'USD'),
+    formatStudentAmount(row.tuitionReceivedUsd, 'USD'),
+    formatStudentAmount(row.messReceivedUsd, 'USD'),
+    formatStudentAmount(row.adminReceivedUsd, 'USD'),
+    formatStudentAmount(row.totalReceivedUsd, 'USD'),
     row.paymentMode,
     row.retainBy,
     row.installmentCount,

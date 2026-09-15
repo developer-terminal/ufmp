@@ -251,7 +251,7 @@ export function findComponentFeeColumns(header: unknown[]): {
     if (key === 'tuition') tuition.push(idx)
     else if (key === 'hostel' || key === 'hostel fee') hostel.push(idx)
     else if (key === 'mess' || key === 'mess charges' || key === 'mess fee' || key === 'mess charge') mess.push(idx)
-    else if (key === 'otac' || key === 'admin charge' || key === 'other charges') otac.push(idx)
+    else if (key === 'otac' || key === 'admin' || key === 'admin charge' || key === 'admin due' || key === 'other charges') otac.push(idx)
   })
   return {
     due: { tuition: tuition[0], hostel: hostel[0], mess: mess[0], otac: otac[0] },
@@ -270,6 +270,9 @@ export type NamedAddOnCols = {
   otacDue?: number
   otacReceived?: number
   otacPending?: number
+  tuitionDue?: number
+  tuitionReceived?: number
+  tuitionPending?: number
 }
 
 const NAMED_ADDON_ALIASES: Record<string, keyof NamedAddOnCols> = {
@@ -280,12 +283,15 @@ const NAMED_ADDON_ALIASES: Record<string, keyof NamedAddOnCols> = {
   'mess fee': 'messDue',
   'mess due': 'messDue',
   'mess charge': 'messDue',
+  'fixed mess fee': 'messDue',
   mess: 'messDue',
   'mess received': 'messReceived',
   'mess paid': 'messReceived',
   'mess rcvd': 'messReceived',
   'mess recd': 'messReceived',
+  'received mess fee': 'messReceived',
   'mess pending': 'messPending',
+  'pending mess fee': 'messPending',
   'otac opted in': 'otacOptedIn',
   'otac opt in': 'otacOptedIn',
   'otac opted': 'otacOptedIn',
@@ -301,6 +307,26 @@ const NAMED_ADDON_ALIASES: Record<string, keyof NamedAddOnCols> = {
   'otac paid': 'otacReceived',
   'otac rcvd': 'otacReceived',
   'otac pending': 'otacPending',
+  'admin opted in': 'otacOptedIn',
+  'admin opt in': 'otacOptedIn',
+  'admin opted': 'otacOptedIn',
+  admin: 'otacDue',
+  'admin due': 'otacDue',
+  'admin fee': 'otacDue',
+  'admin fixed': 'otacDue',
+  'fixed admin fee': 'otacDue',
+  'admin received': 'otacReceived',
+  'admin paid': 'otacReceived',
+  'admin rcvd': 'otacReceived',
+  'received admin fee': 'otacReceived',
+  'admin pending': 'otacPending',
+  'pending admin fee': 'otacPending',
+  'fixed tuition fee': 'tuitionDue',
+  'tuition due': 'tuitionDue',
+  'received tuition fee': 'tuitionReceived',
+  'tuition received': 'tuitionReceived',
+  'pending tuition fee': 'tuitionPending',
+  'tuition pending': 'tuitionPending',
 }
 
 export function findNamedAddOnColumns(header: unknown[]): NamedAddOnCols {
@@ -354,6 +380,9 @@ export function resolveRowAddOnComponents(opts: {
   else if (otacOptedIn === true && !(Number(otacDue) > 0)) otacDue = DEFAULT_OTAC_USD
   const messReceived = numberAt(row, namedCols.messReceived)
   const otacReceived = numberAt(row, namedCols.otacReceived)
+  const tuitionDueNamed = numberAt(row, namedCols.tuitionDue)
+  const tuitionReceived = numberAt(row, namedCols.tuitionReceived)
+  const tuitionPendingCell = numberAt(row, namedCols.tuitionPending)
   const messPendingCell = numberAt(row, namedCols.messPending)
   const otacPendingCell = numberAt(row, namedCols.otacPending)
   const addonUpdate = (
@@ -365,35 +394,42 @@ export function resolveRowAddOnComponents(opts: {
     || otacReceived != null
     || messPendingCell != null
     || otacPendingCell != null
+    || tuitionDueNamed != null
+    || tuitionReceived != null
+    || tuitionPendingCell != null
   )
+
+  const academicFee = opts.academicFee ?? tuitionDueNamed
 
   let components: ResolvedAddOnComponents
   if (componentCols.hasPaidSplit) {
     components = composeFromSheetComponents({
-      tuitionDue: numberAt(row, componentCols.due.tuition),
+      tuitionDue: numberAt(row, componentCols.due.tuition) ?? tuitionDueNamed ?? academicFee,
       hostelDue: numberAt(row, componentCols.due.hostel),
       messDue,
       otacDue,
-      tuitionPaid: numberAt(row, componentCols.paid.tuition),
+      tuitionPaid: numberAt(row, componentCols.paid.tuition) ?? tuitionReceived,
       hostelPaid: numberAt(row, componentCols.paid.hostel),
       messPaid: messOptedIn === false ? 0 : numberAt(row, componentCols.paid.mess),
       otacPaid: otacOptedIn === false ? 0 : numberAt(row, componentCols.paid.otac),
       totalReceived: opts.received,
       sheetPending: opts.sheetPending,
     })
-  } else if (messReceived != null || otacReceived != null) {
+  } else if (messReceived != null || otacReceived != null || tuitionReceived != null) {
     const messDueAmt = messDue ?? 0
     const otacDueAmt = otacDue ?? 0
     const messPaid = messReceived ?? 0
     const otacPaid = otacReceived ?? 0
+    const tuitionPaid = tuitionReceived ?? Math.max(0, opts.received - messPaid - otacPaid)
+    const receivedTotal = Number(opts.received) > 0 ? opts.received : tuitionPaid + messPaid + otacPaid
     components = composeFromSheetComponents({
-      tuitionDue: inferTuitionDue(opts.fixed, opts.academicFee, messDueAmt, otacDueAmt),
+      tuitionDue: inferTuitionDue(opts.fixed, academicFee, messDueAmt, otacDueAmt),
       messDue: messDueAmt,
       otacDue: otacDueAmt,
-      tuitionPaid: Math.max(0, opts.received - messPaid - otacPaid),
+      tuitionPaid,
       messPaid,
       otacPaid,
-      totalReceived: opts.received,
+      totalReceived: receivedTotal,
       sheetPending: opts.sheetPending,
     })
   } else {
@@ -401,7 +437,7 @@ export function resolveRowAddOnComponents(opts: {
       fixed: opts.fixed,
       received: opts.received,
       sheetPending: opts.sheetPending,
-      academicFee: opts.academicFee ?? (componentCols.hasDueSplit ? numberAt(row, componentCols.due.tuition) : undefined),
+      academicFee: academicFee ?? (componentCols.hasDueSplit ? numberAt(row, componentCols.due.tuition) : undefined),
       messCharges: messDue,
       otac: otacDue,
       yearOfStudy: opts.yearOfStudy,
@@ -721,9 +757,9 @@ export function validateSpreadsheetRows(
     const fees = { fixed: components.fixed, received: components.received, pending: components.pending }
     const rowWarnings: string[] = []
     if (components.sheetPaidSplit) {
-      rowWarnings.push(`Tuition/Mess/OTAC split taken from sheet (Due ${components.fixed}, Paid ${components.received})`)
+      rowWarnings.push(`Tuition/Mess/Admin split taken from sheet (Due ${components.fixed}, Received ${components.received})`)
     } else if (components.foldedAddOns) {
-      rowWarnings.push(`Mess/OTAC folded into Total Due (${fixed} → ${components.fixed})`)
+      rowWarnings.push(`Mess/Admin folded into Total Due (${fixed} → ${components.fixed})`)
     } else if (resolved.usedSheetPending && fees.pending !== calculatedPending) {
       rowWarnings.push(`Pending ${fees.pending} kept from sheet (Fixed-Received is ${calculatedPending})`)
     }

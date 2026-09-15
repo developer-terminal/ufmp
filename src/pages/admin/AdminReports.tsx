@@ -169,7 +169,7 @@ const REPORT_CARDS: Array<{
   {
     id: 'master-student-data',
     title: 'Master Student Data',
-    description: 'University-wise and session-wide student fee ledger: installments, conversion rate, mode, fixed / pending / paid. Export CSV.',
+    description: 'University-wise and session-wide student fee ledger: hostel room, tuition/mess/admin fixed · pending · received, installments. Export Excel/CSV.',
     icon: Database,
   },
 ]
@@ -229,7 +229,7 @@ function opLabel(op: CompareOp) {
 
 function compareFieldLabel(field: CompareField): string {
   if (field === 'pendingFee') return 'Pending Fee'
-  if (field === 'paidFee') return 'Paid / Received Fee'
+  if (field === 'paidFee') return 'Received Fee'
   return 'Total Due Fee'
 }
 
@@ -702,7 +702,7 @@ export default function AdminReports() {
       ['Report Summary'],
       ['Matching Students', comparisonSummary.totalCount],
       ['Pending Amount', formatUsdExportWithCount(comparisonSummary.pendingAmountUsd, comparisonSummary.pendingCount)],
-      ['Collected Amount', formatUsdExportWithCount(comparisonSummary.collectedAmountUsd, comparisonSummary.paidCount)],
+      ['Received Amount', formatUsdExportWithCount(comparisonSummary.collectedAmountUsd, comparisonSummary.paidCount)],
       ['Filter', `${compareFieldLabel(compareField)} ${opLabel(compareOp).toLowerCase()} ${compareAmount || '0'}`],
       ['Session', compareReportSession === 'all' ? 'All Sessions' : compareReportSession],
       ['Study', compareReportYear === 'all' ? 'All Years' : formatStudyYearLabel(Number(compareReportYear))],
@@ -865,7 +865,7 @@ export default function AdminReports() {
             'One Time',
             'Total',
             'Mess Pending',
-            'OTAC Pending',
+            'Admin Pending',
           ],
           transformRow: (row: (typeof pendingRows)[number]) => [
             row.university,
@@ -880,7 +880,7 @@ export default function AdminReports() {
       case 'university-fees':
         return {
           filename: 'university-wise-fees',
-          headers: ['Universities Names', 'Session', 'Total Due Fee', 'Received Amount', 'Pending Amount', 'Mess Due', 'Mess Received', 'Mess Pending', 'OTAC Due', 'OTAC Received', 'OTAC Pending'],
+          headers: ['Universities Names', 'Session', 'Total Due Fee', 'Received Amount', 'Pending Amount', 'Mess Due', 'Mess Received', 'Mess Pending', 'Admin Due', 'Admin Received', 'Admin Pending'],
           transformRow: (row: (typeof universityFeeRows)[number]) => [
             row.university,
             row.session,
@@ -903,11 +903,11 @@ export default function AdminReports() {
             'Session',
             'Study',
             'Pending Amount',
-            'Collected Amount',
+            'Received Amount',
             'Mess Received',
             'Mess Pending',
-            'OTAC Received',
-            'OTAC Pending',
+            'Admin Received',
+            'Admin Pending',
           ],
           transformRow: (row: (typeof comparisonRows)[number]) => [
             row.university,
@@ -952,9 +952,9 @@ export default function AdminReports() {
             'University',
             'Session',
             'Year',
-            'Total Paid (USD)',
+            'Total Received (USD)',
             'Mess Received (USD)',
-            'OTAC Received (USD)',
+            'Admin Received (USD)',
             'Passout Date',
             'Reason',
             'Marked By',
@@ -1130,14 +1130,14 @@ export default function AdminReports() {
                   <div className="sm:col-span-2 lg:col-span-3 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground space-y-1">
                     <p><span className="font-medium text-foreground">Session</span> — All Sessions sums every session per university; a specific session shows that session only</p>
                     <p><span className="font-medium text-foreground">Total Due Fee</span> — USD due amount with total student count below</p>
-                    <p><span className="font-medium text-foreground">Recived Amount</span> — USD received amount with paid student count below</p>
+                    <p><span className="font-medium text-foreground">Received Amount</span> — USD received amount with received student count below</p>
                     <p><span className="font-medium text-foreground">Pending Amount</span> — USD pending amount with pending student count below</p>
                   </div>
                 )}
 
                 {selectedReport === 'received-details' && (
                   <div className="sm:col-span-2 lg:col-span-3 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground space-y-1">
-                    <p>Each mode cell shows <span className="font-medium text-foreground">student count | amount paid</span> from admin installment entries.</p>
+                    <p>Each mode cell shows <span className="font-medium text-foreground">student count | amount received</span> from admin installment entries.</p>
                     <p>Direct - U / Direct - I / Other amounts shown in USD · Direct - E = EURO</p>
                   </div>
                 )}
@@ -1164,7 +1164,8 @@ export default function AdminReports() {
                       Extra columns expand automatically up to the last instalment in this result set.
                     </p>
                     <p>
-                      <span className="font-medium text-foreground">Fixed / Pending / Paid</span> are the current updated fee totals (USD).
+                      After <span className="font-medium text-foreground">Hostel Room</span>, fee columns are
+                      Fixed Tuition / Mess / Admin + Total, then Pending, then Received (USD).
                       <span className="font-medium text-foreground"> Payment Mode</span> and{' '}
                       <span className="font-medium text-foreground">Retain By / Office</span> list distinct values from instalments.
                     </p>
@@ -1179,7 +1180,7 @@ export default function AdminReports() {
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="pendingFee">Pending Fee</SelectItem>
-                          <SelectItem value="paidFee">Paid / Received Fee</SelectItem>
+                          <SelectItem value="paidFee">Received Fee</SelectItem>
                           <SelectItem value="totalFee">Total Due Fee</SelectItem>
                         </SelectContent>
                       </Select>
@@ -1240,7 +1241,7 @@ export default function AdminReports() {
               </Card>
               <Card>
                 <CardContent className="p-4">
-                  <p className={cn('text-xs uppercase tracking-wider font-medium', FEE_COLOR.received)}>Collected Amount</p>
+                  <p className={cn('text-xs uppercase tracking-wider font-medium', FEE_COLOR.received)}>Received Amount</p>
                   <ReportAmountCell
                     usd={comparisonSummary.collectedAmountUsd}
                     count={comparisonSummary.paidCount}
@@ -1316,9 +1317,9 @@ export default function AdminReports() {
                             <TableHead className={FEE_COLOR.total}>Mess Due</TableHead>
                             <TableHead className={FEE_COLOR.received}>Mess Received</TableHead>
                             <TableHead className={FEE_COLOR.pending}>Mess Pending</TableHead>
-                            <TableHead className={FEE_COLOR.total}>OTAC Due</TableHead>
-                            <TableHead className={FEE_COLOR.received}>OTAC Received</TableHead>
-                            <TableHead className={FEE_COLOR.pending}>OTAC Pending</TableHead>
+                            <TableHead className={FEE_COLOR.total}>Admin Due</TableHead>
+                            <TableHead className={FEE_COLOR.received}>Admin Received</TableHead>
+                            <TableHead className={FEE_COLOR.pending}>Admin Pending</TableHead>
                           </TableRow>
                         )}
                         {selectedReport === 'pending-university' && (
@@ -1348,7 +1349,7 @@ export default function AdminReports() {
                               </div>
                             </TableHead>
                             <TableHead className={FEE_COLOR.pending}>Mess Pending</TableHead>
-                            <TableHead className={FEE_COLOR.pending}>OTAC Pending</TableHead>
+                            <TableHead className={FEE_COLOR.pending}>Admin Pending</TableHead>
                           </TableRow>
                         )}
                         {selectedReport === 'university-comparison' && (
@@ -1357,7 +1358,7 @@ export default function AdminReports() {
                             <TableHead className="font-semibold text-slate-700 dark:text-slate-300">Session</TableHead>
                             <TableHead className="font-semibold text-slate-700 dark:text-slate-300 text-center">Study</TableHead>
                             <TableHead className={cn('font-semibold text-center', FEE_COLOR.pending)}>Pending Amount</TableHead>
-                            <TableHead className={cn('font-semibold', FEE_COLOR.received)}>Collected Amount</TableHead>
+                            <TableHead className={cn('font-semibold', FEE_COLOR.received)}>Received Amount</TableHead>
                           </TableRow>
                         )}
                         {selectedReport === 'received-details' && (

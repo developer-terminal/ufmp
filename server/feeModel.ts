@@ -462,7 +462,7 @@ export function validateFeeAmounts(
     return { ok: false, status: 400, error: 'Total fee cannot be negative', code: 'INVALID_TOTAL_FEE' }
   }
   if (totals.received < 0) {
-    return { ok: false, status: 400, error: 'Paid fee cannot be negative', code: 'INVALID_PAID_FEE' }
+    return { ok: false, status: 400, error: 'Received fee cannot be negative', code: 'INVALID_PAID_FEE' }
   }
 
   for (const inst of installments) {

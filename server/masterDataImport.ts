@@ -260,8 +260,8 @@ function parseYearFees(map: Map<string, number>, row: unknown[]): YearFeeRow[] {
     const tuitionReceived = parseNumber(pick(map, row, `${prefix} tuition received`, `year ${year} tuition received`))
     const messFixed = parseNumber(pick(map, row, `${prefix} mess fixed`, `${prefix} mess charges`, `year ${year} mess fixed`))
     const messReceived = parseNumber(pick(map, row, `${prefix} mess received`, `year ${year} mess received`))
-    const otacFixed = parseNumber(pick(map, row, `${prefix} otac fixed`, `${prefix} otac`, `year ${year} otac fixed`))
-    const otacReceived = parseNumber(pick(map, row, `${prefix} otac received`, `year ${year} otac received`))
+    const otacFixed = parseNumber(pick(map, row, `${prefix} admin fixed`, `${prefix} otac fixed`, `${prefix} admin`, `${prefix} otac`, `year ${year} admin fixed`, `year ${year} otac fixed`))
+    const otacReceived = parseNumber(pick(map, row, `${prefix} admin received`, `${prefix} otac received`, `year ${year} admin received`, `year ${year} otac received`))
     const combinedFixed = parseNumber(pick(map, row, `${prefix} combined fixed`, `year ${year} combined fixed`))
     const combinedReceived = parseNumber(pick(map, row, `${prefix} combined received`, `year ${year} combined received`))
 
@@ -525,9 +525,43 @@ export function parseMasterRows(
       continue
     }
 
-    const fixedCell = parseNumber(pick(map, row, 'fixed', 'fixed fee', 'total fee', 'academic fee', 'tuition fee'))
-    const receivedCell = parseNumber(pick(map, row, 'received', 'paid', 'paid fee', 'amount received', 'total rcvd', 'total received'))
-    const pendingCell = parseNumber(pick(map, row, 'pending', 'pending fee', 'due amount', 'pending ($)', 'pending $'))
+    const fixedCell = parseNumber(pick(
+      map,
+      row,
+      'total of all these fixed fees',
+      'total fixed fees',
+      'total fixed fee',
+      'fixed',
+      'fixed fee',
+      'total fee',
+      'academic fee',
+      'tuition fee',
+    ))
+    const receivedCell = parseNumber(pick(
+      map,
+      row,
+      'total of all these received fees',
+      'total received fees',
+      'total received fee',
+      'received',
+      'paid',
+      'paid fee',
+      'amount received',
+      'total rcvd',
+      'total received',
+    ))
+    const pendingCell = parseNumber(pick(
+      map,
+      row,
+      'total of all these pending fees',
+      'total pending fees',
+      'total pending fee',
+      'pending',
+      'pending fee',
+      'due amount',
+      'pending ($)',
+      'pending $',
+    ))
     if ('error' in fixedCell) {
       invalidRows.push({ excelRow, studentName: name, sdmId, reason: `Invalid Fixed: ${fixedCell.error}` })
       continue
@@ -552,7 +586,15 @@ export function parseMasterRows(
       continue
     }
 
-    const academicCell = parseNumber(pick(map, row, 'academic fee', 'tuition fee', 'tuition'))
+    const academicCell = parseNumber(pick(
+      map,
+      row,
+      'fixed tuition fee',
+      'academic fee',
+      'tuition fee',
+      'tuition due',
+      'tuition',
+    ))
     if ('error' in academicCell) {
       invalidRows.push({ excelRow, studentName: name, sdmId, reason: 'Invalid academic/tuition fee number' })
       continue
@@ -574,11 +616,11 @@ export function parseMasterRows(
     const fees = { fixed: components.fixed, received: components.received, pending: components.pending }
     const rowWarnings: string[] = []
     if (components.sheetPaidSplit) {
-      rowWarnings.push(`Tuition/Mess/OTAC split taken from sheet (Due ${components.fixed}, Paid ${components.received})`)
+      rowWarnings.push(`Tuition/Mess/Admin split taken from sheet (Due ${components.fixed}, Received ${components.received})`)
     } else if (addonUpdate) {
-      rowWarnings.push(`Mess/OTAC updated from sheet (Due ${components.fixed}, Paid ${components.received})`)
+      rowWarnings.push(`Mess/Admin updated from sheet (Due ${components.fixed}, Received ${components.received})`)
     } else if (components.foldedAddOns) {
-      rowWarnings.push(`Mess/OTAC folded into Total Due (${tuitionFixed} → ${components.fixed})`)
+      rowWarnings.push(`Mess/Admin folded into Total Due (${tuitionFixed} → ${components.fixed})`)
     } else if (resolved.usedSheetPending && fees.pending !== calculatedPending) {
       rowWarnings.push(`Pending ${fees.pending} kept from sheet (Fixed-Received is ${calculatedPending})`)
     }

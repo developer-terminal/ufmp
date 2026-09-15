@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge'
 type DisplayStatus = PaymentStatus | 'none'
 
 const statusMap: Record<DisplayStatus, { label: string; variant: 'paid' | 'pending' | 'partial' | 'overdue' | 'secondary' }> = {
-  paid: { label: 'Paid', variant: 'paid' },
+  paid: { label: 'Received', variant: 'paid' },
   pending: { label: 'Pending', variant: 'pending' },
   partial: { label: 'Partial', variant: 'partial' },
   overdue: { label: 'Pending', variant: 'pending' },

@@ -112,7 +112,7 @@ export default function UniversityStudents() {
         {([
           { key: 'all', label: 'All', icon: Users, count: counts.all },
           { key: 'pending', label: 'Pending', icon: Clock, count: counts.pending },
-          { key: 'paid', label: 'Paid', icon: CheckCircle2, count: counts.paid },
+          { key: 'paid', label: 'Received', icon: CheckCircle2, count: counts.paid },
           { key: 'excess', label: 'Excess', icon: AlertOctagon, count: counts.excess },
         ] as const).map((f) => (
           <Button
@@ -152,7 +152,7 @@ export default function UniversityStudents() {
                     <TableHead>Session</TableHead>
                     <TableHead>Year</TableHead>
                     <TableHead className="text-right">Fixed</TableHead>
-                    <TableHead className="text-right">Paid</TableHead>
+                    <TableHead className="text-right">Received</TableHead>
                     <TableHead className="text-right">Pending</TableHead>
                     <TableHead className="text-right">Excess</TableHead>
                     <TableHead>Status</TableHead>

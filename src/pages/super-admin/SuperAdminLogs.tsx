@@ -296,7 +296,7 @@ export default function SuperAdminLogs() {
                     <TableHead>Timestamp</TableHead>
                     <TableHead>Student</TableHead>
                     <TableHead>Admin</TableHead>
-                    <TableHead>Paid Δ</TableHead>
+                    <TableHead>Received Δ</TableHead>
                     <TableHead>Pending Δ</TableHead>
                     <TableHead>Total Δ</TableHead>
                   </TableRow>

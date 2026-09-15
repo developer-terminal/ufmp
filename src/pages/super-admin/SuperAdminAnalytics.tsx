@@ -50,7 +50,7 @@ export default function SuperAdminAnalytics() {
   const feeBreakdownData = [
     { name: 'Tuition Fee', value: Math.max(0, stats.academic.USD || 0) },
     { name: 'Mess Fee', value: Math.max(0, stats.mess.USD || 0) },
-    { name: 'OTAC', value: Math.max(0, stats.otac.USD || 0) },
+    { name: 'Admin', value: Math.max(0, stats.otac.USD || 0) },
   ]
 
   const collectionTrend = sessionWiseData.map((row) => ({
@@ -100,7 +100,7 @@ export default function SuperAdminAnalytics() {
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All</SelectItem>
-                  <SelectItem value="paid">Paid</SelectItem>
+                  <SelectItem value="paid">Received</SelectItem>
                   <SelectItem value="pending">Pending</SelectItem>
                 </SelectContent>
               </Select>
@@ -144,7 +144,7 @@ export default function SuperAdminAnalytics() {
             <PieChartCard title="Fee Type Distribution" data={feeBreakdownData} onCardClick={() => navigate('/super-admin/reports')} className="cursor-pointer transition-shadow hover:shadow-md" />
           </div>
           <LineChartCard title="Payment Trends" data={collectionTrend} lines={[
-            { key: 'paid', color: '#10b981', name: 'Paid' },
+            { key: 'paid', color: '#10b981', name: 'Received' },
             { key: 'pending', color: '#f59e0b', name: 'Pending' },
           ]} onCardClick={() => navigate('/super-admin/reports')} className="cursor-pointer transition-shadow hover:shadow-md" />
         </TabsContent>

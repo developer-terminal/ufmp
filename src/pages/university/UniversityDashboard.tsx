@@ -118,7 +118,7 @@ export default function UniversityDashboard() {
         />
         <StatCard title="Pending Students" value={String(stats.pendingCount)} icon={Clock} variant="danger" />
         <StatCard
-          title="Collected (Paid)"
+          title="Received"
           value={collectedCard.exact}
           breakdown={collectedCard.breakdown}
           icon={Wallet}
@@ -143,7 +143,7 @@ export default function UniversityDashboard() {
         />
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Paid students (Received &gt; 0)</CardDescription>
+            <CardDescription>Received students (Received &gt; 0)</CardDescription>
             <CardTitle className="text-xl text-emerald-700">{stats.paidCount}</CardTitle>
           </CardHeader>
         </Card>
@@ -192,7 +192,7 @@ export default function UniversityDashboard() {
                   <TableHead>Session</TableHead>
                   <TableHead>Year</TableHead>
                   <TableHead className="text-right">Fixed</TableHead>
-                  <TableHead className="text-right">Paid</TableHead>
+                  <TableHead className="text-right">Received</TableHead>
                   <TableHead className="text-right">Pending</TableHead>
                   <TableHead className="text-right">Excess</TableHead>
                   <TableHead className="w-16" />

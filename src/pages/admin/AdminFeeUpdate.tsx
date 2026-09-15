@@ -30,6 +30,8 @@ import {
   DEFAULT_MESS_USD,
   DEFAULT_OTAC_USD,
   addOnDue,
+  appliedToLabel,
+  retainByLabel,
   composeTotalDue,
   normalizeAppliedTo,
   type FeeAppliedTo,
@@ -41,8 +43,8 @@ const REMITTANCE_MODES = new Set(['Quick', 'Meduhub', 'Other'])
 const UNIVERSITY_DIRECT_MODES = new Set(['Direct-U', 'Direct-I', 'Direct-E'])
 
 function retainByForMode(mode: string): string {
-  if (UNIVERSITY_DIRECT_MODES.has(mode)) return 'Directly Paid in University'
-  return 'Directly Paid for Remittance'
+  if (UNIVERSITY_DIRECT_MODES.has(mode)) return 'Directly Received in University'
+  return 'Directly Received for Remittance'
 }
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -171,7 +173,7 @@ export default function AdminFeeUpdate() {
       }
       setInstMode(inst.mode || 'Quick')
       const mode = inst.mode || 'Quick'
-      setInstRetainBy(inst.retainBy || retainByForMode(mode))
+      setInstRetainBy(retainByLabel(inst.retainBy) || retainByForMode(mode))
       setInstOtherDetail(inst.otherDetail || '')
       setInstOtherReference(inst.otherReference || '')
       setInstUniversityName(inst.universityName || '')
@@ -680,7 +682,7 @@ export default function AdminFeeUpdate() {
                 <CardDescription>
                   {canEditTotals
                     ? 'Pending is always Total Due − Received. Overpayment yields a negative Pending (credit).'
-                    : 'These amounts are the current fee status. Change Mess/OTAC or add installments below — Super Admin must approve any edit to Currency, Payment Status, Total Due, Received, or Pending.'}
+                    : 'These amounts are the current fee status. Change Mess/Admin or add installments below — Super Admin must approve any edit to Currency, Payment Status, Total Due, Received, or Pending.'}
                 </CardDescription>
               </div>
               {role !== 'super-admin' && (
@@ -739,7 +741,7 @@ export default function AdminFeeUpdate() {
                 >
                   <SelectTrigger className={!canEditTotals ? 'bg-muted' : undefined}><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="paid">Paid</SelectItem>
+                    <SelectItem value="paid">Received</SelectItem>
                     <SelectItem value="pending">Pending</SelectItem>
                     <SelectItem value="partial">Partial</SelectItem>
                   </SelectContent>
@@ -814,7 +816,7 @@ export default function AdminFeeUpdate() {
                 </p>
               </div>
               <div className="space-y-3 sm:col-span-2 border rounded-md p-3">
-                <p className="text-sm font-medium">Mess and OTAC (admin charge)</p>
+                <p className="text-sm font-medium">Mess and Admin</p>
                 <p className="text-[11px] text-muted-foreground">Default $1,500 each. Turn on to include in Total Due. Amounts can be changed.</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="flex items-center gap-2 text-sm">
@@ -830,7 +832,7 @@ export default function AdminFeeUpdate() {
                   />
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={otacOptedIn} onChange={(e) => setOtacOptedIn(e.target.checked)} />
-                    OTAC
+                    Admin
                   </label>
                   <Input
                     type="number"
@@ -903,7 +905,7 @@ export default function AdminFeeUpdate() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label>Paid Amount ({studentCurrency === 'INR' ? '₹' : studentCurrency === 'RUB' ? '₽' : '$'})</Label>
+                  <Label>Received Amount ({studentCurrency === 'INR' ? '₹' : studentCurrency === 'RUB' ? '₽' : '$'})</Label>
                   <div className="flex gap-2">
                     <Input
                       type="text"
@@ -943,7 +945,7 @@ export default function AdminFeeUpdate() {
                     <SelectContent>
                       <SelectItem value="tuition">Tuition</SelectItem>
                       <SelectItem value="mess">Mess</SelectItem>
-                      <SelectItem value="otac">OTAC</SelectItem>
+                      <SelectItem value="otac">Admin</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -1132,10 +1134,10 @@ export default function AdminFeeUpdate() {
                                 <div className="text-[10px] text-muted-foreground">{formatUSD(usd)}</div>
                               )}
                             </TableCell>
-                            <TableCell className="capitalize">{normalizeAppliedTo(h.appliedTo)}</TableCell>
+                            <TableCell>{appliedToLabel(h.appliedTo)}</TableCell>
                             <TableCell>
                               <div className="font-medium">{displayText(h.mode)}</div>
-                              <div className="text-[10px] text-muted-foreground truncate max-w-[140px]">{displayText(h.retainBy)}</div>
+                              <div className="text-[10px] text-muted-foreground truncate max-w-[140px]">{displayText(retainByLabel(h.retainBy) || h.retainBy)}</div>
                               {h.universityName && (
                                 <div className="text-[10px] text-muted-foreground truncate max-w-[140px]">{h.universityName}</div>
                               )}
@@ -1214,7 +1216,7 @@ export default function AdminFeeUpdate() {
           <DialogHeader>
             <DialogTitle>Request fee totals change</DialogTitle>
             <DialogDescription>
-              Super Admin must approve before Currency, Payment Status, Total Due, Received, or Pending can be edited. Mess, OTAC, and installments do not need approval.
+              Super Admin must approve before Currency, Payment Status, Total Due, Received, or Pending can be edited. Mess, Admin, and installments do not need approval.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">

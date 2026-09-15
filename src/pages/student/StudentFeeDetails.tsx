@@ -67,7 +67,7 @@ export default function StudentFeeDetails() {
       {(student.messOptedIn || student.otacOptedIn || (student.messCharges || 0) > 0 || (student.otac || 0) > 0) && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Mess and OTAC</CardTitle>
+            <CardTitle className="text-base">Mess and Admin</CardTitle>
             <CardDescription>Add-on fees included in your total due.</CardDescription>
           </CardHeader>
           <CardContent className="p-0 overflow-x-auto">
@@ -76,7 +76,7 @@ export default function StudentFeeDetails() {
                 <TableRow>
                   <TableHead>Component</TableHead>
                   <TableHead className="text-right">Due</TableHead>
-                  <TableHead className="text-right">Paid</TableHead>
+                  <TableHead className="text-right">Received</TableHead>
                   <TableHead className="text-right">Pending</TableHead>
                 </TableRow>
               </TableHeader>
@@ -88,7 +88,7 @@ export default function StudentFeeDetails() {
                   <TableCell className="text-right text-red-600">{formatStudentAmount(student.messPending || 0, currency)}</TableCell>
                 </TableRow>
                 <TableRow>
-                  <TableCell>OTAC</TableCell>
+                  <TableCell>Admin</TableCell>
                   <TableCell className="text-right">{formatStudentAmount(student.otac || 0, currency)}</TableCell>
                   <TableCell className="text-right text-emerald-600">{formatStudentAmount(student.otacReceived || 0, currency)}</TableCell>
                   <TableCell className="text-right text-red-600">{formatStudentAmount(student.otacPending || 0, currency)}</TableCell>

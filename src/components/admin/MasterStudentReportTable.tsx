@@ -28,6 +28,14 @@ function InstallmentCell({ item }: { item?: MasterInstallment }) {
   )
 }
 
+function UsdCell({ value, className }: { value: number; className?: string }) {
+  return (
+    <TableCell className={cn('whitespace-nowrap font-mono text-sm', className)}>
+      {formatStudentAmount(value, 'USD')}
+    </TableCell>
+  )
+}
+
 export function MasterStudentReportTable({ rows, maxInstallments }: Props) {
   const instCols = Math.max(0, maxInstallments)
 
@@ -40,15 +48,19 @@ export function MasterStudentReportTable({ rows, maxInstallments }: Props) {
           <TableHead className="min-w-[9rem]">University</TableHead>
           <TableHead className="min-w-[7rem]">Session</TableHead>
           <TableHead className="min-w-[8rem]">Fee Type (Yearly/Package)</TableHead>
-          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.total)}>Fixed Fees</TableHead>
-          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.pending)}>Pending Fees</TableHead>
-          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.received)}>Paid Fees</TableHead>
-          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.total)}>Mess Due</TableHead>
-          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.received)}>Mess Received</TableHead>
-          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.pending)}>Mess Pending</TableHead>
-          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.total)}>OTAC Due</TableHead>
-          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.received)}>OTAC Received</TableHead>
-          <TableHead className={cn('min-w-[7rem]', FEE_COLOR.pending)}>OTAC Pending</TableHead>
+          <TableHead className="min-w-[7rem]">Hostel Room</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.total)}>Fixed Tuition Fee</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.total)}>Fixed Mess Fee</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.total)}>Fixed Admin Fee</TableHead>
+          <TableHead className={cn('min-w-[8rem] font-semibold', FEE_COLOR.total)}>Total Fixed Fees</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.pending)}>Pending Tuition Fee</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.pending)}>Pending Mess Fee</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.pending)}>Pending Admin Fee</TableHead>
+          <TableHead className={cn('min-w-[8rem] font-semibold', FEE_COLOR.pending)}>Total Pending Fees</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.received)}>Received Tuition Fee</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.received)}>Received Mess Fee</TableHead>
+          <TableHead className={cn('min-w-[8rem]', FEE_COLOR.received)}>Received Admin Fee</TableHead>
+          <TableHead className={cn('min-w-[8rem] font-semibold', FEE_COLOR.received)}>Total Received Fees</TableHead>
           <TableHead className="min-w-[8rem]">Payment Mode</TableHead>
           <TableHead className="min-w-[12rem]">Retain By / Office</TableHead>
           {Array.from({ length: instCols }, (_, index) => (
@@ -75,33 +87,19 @@ export function MasterStudentReportTable({ rows, maxInstallments }: Props) {
             </TableCell>
             <TableCell className="whitespace-nowrap text-muted-foreground">{row.session}</TableCell>
             <TableCell className="whitespace-nowrap">{row.feeType}</TableCell>
-            <TableCell className="whitespace-nowrap font-mono text-sm">
-              {formatStudentAmount(row.fixedFeeUsd, 'USD')}
-            </TableCell>
-            <TableCell className={cn('whitespace-nowrap font-mono text-sm', FEE_COLOR.pending)}>
-              {formatStudentAmount(row.pendingFeeUsd, 'USD')}
-            </TableCell>
-            <TableCell className={cn('whitespace-nowrap font-mono text-sm', FEE_COLOR.received)}>
-              {formatStudentAmount(row.paidFeeUsd, 'USD')}
-            </TableCell>
-            <TableCell className="whitespace-nowrap font-mono text-sm">
-              {formatStudentAmount(row.messDueUsd, 'USD')}
-            </TableCell>
-            <TableCell className={cn('whitespace-nowrap font-mono text-sm', FEE_COLOR.received)}>
-              {formatStudentAmount(row.messReceivedUsd, 'USD')}
-            </TableCell>
-            <TableCell className={cn('whitespace-nowrap font-mono text-sm', FEE_COLOR.pending)}>
-              {formatStudentAmount(row.messPendingUsd, 'USD')}
-            </TableCell>
-            <TableCell className="whitespace-nowrap font-mono text-sm">
-              {formatStudentAmount(row.otacDueUsd, 'USD')}
-            </TableCell>
-            <TableCell className={cn('whitespace-nowrap font-mono text-sm', FEE_COLOR.received)}>
-              {formatStudentAmount(row.otacReceivedUsd, 'USD')}
-            </TableCell>
-            <TableCell className={cn('whitespace-nowrap font-mono text-sm', FEE_COLOR.pending)}>
-              {formatStudentAmount(row.otacPendingUsd, 'USD')}
-            </TableCell>
+            <TableCell className="whitespace-nowrap">{row.hostelRoom}</TableCell>
+            <UsdCell value={row.tuitionFixedUsd} className={FEE_COLOR.total} />
+            <UsdCell value={row.messFixedUsd} className={FEE_COLOR.total} />
+            <UsdCell value={row.adminFixedUsd} className={FEE_COLOR.total} />
+            <UsdCell value={row.totalFixedUsd} className={cn('font-semibold', FEE_COLOR.total)} />
+            <UsdCell value={row.tuitionPendingUsd} className={FEE_COLOR.pending} />
+            <UsdCell value={row.messPendingUsd} className={FEE_COLOR.pending} />
+            <UsdCell value={row.adminPendingUsd} className={FEE_COLOR.pending} />
+            <UsdCell value={row.totalPendingUsd} className={cn('font-semibold', FEE_COLOR.pending)} />
+            <UsdCell value={row.tuitionReceivedUsd} className={FEE_COLOR.received} />
+            <UsdCell value={row.messReceivedUsd} className={FEE_COLOR.received} />
+            <UsdCell value={row.adminReceivedUsd} className={FEE_COLOR.received} />
+            <UsdCell value={row.totalReceivedUsd} className={cn('font-semibold', FEE_COLOR.received)} />
             <TableCell className="text-xs max-w-[12rem]" title={row.paymentMode}>
               {row.paymentMode}
             </TableCell>

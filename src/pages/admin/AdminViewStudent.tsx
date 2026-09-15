@@ -48,6 +48,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Student, YearFeeRecord } from '@/types'
+import { appliedToLabel, retainByLabel } from '@/utils/feeAddOns'
 
 function fmtFee(v: number | undefined | null, allowNegative = false): string {
   if (v === undefined || v === null) return '—'
@@ -488,7 +489,7 @@ export default function AdminViewStudent() {
               <div className="space-y-1">
                 <div className="flex justify-between text-xs font-medium">
                   <span>Fee Progress</span>
-                  <span className="text-primary font-bold">{paidPercentage}% Paid</span>
+                  <span className="text-primary font-bold">{paidPercentage}% Received</span>
                 </div>
                 <div className="h-2 w-full bg-secondary rounded-full overflow-hidden">
                   <div className="h-full bg-primary" style={{ width: `${Math.max(0, paidPercentage)}%` }} />
@@ -594,7 +595,7 @@ export default function AdminViewStudent() {
           {(student.messOptedIn || student.otacOptedIn || (student.messCharges || 0) > 0 || (student.otac || 0) > 0) && (
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">Mess and OTAC record</CardTitle>
+                <CardTitle className="text-base">Mess and Admin record</CardTitle>
                 <CardDescription>Due / received / pending for add-on fees. Edit on Update Fee.</CardDescription>
               </CardHeader>
               <CardContent className="p-0 overflow-x-auto">
@@ -617,7 +618,7 @@ export default function AdminViewStudent() {
                       <TableCell className="text-right text-amber-600">{formatStudentAmount(student.messPending || 0, currency)}</TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell className="font-medium">OTAC</TableCell>
+                      <TableCell className="font-medium">Admin</TableCell>
                       <TableCell>{student.otacOptedIn || (student.otac || 0) > 0 ? 'On' : 'Off'}</TableCell>
                       <TableCell className="text-right">{formatStudentAmount(student.otac || 0, currency)}</TableCell>
                       <TableCell className="text-right text-emerald-600">{formatStudentAmount(student.otacReceived || 0, currency)}</TableCell>
@@ -738,10 +739,10 @@ export default function AdminViewStudent() {
                           <TableCell className="text-right font-semibold text-emerald-600 whitespace-nowrap">
                             {formatStudentAmount(usdAmt || 0, 'USD')}
                           </TableCell>
-                          <TableCell className="text-xs capitalize whitespace-nowrap">{pay.appliedTo || 'tuition'}</TableCell>
+                          <TableCell className="text-xs whitespace-nowrap">{appliedToLabel(pay.appliedTo)}</TableCell>
                           <TableCell className="text-xs font-medium whitespace-nowrap">{displayText(pay.mode)}</TableCell>
                           <TableCell className="text-xs text-muted-foreground max-w-[140px] truncate">
-                            {displayText(pay.retainBy)}
+                            {displayText(retainByLabel(pay.retainBy) || pay.retainBy)}
                           </TableCell>
                           <TableCell className="text-center">
                             {pay.receiptUrl ? (
@@ -818,7 +819,7 @@ export default function AdminViewStudent() {
                     <TableRow>
                       <TableHead>Type</TableHead>
                       <TableHead className="text-right">Amount</TableHead>
-                      <TableHead className="text-right">Paid</TableHead>
+                      <TableHead className="text-right">Received</TableHead>
                       <TableHead className="text-right">Pending</TableHead>
                       <TableHead>Status</TableHead>
                     </TableRow>

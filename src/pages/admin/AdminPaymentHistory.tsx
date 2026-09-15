@@ -186,7 +186,7 @@ export default function AdminPaymentHistory() {
                   <TableHead>Installment</TableHead>
                   <TableHead>Date</TableHead>
                   <TableHead className="text-right">Exchange Rate</TableHead>
-                  <TableHead className="text-right">Paid Amount ($)</TableHead>
+                  <TableHead className="text-right">Received Amount ($)</TableHead>
                   <TableHead>Mode</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="w-10" />

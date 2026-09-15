@@ -22,7 +22,7 @@ export const feeUpdateBodySchema = z.object({
   clientRequestId: z.string().min(8).max(128).optional(),
 }).superRefine((body, ctx) => {
   if (body.paidFee != null && body.paidFee < 0) {
-    ctx.addIssue({ code: 'custom', message: 'Paid fee cannot be negative', path: ['paidFee'] })
+    ctx.addIssue({ code: 'custom', message: 'Received fee cannot be negative', path: ['paidFee'] })
   }
   if (body.totalFee != null && body.totalFee < 0) {
     ctx.addIssue({ code: 'custom', message: 'Total fee cannot be negative', path: ['totalFee'] })

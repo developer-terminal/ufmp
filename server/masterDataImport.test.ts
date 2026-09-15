@@ -24,17 +24,17 @@ const HEADER = [
   'Mess Charges',
   'Mess Received',
   'Mess Pending',
-  'OTAC Opted In',
-  'OTAC',
-  'OTAC Received',
-  'OTAC Pending',
+  'Admin Opted In',
+  'Admin Due',
+  'Admin Received',
+  'Admin Pending',
   'Y1 Academic Year',
   'Y1 Tuition Fixed',
   'Y1 Tuition Received',
   'Y1 Mess Fixed',
   'Y1 Mess Received',
-  'Y1 OTAC Fixed',
-  'Y1 OTAC Received',
+  'Y1 Admin Fixed',
+  'Y1 Admin Received',
   'Installment 1 Amount',
   'Installment 1 Applied To',
 ]
@@ -43,7 +43,7 @@ function row(values: Record<string, string | number>): unknown[] {
   return HEADER.map((header) => (values[header] ?? ''))
 }
 
-describe('Master data Mess / OTAC import', () => {
+describe('Master data Mess / Admin import', () => {
   it('reads opted-in, due, received, pending, year split, and installment applied-to', () => {
     const parsed = parseMasterRows([
       HEADER,
@@ -62,17 +62,17 @@ describe('Master data Mess / OTAC import', () => {
         'Mess Charges': 1500,
         'Mess Received': 1500,
         'Mess Pending': 0,
-        'OTAC Opted In': 'Yes',
-        OTAC: 1500,
-        'OTAC Received': 0,
-        'OTAC Pending': 1500,
+        'Admin Opted In': 'Yes',
+        'Admin Due': 1500,
+        'Admin Received': 0,
+        'Admin Pending': 1500,
         'Y1 Academic Year': '2024-25',
         'Y1 Tuition Fixed': 4500,
         'Y1 Tuition Received': 1500,
         'Y1 Mess Fixed': 1500,
         'Y1 Mess Received': 1500,
-        'Y1 OTAC Fixed': 1500,
-        'Y1 OTAC Received': 0,
+        'Y1 Admin Fixed': 1500,
+        'Y1 Admin Received': 0,
         'Installment 1 Amount': 1500,
         'Installment 1 Applied To': 'Mess',
       }),
@@ -97,7 +97,7 @@ describe('Master data Mess / OTAC import', () => {
     assert.equal(String(student.installments[0]?.appliedTo || '').toLowerCase(), 'mess')
   })
 
-  it('turns Mess/OTAC off when opted in is No', () => {
+  it('turns Mess/Admin off when opted in is No', () => {
     const parsed = parseMasterRows([
       HEADER,
       row({
@@ -112,8 +112,8 @@ describe('Master data Mess / OTAC import', () => {
         Pending: 5500,
         'Mess Opted In': 'No',
         'Mess Charges': 1500,
-        'OTAC Opted In': 'No',
-        OTAC: 1500,
+        'Admin Opted In': 'No',
+        'Admin Due': 1500,
       }),
     ], {})
 
@@ -137,5 +137,68 @@ describe('Master data Mess / OTAC import', () => {
     assert.equal(rowFees.foldedAddOns, false)
     assert.equal(rowFees.messCharges, 1500)
     assert.equal(rowFees.otac, 1500)
+  })
+
+  it('reads grouped Fixed / Pending / Received tuition-mess-admin columns', () => {
+    const header = [
+      'SDM ID',
+      'Student Name',
+      'University Code',
+      'Session',
+      'Year',
+      'Course',
+      'Hostel Room',
+      'Fixed Tuition Fee',
+      'Fixed Mess Fee',
+      'Fixed Admin Fee',
+      'Total Fixed Fees',
+      'Pending Tuition Fee',
+      'Pending Mess Fee',
+      'Pending Admin Fee',
+      'Total Pending Fees',
+      'Received Tuition Fee',
+      'Received Mess Fee',
+      'Received Admin Fee',
+      'Total Received Fees',
+      'Mess Opted In',
+      'Admin Opted In',
+    ]
+    const parsed = parseMasterRows([
+      header,
+      [
+        '14728',
+        'Grouped Fees',
+        'MARSU',
+        '2024-2030',
+        '1',
+        'MBBS',
+        '101',
+        4500,
+        1500,
+        1500,
+        7500,
+        3000,
+        0,
+        1500,
+        4500,
+        1500,
+        1500,
+        0,
+        3000,
+        'Yes',
+        'Yes',
+      ],
+    ], {})
+
+    assert.equal(parsed.invalidRows.length, 0, parsed.invalidRows[0]?.reason)
+    const student = parsed.valid[0]
+    assert.equal(student.hostelRoom, '101')
+    assert.equal(student.messCharges, 1500)
+    assert.equal(student.otac, 1500)
+    assert.equal(student.messReceived, 1500)
+    assert.equal(student.otacReceived, 0)
+    assert.equal(student.fees.fixed, 7500)
+    assert.equal(student.fees.received, 3000)
+    assert.equal(student.fees.pending, 4500)
   })
 })

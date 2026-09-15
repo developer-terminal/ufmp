@@ -8,7 +8,7 @@ import { formatStudentAmount } from '@/utils/format'
 export function FeeSplitHint({ text }: { text: string | null | undefined }) {
   if (!text) return null
   return (
-    <div className="text-[10px] font-normal text-muted-foreground leading-tight" title="Tuition · Mess · OTAC">
+    <div className="text-[10px] font-normal text-muted-foreground leading-tight" title="Tuition · Mess · Admin">
       {text}
     </div>
   )
@@ -22,7 +22,7 @@ function formatSplitAmount(amount: number, currency: string, native: boolean) {
     : formatStudentAmountUsd(convertToUsd(amount, currency), 'USD')
 }
 
-/** Tuition / Mess / OTAC due, received, and pending — shown after clicking a student name. */
+/** Tuition / Mess / Admin due, received, and pending — shown after clicking a student name. */
 export function FeeSplitDetail({
   student,
   native = false,
@@ -35,7 +35,7 @@ export function FeeSplitDetail({
   const rows = [
     { key: 'tuition', label: 'Tuition', due: bi.due.tuition, received: bi.paid.tuition, pending: bi.pending.tuition },
     { key: 'mess', label: 'Mess', due: bi.due.mess, received: bi.paid.mess, pending: bi.pending.mess },
-    { key: 'otac', label: 'OTAC', due: bi.due.otac, received: bi.paid.otac, pending: bi.pending.otac },
+    { key: 'otac', label: 'Admin', due: bi.due.otac, received: bi.paid.otac, pending: bi.pending.otac },
   ]
 
   return (
@@ -80,7 +80,7 @@ export function StudentNameFeeToggle({
       type="button"
       onClick={onToggle}
       data-no-drag
-      title={expanded ? 'Hide Tuition, Mess and OTAC' : 'Show Tuition, Mess and OTAC'}
+      title={expanded ? 'Hide Tuition, Mess and Admin' : 'Show Tuition, Mess and Admin'}
       className={cn(
         'font-semibold hover:text-primary truncate text-left inline-flex items-center gap-0.5 max-w-full',
         expanded && 'text-primary',
