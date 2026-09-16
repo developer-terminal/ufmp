@@ -10,7 +10,10 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { APP_NAME, APP_DESCRIPTION, APP_LOGO } from '@/constants'
 import { useApp } from '@/context/AppContext'
 import { useStudents } from '@/context/StudentContext'
+import { useUniversities } from '@/context/UniversityContext'
+import { useSessions } from '@/context/SessionContext'
 import { apiRequest } from '@/utils/api'
+import { portalHome } from '@/utils/portal'
 
 interface LoginForm {
   sdmId: string
@@ -19,13 +22,6 @@ interface LoginForm {
 }
 
 const PILLARS = ['Transparent', 'Automated', 'Secure', 'Scalable'] as const
-
-function homeForRole(role: string | null | undefined) {
-  if (role === 'super-admin') return '/super-admin'
-  if (role === 'admin') return '/admin'
-  if (role === 'university') return '/university'
-  return '/student/profile'
-}
 
 function loginErrorMessage(err: unknown): string {
   const message = err instanceof Error ? err.message : ''
@@ -46,6 +42,8 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const { role, setRole, setActiveStudent, setCurrentUser, addToast } = useApp()
   const { refreshStudents } = useStudents()
+  const { refreshUniversities, refreshCatalogUniversities } = useUniversities()
+  const { refreshSessions } = useSessions()
   const { register, handleSubmit, watch, formState: { errors } } = useForm<LoginForm>({
     defaultValues: { sdmId: '', password: '', rememberMe: false },
   })
@@ -62,7 +60,7 @@ export default function LoginPage() {
     const savedRole = localStorage.getItem('feeflow-role') || role
     const isValidJwt = token && token.split('.').length === 3
     if (isValidJwt && savedRole) {
-      navigate(homeForRole(savedRole), { replace: true })
+      navigate(portalHome(savedRole), { replace: true })
     } else if (token && !isValidJwt) {
       localStorage.removeItem('feeflow-token')
       localStorage.removeItem('feeflow-role')
@@ -96,9 +94,16 @@ export default function LoginPage() {
         universityId: res.user.universityId,
         universityCode: res.user.universityCode,
         universityName: res.user.universityName,
+        managedUniversityCodes: res.user.managedUniversityCodes,
+        managedLocations: res.user.managedLocations,
         mustChangePassword: Boolean(res.mustChangePassword),
       })
-      await refreshStudents()
+      await Promise.all([
+        refreshStudents(),
+        refreshUniversities(),
+        refreshCatalogUniversities(),
+        refreshSessions(),
+      ])
 
       if (res.user.role === 'student' && res.mustChangePassword) {
         addToast({ title: 'Password change required', description: 'Set a new password before using the student portal.', variant: 'warning' })
@@ -110,7 +115,7 @@ export default function LoginPage() {
         navigate('/student/profile')
       } else {
         addToast({ title: 'Welcome back!', description: `Logged in as ${res.user.name}`, variant: 'success' })
-        navigate(homeForRole(res.user.role))
+        navigate(portalHome(res.user.role))
       }
     } catch (err: unknown) {
       setFormError(loginErrorMessage(err))

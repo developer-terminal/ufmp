@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken'
 import { User } from './models.js'
 import { verifyAccessToken } from './authTokens.js'
 import { hasAdminPermission, type AdminPermission, type AuthRole, type AuthUser } from './authPermissions.js'
+import { normalizeManagedLocations, resolveUniversityCodesForLocations } from './universityScope.js'
 
 export type { AuthUser, AuthRole, AdminPermission }
 export { hasAdminPermission }
@@ -37,6 +38,7 @@ function toAuthUser(user: {
   universityCode?: string
   universityName?: string
   managedUniversityCodes?: string[]
+  managedLocations?: string[]
   permissions?: Record<string, boolean>
 }): AuthUser {
   return {
@@ -54,6 +56,9 @@ function toAuthUser(user: {
     managedUniversityCodes: Array.isArray(user.managedUniversityCodes)
       ? user.managedUniversityCodes.map((code) => String(code))
       : [],
+    managedLocations: Array.isArray(user.managedLocations)
+      ? user.managedLocations.map((location) => String(location))
+      : [],
     permissions: user.permissions && typeof user.permissions === 'object' ? { ...user.permissions } : {},
   }
 }
@@ -67,7 +72,7 @@ export async function requireAuth(request: Request, response: Response, next: Ne
 
     const payload = verifyAccessToken(header.slice(7))
     const user = await User.findById(payload.id)
-      .select('role status tokenVersion studentId universityId universityCode universityName managedUniversityCodes permissions name email mustChangePassword')
+      .select('role status tokenVersion studentId universityId universityCode universityName managedUniversityCodes managedLocations permissions name email mustChangePassword')
       .exec()
 
     if (!user) {
@@ -83,6 +88,12 @@ export async function requireAuth(request: Request, response: Response, next: Ne
       return response.status(403).json({ error: 'This account is inactive. Contact Super Admin.', code: 'AUTH_INACTIVE' })
     }
 
+    const managedLocations = normalizeManagedLocations(user.managedLocations as string[] | undefined)
+    let managedUniversityCodes = user.managedUniversityCodes as string[] | undefined
+    if (user.role === 'audit') {
+      managedUniversityCodes = await resolveUniversityCodesForLocations(managedLocations)
+    }
+
     response.locals.user = toAuthUser({
       id: user.id,
       role: user.role as AuthRole,
@@ -95,7 +106,8 @@ export async function requireAuth(request: Request, response: Response, next: Ne
       universityId: user.universityId,
       universityCode: user.universityCode,
       universityName: user.universityName,
-      managedUniversityCodes: user.managedUniversityCodes as string[] | undefined,
+      managedUniversityCodes,
+      managedLocations,
       permissions: user.permissions as Record<string, boolean> | undefined,
     })
 
@@ -135,6 +147,15 @@ export function requireRole(...roles: AuthRole[]) {
 export function requireUniversityScope() {
   return (_request: Request, response: Response, next: NextFunction) => {
     const user = getAuthUser(response)
+    if (user.role === 'audit') {
+      if (!user.managedLocations?.length) {
+        return response.status(403).json({
+          error: 'Location scope is not configured for this audit account',
+          code: 'FORBIDDEN',
+        })
+      }
+      return next()
+    }
     if (user.role !== 'university') return next()
     if (!user.universityCode && !user.universityName && !user.universityId) {
       return response.status(403).json({
@@ -165,7 +186,7 @@ export function requirePermission(flag: AdminPermission) {
 export function requireExportAccess() {
   return (_request: Request, response: Response, next: NextFunction) => {
     const user = getAuthUser(response)
-    if (user.role === 'university' || user.role === 'super-admin') return next()
+    if (user.role === 'university' || user.role === 'super-admin' || user.role === 'audit') return next()
     if (user.role === 'admin' && hasAdminPermission(user, 'canViewReports')) return next()
     return response.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' })
   }

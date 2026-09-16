@@ -17,6 +17,7 @@ export type UniversityAuthUser = {
   universityCode?: string
   universityName?: string
   managedUniversityCodes?: string[]
+  managedLocations?: string[]
 }
 
 export function escapeRegex(value: string) {
@@ -33,11 +34,27 @@ export function normalizeManagedUniversityCodes(raw: unknown): string[] {
   return codes
 }
 
+export function normalizeManagedLocations(raw: unknown): string[] {
+  const values = Array.isArray(raw) ? raw : String(raw || '').split(',')
+  const seen = new Set<string>()
+  const locations: string[] = []
+  for (const item of values) {
+    const value = String(item || '').trim()
+    if (!value) continue
+    const key = value.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    locations.push(value)
+  }
+  return locations
+}
+
 /**
  * Super-admin → global ([]).
  * University portal → that university only.
  * Admin with explicit managedUniversityCodes → those codes.
  * Admin with empty managed list → global (all universities).
+ * Audit → universities in managedLocations, resolved onto managedUniversityCodes at auth time.
  */
 export function managedUniversityCodes(user: UniversityAuthUser | AuthUser | undefined): string[] {
   if (!user) return []
@@ -46,8 +63,21 @@ export function managedUniversityCodes(user: UniversityAuthUser | AuthUser | und
     const code = normalizeUniversityCode(user.universityCode)
     return code ? [code] : []
   }
+  if (user.role === 'audit') {
+    return normalizeManagedUniversityCodes((user as UniversityAuthUser).managedUniversityCodes)
+  }
   if (user.role !== 'admin') return []
   return normalizeManagedUniversityCodes((user as UniversityAuthUser).managedUniversityCodes)
+}
+
+export async function resolveUniversityCodesForLocations(locations: string[]): Promise<string[]> {
+  const locs = normalizeManagedLocations(locations)
+  if (locs.length === 0) return []
+  const { University } = await import('./models.js')
+  const rows = await University.find({
+    $or: locs.map((location) => ({ location: new RegExp(`^${escapeRegex(location)}$`, 'i') })),
+  }).select('code').lean()
+  return expandUniversityCodes(rows.map((row) => String(row.code || '')).filter(Boolean))
 }
 
 export function canMoveStudentUniversity(user: UniversityAuthUser | AuthUser | undefined): boolean {
@@ -57,6 +87,11 @@ export function canMoveStudentUniversity(user: UniversityAuthUser | AuthUser | u
 export function canAssignUniversityCode(user: UniversityAuthUser | AuthUser | undefined, code: string): boolean {
   if (!user) return false
   if (user.role === 'super-admin') return Boolean(normalizeUniversityCode(code))
+  if (user.role === 'audit') {
+    const normalized = normalizeUniversityCode(code)
+    const allowed = expandUniversityCodes(managedUniversityCodes(user))
+    return Boolean(normalized) && allowed.includes(normalized)
+  }
   if (user.role === 'admin') {
     const allowed = managedUniversityCodes(user)
     // Empty managed list = global admin
@@ -121,16 +156,24 @@ export function adminStudentMongoFilter(user: UniversityAuthUser | AuthUser): Re
   return or.length === 1 ? or[0] : { $or: or }
 }
 
+export function auditStudentMongoFilter(user: UniversityAuthUser | AuthUser): Record<string, unknown> {
+  const codes = expandUniversityCodes(managedUniversityCodes(user))
+  if (codes.length === 0) return { _id: { $exists: false } }
+  return adminStudentMongoFilter({ ...user, role: 'admin', managedUniversityCodes: codes })
+}
+
 /**
  * Canonical student query scope.
  * super-admin → all records
  * admin → managed universities, or all when managed list is empty
  * university → account university
+ * audit → universities in assigned countries (empty assignment matches nothing)
  * student → own record only
  */
 export function studentScopeFilter(user: UniversityAuthUser | AuthUser): Record<string, unknown> {
   if (user.role === 'super-admin') return {}
   if (user.role === 'admin') return adminStudentMongoFilter(user)
+  if (user.role === 'audit') return auditStudentMongoFilter(user)
   if (user.role === 'university') return universityStudentMongoFilter(user)
   if (user.role === 'student') {
     const id = String((user as AuthUser).studentId || '')
@@ -162,6 +205,11 @@ export function studentBelongsToScope(
   if (!doc) return false
   if (user.role === 'super-admin') return true
   if (user.role === 'university') return studentBelongsToUniversity(doc, user)
+  if (user.role === 'audit') {
+    const codes = expandUniversityCodes(managedUniversityCodes(user))
+    if (codes.length === 0) return false
+    return studentBelongsToScope(doc, { ...user, role: 'admin', managedUniversityCodes: codes })
+  }
   if (user.role === 'admin') {
     const codes = expandUniversityCodes(managedUniversityCodes(user))
     if (codes.length === 0) return true

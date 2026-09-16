@@ -39,10 +39,11 @@ export function DashboardLayout({ navItems, roleLabel, userName, userRole, notif
 
   const expected =
     savedRole === 'super-admin' ? '/super-admin'
-      : savedRole === 'admin' ? '/admin'
-        : savedRole === 'university' ? '/university'
-          : savedRole === 'student' ? '/student'
-            : null
+      : savedRole === 'audit' ? '/audit'
+        : savedRole === 'admin' ? '/admin'
+          : savedRole === 'university' ? '/university'
+            : savedRole === 'student' ? '/student'
+              : null
   if (expected && !location.pathname.startsWith(expected)) {
     return <Navigate to={expected} replace />
   }
@@ -54,6 +55,7 @@ export function DashboardLayout({ navItems, roleLabel, userName, userRole, notif
   const roleLabels: Record<string, string> = {
     admin: 'Administrator',
     'super-admin': 'Super Administrator',
+    audit: 'Audit',
     student: 'Student',
     university: 'University Viewer',
   }

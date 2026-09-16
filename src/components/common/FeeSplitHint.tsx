@@ -43,19 +43,19 @@ export function FeeSplitDetail({
       <div className="grid grid-cols-4 gap-x-3 gap-y-1 text-[11px] tabular-nums">
         <div className="text-muted-foreground font-medium">Component</div>
         <div className={cn('text-right font-medium', FEE_COLOR.total)}>Due</div>
-        <div className={cn('text-right font-medium', FEE_COLOR.received)}>Received</div>
         <div className={cn('text-right font-medium', FEE_COLOR.pending)}>Pending</div>
+        <div className={cn('text-right font-medium', FEE_COLOR.received)}>Received</div>
         {rows.map((row) => (
           <div key={row.key} className="contents">
             <div className="font-semibold text-foreground">{row.label}</div>
             <div className={cn('text-right', FEE_COLOR.total)}>
               {formatSplitAmount(row.due, currency, native)}
             </div>
-            <div className={cn('text-right', FEE_COLOR.received)}>
-              {formatSplitAmount(row.received, currency, native)}
-            </div>
             <div className={cn('text-right', row.pending > 0 ? FEE_COLOR.pending : 'text-muted-foreground')}>
               {row.pending === 0 ? '—' : formatSplitAmount(row.pending, currency, native)}
+            </div>
+            <div className={cn('text-right', FEE_COLOR.received)}>
+              {formatSplitAmount(row.received, currency, native)}
             </div>
           </div>
         ))}

@@ -215,8 +215,8 @@ export default function SuperAdminStudents() {
                   <TableHead>Session</TableHead>
                   <TableHead>Year</TableHead>
                   <TableHead className={cn('text-right', FEE_COLOR.total)}>Total Due Fee</TableHead>
-                  <TableHead className={cn('text-right', FEE_COLOR.received)}>Received</TableHead>
                   <TableHead className={cn('text-right cursor-pointer', FEE_COLOR.pending)} onClick={() => toggleSort('pendingFee')}>Pending {sortField === 'pendingFee' && (sortDir === 'asc' ? '↑' : '↓')}</TableHead>
+                  <TableHead className={cn('text-right', FEE_COLOR.received)}>Received</TableHead>
                   <TableHead className={cn('text-right', FEE_COLOR.excess)}>Excess</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Active</TableHead>
@@ -251,11 +251,11 @@ export default function SuperAdminStudents() {
                     <TableCell className={cn('text-right font-medium', FEE_COLOR.total)}>
                       {formatStudentAmountUsd(fixedUsd, 'USD')}
                     </TableCell>
-                    <TableCell className={cn('text-right font-medium', FEE_COLOR.received)}>
-                      {formatStudentAmountUsd(receivedUsd, 'USD')}
-                    </TableCell>
                     <TableCell className={cn('text-right font-medium', FEE_COLOR.pending)}>
                       {pending > 0 ? formatStudentAmountUsd(pendingUsd, 'USD') : '—'}
+                    </TableCell>
+                    <TableCell className={cn('text-right font-medium', FEE_COLOR.received)}>
+                      {formatStudentAmountUsd(receivedUsd, 'USD')}
                     </TableCell>
                     <TableCell className={cn('text-right font-medium', FEE_COLOR.excess)}>
                       {excessUsd > 0 ? formatStudentAmountUsd(excessUsd, 'USD') : '—'}

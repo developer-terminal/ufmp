@@ -27,7 +27,7 @@ export function Sidebar({ navItems, roleLabel }: SidebarProps) {
   ])
 
   const isItemActive = (href: string) => {
-    const roots = ['/student', '/admin', '/super-admin', '/university']
+    const roots = ['/student', '/admin', '/super-admin', '/audit', '/university']
     const pathname = location.pathname
     if (roots.includes(href)) return pathname === href
     if (pathname === href) return true

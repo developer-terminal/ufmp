@@ -39,14 +39,14 @@ export const MASTER_DATA_IMPORT_HEADERS = [
   'Mess Due',
   'Admin Due',
   'Total Due Fees',
-  'Received Tuition Fee',
-  'Received Mess Fee',
-  'Received Admin Fee',
-  'Total Received Fees',
   'Pending Tuition Fee',
   'Pending Mess Fee',
   'Pending Admin Fee',
   'Total Pending Fees',
+  'Received Tuition Fee',
+  'Received Mess Fee',
+  'Received Admin Fee',
+  'Total Received Fees',
   'Mess Opted In',
   'Admin Opted In',
   'Hostel Fee',
@@ -125,7 +125,7 @@ export const MASTER_DATA_IMPORT_HEADERS = [
  * Example year-1 student with Mess + Admin billed.
  * Replace with real records. University / Session / Year are required per row
  * (or set optional defaults in the Import dialog for blank cells).
- * After Hostel Room: Tuition/Mess/Admin Due + Total Due Fees, then Received, then Pending.
+ * After Hostel Room: Tuition/Mess/Admin Due + Total Due Fees, then Pending, then Received.
  * Mess Opted In / Admin Opted In: Yes or No.
  * Installment Applied To: Tuition, Mess, or Admin.
  * Add Y4–Y6 and Installment 7+ with the same column pattern if needed.

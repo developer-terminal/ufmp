@@ -48,7 +48,7 @@ async function json(
 }
 
 describe('Phase 4 university scope helpers', () => {
-  it('empty admin managed list is global; explicit codes stay scoped; super-admin is global', () => {
+  it('empty admin managed list is global; explicit codes stay scoped; super-admin is global; audit empty is none', () => {
     const openAdmin = auth({ id: 'a', role: 'admin' })
     assert.deepEqual(managedUniversityCodes(openAdmin), [])
     assert.deepEqual(studentScopeFilter(openAdmin), {})
@@ -60,6 +60,14 @@ describe('Phase 4 university scope helpers', () => {
     assert.equal(JSON.stringify(scoped).includes('MSU'), true)
 
     assert.deepEqual(studentScopeFilter(auth({ id: 's', role: 'super-admin' })), {})
+
+    const emptyAudit = auth({ id: 'au', role: 'audit' })
+    assert.equal(JSON.stringify(studentScopeFilter(emptyAudit)).includes('$exists'), true)
+
+    const russiaAudit = auth({ id: 'au2', role: 'audit', managedUniversityCodes: ['MARSU'] })
+    const auditScoped = studentScopeFilter(russiaAudit)
+    assert.equal(JSON.stringify(auditScoped).includes('MARSU'), true)
+    assert.equal(JSON.stringify(auditScoped).includes('MSU'), true)
   })
 })
 
@@ -72,6 +80,7 @@ describe('Phase 4 multi-university data isolation', { timeout: 120_000 }, () => 
   let Student: typeof import('./models.js')['Student']
   let User: typeof import('./models.js')['User']
   let Payment: typeof import('./models.js')['Payment']
+  let University: typeof import('./models.js')['University']
   let msuId = ''
   let osmuId = ''
   let adminToken = ''
@@ -84,7 +93,7 @@ describe('Phase 4 multi-university data isolation', { timeout: 120_000 }, () => 
     const tokens = await import('./authTokens.js')
     signAccessToken = tokens.signAccessToken
     ;({ default: app } = await import('./index.js'))
-    ;({ Student, User, Payment } = await import('./models.js'))
+    ;({ Student, User, Payment, University } = await import('./models.js'))
 
     mongod = await MongoMemoryServer.create()
     await mongoose.connect(mongod.getUri())
@@ -299,5 +308,86 @@ describe('Phase 4 multi-university data isolation', { timeout: 120_000 }, () => 
     assert.equal(patched.status, 200)
     const doc = await Student.findById(msuId).lean()
     assert.equal(doc?.universityCode, 'MARSU')
+  })
+
+  it('audit role is read-only, can export, and is scoped by country', async () => {
+    await University.create({
+      name: 'Mari State University',
+      code: 'MARSU',
+      location: 'Russia',
+      session: '2026-2032',
+      active: true,
+    })
+    await University.create({
+      name: 'Lincoln American University',
+      code: 'LAU',
+      location: 'Guyana',
+      session: '2026-2032',
+      active: true,
+    })
+    const lau = await Student.create({
+      name: 'LAU Student',
+      sdmId: 'rus-sdm-41003',
+      universityCode: 'LAU',
+      university: 'Lincoln American University',
+      email: 'lau.scope@test.local',
+      phone: '9333333333',
+      totalFee: 3000,
+      paidFee: 0,
+      pendingFee: 3000,
+    })
+    const passwordHash = await bcrypt.hash(PASSWORD, 4)
+    const russiaAudit = await User.create({
+      name: 'Russia Audit',
+      email: 'audit.russia@test.local',
+      passwordHash,
+      role: 'audit',
+      status: 'active',
+      tokenVersion: 0,
+      managedLocations: ['Russia'],
+      permissions: { canViewReports: true, readOnly: true },
+    })
+    const guyanaAudit = await User.create({
+      name: 'Guyana Audit',
+      email: 'audit.guyana@test.local',
+      passwordHash,
+      role: 'audit',
+      status: 'active',
+      tokenVersion: 0,
+      managedLocations: ['Guyana'],
+      permissions: { canViewReports: true, readOnly: true },
+    })
+    const russiaToken = signAccessToken(russiaAudit.id, 0)
+    const guyanaToken = signAccessToken(guyanaAudit.id, 0)
+
+    const russiaList = await json(port, 'GET', '/api/students?page=1&limit=50', { token: russiaToken })
+    assert.equal(russiaList.status, 200)
+    const russiaItems = russiaList.data.items as Array<Record<string, unknown>>
+    assert.equal(russiaItems.some((row) => String(row.id) === String(lau._id)), false)
+    assert.equal(russiaItems.some((row) => String(row.id) === msuId), true)
+
+    const guyanaList = await json(port, 'GET', '/api/students?page=1&limit=50', { token: guyanaToken })
+    assert.equal(guyanaList.status, 200)
+    const guyanaItems = guyanaList.data.items as Array<Record<string, unknown>>
+    assert.equal(guyanaItems.some((row) => String(row.id) === String(lau._id)), true)
+    assert.equal(guyanaItems.some((row) => String(row.id) === msuId), false)
+
+    const forbiddenEdit = await json(port, 'PATCH', `/api/students/${msuId}`, {
+      token: russiaToken,
+      body: { name: 'Hacked by audit' },
+    })
+    assert.equal(forbiddenEdit.status, 403)
+    const still = await Student.findById(msuId).lean()
+    assert.equal(still?.name, 'MSU Student')
+
+    const exportRes = await json(port, 'GET', '/api/students/export', { token: guyanaToken })
+    assert.equal(exportRes.status, 200)
+
+    const stats = await json(port, 'GET', '/api/students/stats', { token: guyanaToken })
+    assert.equal(stats.status, 200)
+    assert.equal(stats.data.totalStudents, 1)
+
+    const adminUsers = await json(port, 'GET', '/api/admin-users', { token: russiaToken })
+    assert.equal(adminUsers.status, 403)
   })
 })

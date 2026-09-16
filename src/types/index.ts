@@ -1,5 +1,5 @@
 export type PaymentStatus = 'paid' | 'pending' | 'partial' | 'overdue'
-export type UserRole = 'student' | 'admin' | 'super-admin' | 'university'
+export type UserRole = 'student' | 'admin' | 'super-admin' | 'university' | 'audit'
 
 export interface AuthUser {
   id: string
@@ -11,6 +11,7 @@ export interface AuthUser {
   universityCode?: string
   universityName?: string
   managedUniversityCodes?: string[]
+  managedLocations?: string[]
   mustChangePassword?: boolean
 }
 

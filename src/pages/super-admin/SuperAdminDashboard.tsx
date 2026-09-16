@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
-  Users, Wallet, Clock, Filter, RotateCcw, BookOpen, Globe, Receipt, UtensilsCrossed, ArrowUpCircle,
+  Users, Wallet, Clock, Filter, RotateCcw, BookOpen, Globe, Receipt, UtensilsCrossed, ArrowUpCircle, CalendarDays,
 } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { StatCard, type StatCardField } from '@/components/common/StatCard'
@@ -20,6 +20,8 @@ import { normalizeToReportingCurrency } from '@/utils/currencyConversion'
 import { formatStudyYearLabel, getCurrentAdmissionSessionName, getNowInIst, uniqueAdmissionSessions } from '@/utils/academicYear'
 import { SESSION_DURATION_YEARS, SESSIONS } from '@/constants'
 import { cn } from '@/utils/cn'
+import { useApp } from '@/context/AppContext'
+import { isAuditRole, reportsHome } from '@/utils/portal'
 import type { CurrencyTotals } from '@/types/studentList'
 
 /** Display USD only across dashboards (INR is limited to Fee Update). */
@@ -53,22 +55,39 @@ function categoryUsdValue(totals: CurrencyTotals): string {
   return formatStudentAmount(totals.USD || 0, 'USD')
 }
 
+function MaybeLink({
+  to,
+  enabled,
+  children,
+}: {
+  to: string
+  enabled: boolean
+  children: ReactNode
+}) {
+  if (!enabled) return <div>{children}</div>
+  return <Link to={to} className="block transition-transform hover:-translate-y-0.5">{children}</Link>
+}
+
 const STUDY_YEARS = [1, 2, 3, 4, 5, 6]
 type SectionFeeView = 'pending' | 'paid'
 
 export default function SuperAdminDashboard() {
-  const { catalogUniversities: universities } = useUniversities()
+  const { role, currentUser } = useApp()
+  const readOnly = isAuditRole(role)
+  const reportsHref = reportsHome(role)
+  const { universities: scopedUniversities, catalogUniversities } = useUniversities()
+  const universities = readOnly ? scopedUniversities : catalogUniversities
   const { sessions } = useSessions()
   const defaultSession = useMemo(
     () => getCurrentAdmissionSessionName(getNowInIst(), SESSION_DURATION_YEARS),
     [],
   )
   const [university, setUniversity] = useState('all')
-  const [session, setSession] = useState(defaultSession)
-  const [year, setYear] = useState('1')
+  const [selectedSession, setSelectedSession] = useState('all')
+  const [year, setYear] = useState('all')
   const [sectionFeeView, setSectionFeeView] = useState<SectionFeeView>('pending')
-  const { stats: globalStats } = useStudentStats({})
-  const { stats: sectionStats } = useStudentStats({ university, session, year })
+  const { stats: globalStats } = useStudentStats({ session: selectedSession })
+  const { stats: sectionStats } = useStudentStats({ university, session: selectedSession, year })
 
   const activeUniversities = useMemo(
     () => universities.filter((item) => item.status !== 'inactive'),
@@ -92,12 +111,12 @@ export default function SuperAdminDashboard() {
     globalStats.sessions,
   )
 
-  const filtersActive = university !== 'all' || session !== defaultSession || year !== '1'
+  const filtersActive = university !== 'all' || selectedSession !== 'all' || year !== 'all'
 
   const studentsHref = (extra?: Record<string, string>) => {
     const params = new URLSearchParams()
     if (university !== 'all') params.set('university', university)
-    if (session !== 'all') params.set('session', session)
+    if (selectedSession !== 'all') params.set('session', selectedSession)
     if (year !== 'all') params.set('year', year)
     Object.entries(extra || {}).forEach(([key, value]) => params.set(key, value))
     const query = params.toString()
@@ -106,8 +125,8 @@ export default function SuperAdminDashboard() {
 
   const resetFilters = () => {
     setUniversity('all')
-    setSession(defaultSession)
-    setYear('1')
+    setSelectedSession('all')
+    setYear('all')
     setSectionFeeView('pending')
   }
 
@@ -121,7 +140,7 @@ export default function SuperAdminDashboard() {
 
   const sectionPendingFields = currencyFields(sectionStats.pending, { showZeroUsd: true })
   const sectionPaidExcessFields = paidAndExcessFields(sectionStats.paid, sectionStats.excess)
-  const sectionScopeActive = university !== 'all' || session !== 'all' || year !== 'all'
+  const sectionScopeActive = university !== 'all' || selectedSession !== 'all' || year !== 'all'
   const outsideSectionCount = Math.max(0, globalStats.totalStudents - sectionStats.totalStudents)
   const totalStudentSubtitle = [
     sectionScopeActive && outsideSectionCount > 0
@@ -160,15 +179,58 @@ export default function SuperAdminDashboard() {
 
   const filterLabel = [
     university === 'all' ? 'All universities' : university,
-    session === 'all' ? 'All sessions' : session,
+    selectedSession === 'all' ? 'All sessions' : selectedSession,
     year === 'all' ? 'All years' : formatStudyYearLabel(Number(year)),
   ].join(' · ')
+
+  const sessionLabel = selectedSession === 'all' ? 'All sessions' : selectedSession
+  const studentsSubtitle = selectedSession === 'all'
+    ? (readOnly
+      ? `Assigned locations${currentUser?.managedLocations?.length ? ` (${currentUser.managedLocations.join(', ')})` : ''}`
+      : 'Across all universities & sessions')
+    : `Session ${selectedSession}`
+
+  const topStudentsHref = selectedSession === 'all'
+    ? '/super-admin/students'
+    : `/super-admin/students?session=${encodeURIComponent(selectedSession)}`
+  const topFilterHref = (filter: string) => {
+    const params = new URLSearchParams()
+    if (selectedSession !== 'all') params.set('session', selectedSession)
+    params.set('filter', filter)
+    return `/super-admin/students?${params.toString()}`
+  }
 
   return (
     <div className="space-y-6">
       <Breadcrumb items={[{ label: 'Management Dashboard' }]} />
-      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-        <h1 className="text-3xl font-bold tracking-tight">Management Dashboard</h1>
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+      >
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Management Dashboard</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            {sessionLabel} · {studentsCount.toLocaleString()} students in view
+          </p>
+        </div>
+        <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
+          <Label className="text-xs text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+            <CalendarDays className="h-3.5 w-3.5" />
+            Admission Session
+          </Label>
+          <Select value={selectedSession} onValueChange={setSelectedSession}>
+            <SelectTrigger className="w-full sm:w-[220px] h-9 font-medium">
+              <SelectValue placeholder="Select session" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All sessions</SelectItem>
+              {sessionOptions.map((name) => (
+                <SelectItem key={name} value={name}>{name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </motion.div>
 
       {/* Row 1 — Countries/Universities · Students · Total Due Fees */}
@@ -184,11 +246,11 @@ export default function SuperAdminDashboard() {
           icon={Globe}
           variant="primary"
         />
-        <Link to="/super-admin/students" className="block transition-transform hover:-translate-y-0.5">
+        <MaybeLink to={topStudentsHref} enabled={!readOnly}>
           <StatCard
             title="Students"
             value={studentsCount.toLocaleString()}
-            exactAmount="Across all universities"
+            exactAmount={studentsSubtitle}
             breakdown={[
               { label: 'Active students', value: studentsCount.toLocaleString() },
               { label: 'Rusticated (excluded)', value: rusticatedCount.toLocaleString() },
@@ -196,8 +258,8 @@ export default function SuperAdminDashboard() {
             icon={Users}
             variant="primary"
           />
-        </Link>
-        <Link to="/super-admin/reports" className="block transition-transform hover:-translate-y-0.5">
+        </MaybeLink>
+        <Link to={reportsHref} className="block transition-transform hover:-translate-y-0.5">
           <StatCard
             title="Total Due Fees"
             value={totalFeeCard.value}
@@ -214,7 +276,7 @@ export default function SuperAdminDashboard() {
 
       {/* Row 2 — Received · Pending · Excess */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Link to="/super-admin/students?filter=paid" className="block transition-transform hover:-translate-y-0.5">
+        <MaybeLink to={topFilterHref('paid')} enabled={!readOnly}>
           <StatCard
             title="Received Fees"
             value={receivedFeeCard.value}
@@ -223,8 +285,8 @@ export default function SuperAdminDashboard() {
             icon={Wallet}
             variant="success"
           />
-        </Link>
-        <Link to="/super-admin/students?filter=pending" className="block transition-transform hover:-translate-y-0.5">
+        </MaybeLink>
+        <MaybeLink to={topFilterHref('pending')} enabled={!readOnly}>
           <StatCard
             title="Pending Fees"
             value={pendingFeeCard.value}
@@ -233,8 +295,8 @@ export default function SuperAdminDashboard() {
             icon={Clock}
             variant="danger"
           />
-        </Link>
-        <Link to="/super-admin/students?filter=excess" className="block transition-transform hover:-translate-y-0.5">
+        </MaybeLink>
+        <MaybeLink to={topFilterHref('excess')} enabled={!readOnly}>
           <StatCard
             title="Excess Fees"
             value={formatStudentAmount(excessUsd, 'USD')}
@@ -246,7 +308,7 @@ export default function SuperAdminDashboard() {
             icon={ArrowUpCircle}
             variant="info"
           />
-        </Link>
+        </MaybeLink>
       </div>
 
       <Card>
@@ -272,7 +334,7 @@ export default function SuperAdminDashboard() {
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label className="text-xs text-muted-foreground uppercase tracking-wider">University name</Label>
               <Select value={university} onValueChange={setUniversity}>
@@ -280,18 +342,6 @@ export default function SuperAdminDashboard() {
                 <SelectContent>
                   <SelectItem value="all">All universities</SelectItem>
                   {universityOptions.map((name) => (
-                    <SelectItem key={name} value={name}>{name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground uppercase tracking-wider">Session</Label>
-              <Select value={session} onValueChange={setSession}>
-                <SelectTrigger><SelectValue placeholder="Select session" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All sessions</SelectItem>
-                  {sessionOptions.map((name) => (
                     <SelectItem key={name} value={name}>{name}</SelectItem>
                   ))}
                 </SelectContent>
@@ -322,7 +372,7 @@ export default function SuperAdminDashboard() {
             <>
               {/* Stack 1 — totals + pending/paid selector */}
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <Link to={studentsHref()} className="block transition-transform hover:-translate-y-0.5">
+                <MaybeLink to={studentsHref()} enabled={!readOnly}>
                   <StatCard
                     title="Students"
                     value={sectionStats.totalStudents.toLocaleString()}
@@ -330,7 +380,7 @@ export default function SuperAdminDashboard() {
                     icon={Users}
                     variant="primary"
                   />
-                </Link>
+                </MaybeLink>
                 <button
                   type="button"
                   onClick={() => setSectionFeeView('pending')}

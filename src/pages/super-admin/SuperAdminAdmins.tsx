@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Plus, Pencil, Trash2, Shield } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { ExportButtons } from '@/components/common/ExportButtons'
@@ -17,13 +17,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { apiRequest } from '@/utils/api'
 import { getInitials } from '@/utils/format'
 import { useApp } from '@/context/AppContext'
+import { universities as catalogUniversities } from '@/data/universities'
 
 interface AdminUser {
   _id?: string
   id?: string
   name: string
   email: string
-  role: 'admin' | 'super-admin'
+  role: 'admin' | 'super-admin' | 'audit'
   status: 'active' | 'inactive'
   password?: string
   permissions?: {
@@ -35,6 +36,7 @@ interface AdminUser {
     canProcessClearance?: boolean
   }
   managedUniversityCodes?: string[]
+  managedLocations?: string[]
 }
 
 const defaultPermissions = {
@@ -50,14 +52,21 @@ const emptyForm = {
   name: '',
   email: '',
   password: '',
-  role: 'admin' as 'admin' | 'super-admin',
+  role: 'admin' as 'admin' | 'super-admin' | 'audit',
   status: 'active' as 'active' | 'inactive',
   permissions: { ...defaultPermissions },
   managedUniversityCodes: '',
+  managedLocations: [] as string[],
 }
 
 export default function SuperAdminAdmins() {
-  const { addToast } = useApp()
+  const { addToast, countries } = useApp()
+  const locationOptions = useMemo(() => {
+    const set = new Set(
+      [...countries, ...catalogUniversities.map((item) => item.location)].filter(Boolean),
+    )
+    return Array.from(set).sort((a, b) => a.localeCompare(b))
+  }, [countries])
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -107,6 +116,7 @@ export default function SuperAdminAdmins() {
       status: admin.status || 'active',
       permissions: admin.permissions ? { ...defaultPermissions, ...admin.permissions } : { ...defaultPermissions },
       managedUniversityCodes: (admin.managedUniversityCodes || []).join(', '),
+      managedLocations: admin.managedLocations || [],
     })
     setDialogOpen(true)
   }
@@ -135,6 +145,26 @@ export default function SuperAdminAdmins() {
       addToast({ title: 'Validation error', description: 'Password is required for new admin.', variant: 'error' })
       return
     }
+    if (form.role === 'audit' && form.managedLocations.length === 0) {
+      addToast({ title: 'Validation error', description: 'Select at least one country for this audit user.', variant: 'error' })
+      return
+    }
+
+    const payload = {
+      ...form,
+      managedUniversityCodes: form.role === 'admin' ? form.managedUniversityCodes : '',
+      managedLocations: form.role === 'audit' ? form.managedLocations : [],
+      permissions: form.role === 'audit'
+        ? {
+            canEditStudents: false,
+            canUpdateFees: false,
+            canDeleteStudents: false,
+            canManageUniversities: false,
+            canViewReports: true,
+            canProcessClearance: false,
+          }
+        : form.permissions,
+    }
 
     try {
       if (localStorage.getItem('feeflow-token')) {
@@ -142,13 +172,13 @@ export default function SuperAdminAdmins() {
           const targetId = selectedAdmin._id || selectedAdmin.id
           const updated = await apiRequest<AdminUser>(`/api/admin-users/${targetId}`, {
             method: 'PATCH',
-            body: JSON.stringify(form),
+            body: JSON.stringify(payload),
           })
           addToast({ title: 'Admin Updated', description: `${updated.name} access & details updated.`, variant: 'success' })
         } else {
           const created = await apiRequest<AdminUser>('/api/admin-users', {
             method: 'POST',
-            body: JSON.stringify(form),
+            body: JSON.stringify(payload),
           })
           addToast({ title: 'Admin Created', description: `${created.name} (${created.email}) created successfully.`, variant: 'success' })
         }
@@ -165,7 +195,7 @@ export default function SuperAdminAdmins() {
     if (editMode && selectedAdmin) {
       setAdminUsers((prev: AdminUser[]) => prev.map((a: AdminUser) =>
         a.id === selectedAdmin.id
-          ? { ...a, ...form, managedUniversityCodes: form.managedUniversityCodes ? form.managedUniversityCodes.split(',').map((s) => s.trim()).filter(Boolean) : (a.managedUniversityCodes ?? []) }
+          ? { ...a, ...payload, managedUniversityCodes: payload.managedUniversityCodes ? payload.managedUniversityCodes.split(',').map((s) => s.trim()).filter(Boolean) : (a.managedUniversityCodes ?? []) }
           : a,
       ))
       addToast({ title: 'Admin Updated', description: `${form.name} updated locally.`, variant: 'success' })
@@ -176,10 +206,11 @@ export default function SuperAdminAdmins() {
         email: form.email,
         role: form.role,
         status: form.status,
-        permissions: form.permissions,
+        permissions: payload.permissions,
         managedUniversityCodes: form.managedUniversityCodes
           ? form.managedUniversityCodes.split(',').map((s) => s.trim()).filter(Boolean)
           : [],
+        managedLocations: payload.managedLocations,
       }
       setAdminUsers((prev: AdminUser[]) => [newAdmin, ...prev])
       addToast({ title: 'Admin Created', description: `${form.name} created locally.`, variant: 'success' })
@@ -215,13 +246,13 @@ export default function SuperAdminAdmins() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <Breadcrumb items={[{ label: 'Admins' }]} />
-          <h1 className="text-2xl font-bold mt-2">Admin Management</h1>
-          <p className="text-muted-foreground">{adminUsers.length} system administrators with custom access rights</p>
+          <h1 className="text-2xl font-bold mt-2">Admin & Audit Users</h1>
+          <p className="text-muted-foreground">{adminUsers.length} staff accounts — admins can edit; audit users are read-only with country scope</p>
         </div>
         <div className="flex items-center gap-3">
           <ExportButtons />
           <Button onClick={openAddDialog} className="shadow-sm">
-            <Plus className="h-4 w-4 mr-2" /> Add Admin User
+            <Plus className="h-4 w-4 mr-2" /> Add User
           </Button>
         </div>
       </div>
@@ -268,11 +299,26 @@ export default function SuperAdminAdmins() {
                       </TableCell>
                       <TableCell className="text-sm font-medium">{a.email}</TableCell>
                       <TableCell>
-                        <Badge variant={a.role === 'super-admin' ? 'default' : 'outline'} className="capitalize">
-                          {a.role === 'super-admin' ? '👑 Super Admin' : '🛡️ Admin'}
+                        <Badge
+                          variant={a.role === 'super-admin' ? 'default' : a.role === 'audit' ? 'secondary' : 'outline'}
+                          className="capitalize"
+                        >
+                          {a.role === 'super-admin' ? 'Super Admin' : a.role === 'audit' ? 'Audit' : 'Admin'}
                         </Badge>
                       </TableCell>
                       <TableCell>
+                        {a.role === 'audit' ? (
+                          <div className="flex flex-wrap gap-1 max-w-xs">
+                            {(a.managedLocations || []).length === 0 ? (
+                              <span className="text-xs text-muted-foreground">No country assigned</span>
+                            ) : (
+                              (a.managedLocations || []).map((loc) => (
+                                <Badge key={loc} variant="outline" className="text-[9px] py-0">{loc}</Badge>
+                              ))
+                            )}
+                            <Badge variant="secondary" className="text-[9px] py-0">Read-only · Export</Badge>
+                          </div>
+                        ) : (
                         <div className="flex flex-wrap gap-1 max-w-xs">
                           {perms.canEditStudents && <Badge variant="secondary" className="text-[9px] py-0">Edit Students</Badge>}
                           {perms.canUpdateFees && <Badge variant="secondary" className="text-[9px] py-0 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400">Update Fees</Badge>}
@@ -280,6 +326,7 @@ export default function SuperAdminAdmins() {
                           {perms.canManageUniversities && <Badge variant="secondary" className="text-[9px] py-0">Universities</Badge>}
                           {perms.canViewReports && <Badge variant="secondary" className="text-[9px] py-0">Reports</Badge>}
                         </div>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Badge variant={a.status === 'active' ? 'success' : 'secondary'} className="capitalize">
@@ -311,10 +358,10 @@ export default function SuperAdminAdmins() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Shield className="h-5 w-5 text-indigo-600" />
-              {editMode ? 'Edit Admin & Access Permissions' : 'Add New Admin User'}
+              {editMode ? 'Edit staff access' : 'Add staff user'}
             </DialogTitle>
             <DialogDescription>
-              Configure admin credentials and customize module access permissions.
+              Create an administrator, super administrator, or read-only audit user scoped to selected countries.
             </DialogDescription>
           </DialogHeader>
 
@@ -368,9 +415,41 @@ export default function SuperAdminAdmins() {
                 <SelectContent>
                   <SelectItem value="admin">Administrator (Admin)</SelectItem>
                   <SelectItem value="super-admin">Super Administrator (Super Admin)</SelectItem>
+                  <SelectItem value="audit">Audit (read-only dashboard & reports)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
+
+            {form.role === 'audit' && (
+              <div className="space-y-2">
+                <Label>Assigned countries</Label>
+                <p className="text-xs text-muted-foreground">
+                  This user only sees dashboard, reports, and payment history for universities in the selected countries. Export is allowed; editing is not.
+                </p>
+                <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
+                  {locationOptions.length === 0 ? (
+                    <p className="text-xs text-muted-foreground col-span-2">No countries in master data. Add countries under Modifications first.</p>
+                  ) : (
+                    locationOptions.map((location) => (
+                      <label key={location} className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                        <Checkbox
+                          checked={form.managedLocations.includes(location)}
+                          onCheckedChange={(checked) => {
+                            setForm((prev) => ({
+                              ...prev,
+                              managedLocations: checked
+                                ? [...prev.managedLocations, location]
+                                : prev.managedLocations.filter((item) => item !== location),
+                            }))
+                          }}
+                        />
+                        <span>{location}</span>
+                      </label>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
 
             {form.role === 'admin' && (
               <div className="space-y-2">
@@ -384,7 +463,7 @@ export default function SuperAdminAdmins() {
               </div>
             )}
 
-            {/* Permissions Checkboxes */}
+            {form.role !== 'audit' && (
             <div className="space-y-3 border-t pt-3">
               <Label className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
                 Selected Access Rights & Permissions
@@ -440,11 +519,12 @@ export default function SuperAdminAdmins() {
                 </label>
               </div>
             </div>
+            )}
           </div>
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleSave}>{editMode ? 'Update Admin' : 'Create Admin'}</Button>
+            <Button onClick={handleSave}>{editMode ? 'Update User' : 'Create User'}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

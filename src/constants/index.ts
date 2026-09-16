@@ -96,6 +96,19 @@ export const ADMIN_NAV: NavItem[] = [
   },
 ]
 
+export const AUDIT_NAV: NavItem[] = [
+  { title: 'Management Dashboard', href: '/audit', icon: 'LayoutDashboard' },
+  {
+    title: 'Report Generation',
+    href: '/audit/reports',
+    icon: 'FileBarChart',
+    children: [
+      { title: 'Report Generation', href: '/audit/reports', icon: 'FileBarChart' },
+      { title: 'Payment History', href: '/audit/payments', icon: 'History' },
+    ],
+  },
+]
+
 export const SUPER_ADMIN_NAV: NavItem[] = [
   { title: 'Management Dashboard', href: '/super-admin', icon: 'LayoutDashboard' },
   { title: 'Analytics', href: '/super-admin/analytics', icon: 'TrendingUp' },

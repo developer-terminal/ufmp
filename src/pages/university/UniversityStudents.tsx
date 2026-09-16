@@ -153,8 +153,8 @@ export default function UniversityStudents() {
                     <TableHead>Session</TableHead>
                     <TableHead>Year</TableHead>
                     <TableHead className="text-right">Due</TableHead>
-                    <TableHead className="text-right">Received</TableHead>
                     <TableHead className="text-right">Pending</TableHead>
+                    <TableHead className="text-right">Received</TableHead>
                     <TableHead className="text-right">Excess</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="w-16" />
@@ -190,11 +190,11 @@ export default function UniversityStudents() {
                         <TableCell className="text-sm text-right font-medium">
                           {formatStudentAmount(fixed, cur)}
                         </TableCell>
-                        <TableCell className="text-sm text-right font-medium text-emerald-700">
-                          {formatStudentAmount(received, cur)}
-                        </TableCell>
                         <TableCell className="text-sm text-right font-medium text-amber-700">
                           {pendingDue > 0 ? formatStudentAmount(pendingDue, cur) : '—'}
+                        </TableCell>
+                        <TableCell className="text-sm text-right font-medium text-emerald-700">
+                          {formatStudentAmount(received, cur)}
                         </TableCell>
                         <TableCell className="text-sm text-right font-medium text-blue-600">
                           {excess > 0 ? formatStudentAmount(excess, cur) : '—'}

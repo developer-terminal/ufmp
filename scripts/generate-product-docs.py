@@ -335,7 +335,7 @@ def section_features(doc):
         [
             ["University-Wise Fees", "Per university and session: total due, received, pending (USD) with student counts"],
             ["Batch-Wise (Current vs Last)", "Last-year batch pending vs current batch (pending + current fee)"],
-            ["Package vs Yearly", "Pending split: Per Year vs One Time, with counts"],
+            ["Pending Yearly vs Package", "Pending split: Per Year vs One Time, with counts"],
             ["Pending Fee (>, =, or <)", "Universities matching a fee amount rule; pending and collected"],
             ["Mode Payment Type", "Received amounts by Quick, Meduhub, Direct-U/I/E, Other"],
             ["Passout Student", "Graduated students with payment history and fee-update audit"],

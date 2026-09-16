@@ -19,6 +19,8 @@ export type LoginSuccess = {
     universityId?: string
     universityCode?: string
     universityName?: string
+    managedUniversityCodes?: string[]
+    managedLocations?: string[]
   }
 }
 
@@ -68,7 +70,7 @@ export async function authenticateLogin(identifierRaw: string, passwordRaw: stri
 }
 
 async function authenticateUserByEmail(email: string, password: string): Promise<LoginSuccess> {
-  const user = await User.findOne({ email }).select('+passwordHash tokenVersion mustChangePassword status studentId role name email universityId universityCode universityName')
+  const user = await User.findOne({ email }).select('+passwordHash tokenVersion mustChangePassword status studentId role name email universityId universityCode universityName managedUniversityCodes managedLocations')
   if (!user?.passwordHash) {
     await dummyCompare(password)
     throw new LoginDenied(401, GENERIC_STAFF_ERROR, 'AUTH_INVALID')
@@ -143,6 +145,8 @@ function issueSession(user: {
   universityId?: string
   universityCode?: string
   universityName?: string
+  managedUniversityCodes?: string[]
+  managedLocations?: string[]
   tokenVersion?: number
   mustChangePassword?: boolean
 }): LoginSuccess {
@@ -159,6 +163,8 @@ function issueSession(user: {
       universityId: user.universityId,
       universityCode: user.universityCode,
       universityName: user.universityName,
+      managedUniversityCodes: user.managedUniversityCodes,
+      managedLocations: user.managedLocations,
     },
   }
 }

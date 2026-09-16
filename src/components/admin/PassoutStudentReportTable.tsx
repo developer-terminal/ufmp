@@ -15,6 +15,8 @@ export type PassoutReportRow = {
   university: string
   session: string
   yearLabel: string
+  totalDueUsd: number
+  pendingUsd: number
   totalPaidUsd: number
   passoutDate: string
   reasonLabel: string
@@ -31,6 +33,8 @@ export function buildPassoutReportRows(students: Student[]): PassoutReportRow[] 
       university: s.university,
       session: s.session,
       yearLabel: getStudentYearLabel(s),
+      totalDueUsd: convertToUsd(Math.abs(Number(s.totalFee || 0)), s.currency),
+      pendingUsd: convertToUsd(Math.max(0, Number(s.pendingFee || 0)), s.currency),
       totalPaidUsd: convertToUsd(s.paidFee, s.currency),
       passoutDate: s.passedOutAt ? formatDate(s.passedOutAt) : '—',
       reasonLabel: s.passoutReason === 'auto' ? 'Auto (6th year complete)' : 'Manual',
@@ -98,8 +102,8 @@ function FeeUpdateLogBlock({ logs }: { logs: FeeUpdateLog[] }) {
             <TableHead className="text-xs">When</TableHead>
             <TableHead className="text-xs">Admin</TableHead>
             <TableHead className="text-xs text-right">Total Due Δ</TableHead>
-            <TableHead className="text-xs text-right">Received Δ</TableHead>
             <TableHead className="text-xs text-right">Pending Δ</TableHead>
+            <TableHead className="text-xs text-right">Received Δ</TableHead>
             <TableHead className="text-xs">Installments</TableHead>
           </TableRow>
         </TableHeader>
@@ -109,8 +113,8 @@ function FeeUpdateLogBlock({ logs }: { logs: FeeUpdateLog[] }) {
               <TableCell className="text-xs whitespace-nowrap">{formatDate(log.timestamp)}</TableCell>
               <TableCell className="text-xs">{log.adminName || log.adminEmail || '—'}</TableCell>
               <TableCell className="text-xs text-right font-mono">{log.delta?.totalFee ?? 0}</TableCell>
-              <TableCell className="text-xs text-right font-mono">{log.delta?.paidFee ?? 0}</TableCell>
               <TableCell className="text-xs text-right font-mono">{log.delta?.pendingFee ?? 0}</TableCell>
+              <TableCell className="text-xs text-right font-mono">{log.delta?.paidFee ?? 0}</TableCell>
               <TableCell className="text-xs">
                 {(log.installmentChanges?.length ?? log.newValues?.installmentCount ?? 0) || '—'}
               </TableCell>
@@ -136,6 +140,8 @@ export function PassoutStudentReportTable({ rows, feeLogsByStudent }: Props) {
             <TableHead>University</TableHead>
             <TableHead>Session</TableHead>
             <TableHead>Year</TableHead>
+            <TableHead className={cn('text-right', FEE_COLOR.total)}>Total Due (USD)</TableHead>
+            <TableHead className={cn('text-right', FEE_COLOR.pending)}>Pending (USD)</TableHead>
             <TableHead className={cn('text-right', FEE_COLOR.received)}>Total Received (USD)</TableHead>
             <TableHead>Passout Date</TableHead>
             <TableHead>Reason</TableHead>
@@ -161,6 +167,12 @@ export function PassoutStudentReportTable({ rows, feeLogsByStudent }: Props) {
                   <TableCell className="text-sm max-w-[140px] truncate">{row.university}</TableCell>
                   <TableCell className="text-sm whitespace-nowrap">{row.session}</TableCell>
                   <TableCell className="text-xs">{row.yearLabel}</TableCell>
+                  <TableCell className={cn('text-right font-mono text-sm', FEE_COLOR.total)}>
+                    {formatStudentAmount(row.totalDueUsd, 'USD')}
+                  </TableCell>
+                  <TableCell className={cn('text-right font-mono text-sm', FEE_COLOR.pending)}>
+                    {formatStudentAmount(row.pendingUsd, 'USD')}
+                  </TableCell>
                   <TableCell className={cn('text-right font-mono text-sm', FEE_COLOR.received)}>
                     {formatStudentAmount(row.totalPaidUsd, 'USD')}
                   </TableCell>
@@ -174,7 +186,7 @@ export function PassoutStudentReportTable({ rows, feeLogsByStudent }: Props) {
                 </TableRow>
                 {open && (
                   <TableRow className="bg-muted/20 hover:bg-muted/20">
-                    <TableCell colSpan={10} className="p-4 space-y-4">
+                    <TableCell colSpan={12} className="p-4 space-y-4">
                       <div>
                         <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
                           Transaction history ({payments.length})

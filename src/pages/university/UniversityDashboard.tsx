@@ -193,8 +193,8 @@ export default function UniversityDashboard() {
                   <TableHead>Session</TableHead>
                   <TableHead>Year</TableHead>
                   <TableHead className="text-right">Due</TableHead>
-                  <TableHead className="text-right">Received</TableHead>
                   <TableHead className="text-right">Pending</TableHead>
+                  <TableHead className="text-right">Received</TableHead>
                   <TableHead className="text-right">Excess</TableHead>
                   <TableHead className="w-16" />
                 </TableRow>
@@ -219,10 +219,10 @@ export default function UniversityDashboard() {
                       <TableCell className="text-sm whitespace-nowrap">{s.session || '—'}</TableCell>
                       <TableCell className="text-sm">{getStudentYearLabel(s)}</TableCell>
                       <TableCell className="text-sm text-right">{formatStudentAmount(fixed, cur)}</TableCell>
-                      <TableCell className="text-sm text-right text-emerald-700">{formatStudentAmount(received, cur)}</TableCell>
                       <TableCell className="text-sm text-right text-amber-700">
                         {pendingDue > 0 ? formatStudentAmount(pendingDue, cur) : '—'}
                       </TableCell>
+                      <TableCell className="text-sm text-right text-emerald-700">{formatStudentAmount(received, cur)}</TableCell>
                       <TableCell className="text-sm text-right text-blue-600">
                         {excess > 0 ? formatStudentAmount(excess, cur) : '—'}
                       </TableCell>

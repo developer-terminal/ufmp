@@ -1,0 +1,17 @@
+export function portalHome(role: string | null | undefined) {
+  if (role === 'super-admin') return '/super-admin'
+  if (role === 'audit') return '/audit'
+  if (role === 'admin') return '/admin'
+  if (role === 'university') return '/university'
+  return '/student/profile'
+}
+
+export function reportsHome(role: string | null | undefined) {
+  if (role === 'audit') return '/audit/reports'
+  if (role === 'super-admin') return '/super-admin/reports'
+  return '/admin/reports'
+}
+
+export function isAuditRole(role: string | null | undefined) {
+  return role === 'audit'
+}

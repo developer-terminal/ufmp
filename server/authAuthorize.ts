@@ -10,6 +10,7 @@ export function toUniversityAuthUser(user: AuthUser): UniversityAuthUser {
     universityCode: user.universityCode,
     universityName: user.universityName,
     managedUniversityCodes: user.managedUniversityCodes,
+    managedLocations: user.managedLocations,
   }
 }
 
@@ -39,7 +40,7 @@ export function authorizeStudentRecord(
     return { ok: true }
   }
 
-  if (user.role === 'admin') {
+  if (user.role === 'admin' || user.role === 'audit') {
     if (!studentBelongsToScope(doc, toUniversityAuthUser(user))) {
       return {
         ok: false,

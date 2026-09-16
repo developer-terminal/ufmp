@@ -10,6 +10,7 @@ import { useApp } from '@/context/AppContext'
 import { apiRequest } from '@/utils/api'
 import { formatUSD, formatDate, DEFAULT_EXCHANGE_RATE, formatStudentAmount } from '@/utils/format'
 import { normalizeCurrency } from '@/utils/feeCalc'
+import { isAuditRole } from '@/utils/portal'
 
 interface ApiPayment {
   _id: string
@@ -26,13 +27,14 @@ interface ApiPayment {
 export default function AdminPaymentHistory() {
   const navigate = useNavigate()
   const { role } = useApp()
+  const readOnly = isAuditRole(role)
   const [apiPayments, setApiPayments] = useState<ApiPayment[]>([])
   const [search, setSearch] = useState('')
   const [modeFilter, setModeFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [currencyFilter, setCurrencyFilter] = useState('all')
 
-  const targetPrefix = role === 'super-admin' ? '/super-admin' : '/admin'
+  const targetPrefix = role === 'super-admin' ? '/super-admin' : role === 'audit' ? '/audit' : '/admin'
 
   useEffect(() => {
     const token = localStorage.getItem('feeflow-token')
@@ -99,6 +101,7 @@ export default function AdminPaymentHistory() {
   }, [allPayments])
 
   const handleRowClick = (pay: { studentId?: string; sdmId?: string }) => {
+    if (readOnly) return
     const routeId = pay.sdmId
       ? String(pay.sdmId).replace(/^rus-sdm-/i, '')
       : pay.studentId
@@ -206,7 +209,11 @@ export default function AdminPaymentHistory() {
                     const instLabel = pay.installmentNo ? `Installment ${pay.installmentNo}` : pay.description || 'Payment'
 
                     return (
-                      <TableRow key={pay.id || i} onClick={() => handleRowClick(pay)} className="cursor-pointer hover:bg-muted/30 transition-colors">
+                      <TableRow
+                        key={pay.id || i}
+                        onClick={() => handleRowClick(pay)}
+                        className={readOnly ? 'hover:bg-muted/30 transition-colors' : 'cursor-pointer hover:bg-muted/30 transition-colors'}
+                      >
                         <TableCell>
                           <div className="font-semibold text-sm">{pay.studentName}</div>
                           <div className="text-[11px] text-muted-foreground font-mono">{String(pay.sdmId || '').replace('rus-sdm-', '')}</div>
@@ -223,7 +230,7 @@ export default function AdminPaymentHistory() {
                             {pay.status || 'success'}
                           </Badge>
                         </TableCell>
-                        <TableCell><ArrowRight className="h-4 w-4 text-muted-foreground" /></TableCell>
+                        <TableCell>{readOnly ? null : <ArrowRight className="h-4 w-4 text-muted-foreground" />}</TableCell>
                       </TableRow>
                     )
                   })

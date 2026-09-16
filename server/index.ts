@@ -53,7 +53,8 @@ import {
   exportStudentRows,
   studentsToCsv,
 } from './studentQuery.js'
-import { studentScopeFilter, managedUniversityCodes, assignUniversityForCreate, universityFieldsForUpdate, catalogFields, normalizeManagedUniversityCodes } from './universityScope.js'
+import { studentScopeFilter, managedUniversityCodes, assignUniversityForCreate, universityFieldsForUpdate, catalogFields, normalizeManagedUniversityCodes, normalizeManagedLocations } from './universityScope.js'
+import { AUDIT_PERMISSIONS, REPORT_READ_ROLES, STAFF_READ_ROLES } from './authPermissions.js'
 import { uploadSingle, persistUploadedFile, publicFileUrl, handleUploadError } from './fileStorage.js'
 import { paymentProofToDownloadItem, streamAuthorizedFile } from './fileAccess.js'
 import { uploadConfig, ensureUploadDirs } from './uploadConfig.js'
@@ -156,7 +157,8 @@ app.get('/api/auth/me', requireAuth, async (_request, response, next) => {
       universityId: user.universityId,
       universityCode: user.universityCode,
       universityName: user.universityName,
-      managedUniversityCodes: user.role === 'admin' ? managedUniversityCodes(user) : user.managedUniversityCodes || [],
+      managedUniversityCodes: user.role === 'admin' || user.role === 'audit' ? managedUniversityCodes(user) : user.managedUniversityCodes || [],
+      managedLocations: user.managedLocations || [],
       mustChangePassword: Boolean(user.mustChangePassword),
       status: user.status,
     })
@@ -196,7 +198,7 @@ app.post('/api/auth/reset-password', async (request, response, next) => {
   }
 })
 
-app.get('/api/universities', authenticate(['admin', 'super-admin', 'university']), async (request, response, next) => {
+app.get('/api/universities', authenticate(['admin', 'super-admin', 'university', 'audit']), async (request, response, next) => {
   try {
     const user = getAuthUser(response)
     const filter: Record<string, unknown> = { active: true }
@@ -206,6 +208,10 @@ app.get('/api/universities', authenticate(['admin', 'super-admin', 'university']
       if (code) filter.code = code
       else if (user.universityId) filter._id = user.universityId
       else return response.json([])
+    } else if (user.role === 'audit') {
+      const locations = normalizeManagedLocations(user.managedLocations)
+      if (locations.length === 0) return response.json([])
+      filter.$or = locations.map((location) => ({ location: new RegExp(`^${location.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }))
     } else if (user.role === 'admin' && !catalogView) {
       const { expandUniversityCodes } = await import('./importUniversities.js')
       const codes = expandUniversityCodes(managedUniversityCodes(user))
@@ -223,21 +229,39 @@ app.patch('/api/universities/:id', authenticate(['admin', 'super-admin']), requi
 
 app.get('/api/admin-users', authenticate(['super-admin']), async (_request, response, next) => {
   try {
-    response.json(await User.find({ role: { $in: ['admin', 'super-admin'] } }).sort({ createdAt: -1 }))
+    response.json(await User.find({ role: { $in: ['admin', 'super-admin', 'audit'] } }).sort({ createdAt: -1 }))
   } catch (error) { next(error) }
 })
 
 app.post('/api/admin-users', authenticate(['super-admin']), async (request, response, next) => {
   try {
-    const { name, email, password, role, permissions, managedUniversityCodes: managedCodes } = request.body
+    const { name, email, password, role, permissions, managedUniversityCodes: managedCodes, managedLocations } = request.body
     if (!name || !email || !password) {
       return response.status(400).json({ error: 'Name, email, and password are required' })
+    }
+    const nextRole = role === 'super-admin' || role === 'audit' ? role : 'admin'
+    if (nextRole === 'audit') {
+      const locations = normalizeManagedLocations(managedLocations)
+      if (locations.length === 0) {
+        return response.status(400).json({ error: 'Select at least one country/location for this audit user' })
+      }
+      const user = await User.create({
+        name: String(name).trim(),
+        email: String(email).toLowerCase().trim(),
+        passwordHash: await bcrypt.hash(String(password).trim(), 12),
+        role: 'audit',
+        permissions: { ...AUDIT_PERMISSIONS },
+        status: 'active',
+        managedLocations: locations,
+        managedUniversityCodes: [],
+      })
+      return response.status(201).json(user)
     }
     const user = await User.create({
       name: String(name).trim(),
       email: String(email).toLowerCase().trim(),
       passwordHash: await bcrypt.hash(String(password).trim(), 12),
-      role: role || 'admin',
+      role: nextRole,
       permissions: permissions || {
         canEditStudents: true,
         canUpdateFees: true,
@@ -255,14 +279,31 @@ app.post('/api/admin-users', authenticate(['super-admin']), async (request, resp
 
 app.patch('/api/admin-users/:id', authenticate(['super-admin']), async (request, response, next) => {
   try {
-    const { name, email, password, role, permissions, status, managedUniversityCodes: managedCodes } = request.body
+    const existing = await User.findById(request.params.id)
+    if (!existing || !['admin', 'super-admin', 'audit'].includes(String(existing.role))) {
+      return response.status(404).json({ error: 'User not found' })
+    }
+    const { name, email, password, role, permissions, status, managedUniversityCodes: managedCodes, managedLocations } = request.body
     const updateData: Record<string, any> = {}
     if (name) updateData.name = String(name).trim()
     if (email) updateData.email = String(email).toLowerCase().trim()
-    if (role) updateData.role = role
-    if (permissions) updateData.permissions = permissions
+    if (role === 'super-admin' || role === 'admin' || role === 'audit') updateData.role = role
     if (status) updateData.status = status
-    if (managedCodes !== undefined) updateData.managedUniversityCodes = normalizeManagedUniversityCodes(managedCodes)
+    const nextRole = updateData.role || existing.role
+    if (nextRole === 'audit') {
+      const locations = managedLocations !== undefined
+        ? normalizeManagedLocations(managedLocations)
+        : normalizeManagedLocations(existing.managedLocations)
+      if (locations.length === 0) {
+        return response.status(400).json({ error: 'Select at least one country/location for this audit user' })
+      }
+      updateData.managedLocations = locations
+      updateData.permissions = { ...AUDIT_PERMISSIONS }
+      updateData.managedUniversityCodes = []
+    } else {
+      if (permissions) updateData.permissions = permissions
+      if (managedCodes !== undefined) updateData.managedUniversityCodes = normalizeManagedUniversityCodes(managedCodes)
+    }
     if (password && String(password).trim()) {
       updateData.passwordHash = await bcrypt.hash(String(password).trim(), 12)
     }
@@ -384,7 +425,7 @@ function paymentDocuments(payments: Array<{ _id?: unknown; receiptNo?: string; p
     .filter(Boolean)
 }
 
-app.get('/api/students/stats', authenticate(['admin', 'super-admin', 'university']), requireUniversityScope(), async (request, response, next) => {
+app.get('/api/students/stats', authenticate(STAFF_READ_ROLES), requireUniversityScope(), async (request, response, next) => {
   try {
     const { scopeFilter } = scopedStudentFilter(request, response)
     const params = parseStudentListParams(request.query as Record<string, unknown>)
@@ -396,7 +437,7 @@ app.get('/api/students/stats', authenticate(['admin', 'super-admin', 'university
   } catch (error) { next(error) }
 })
 
-app.get('/api/students/export', authenticate(['admin', 'super-admin', 'university']), requireUniversityScope(), requireExportAccess(), async (request, response, next) => {
+app.get('/api/students/export', authenticate(STAFF_READ_ROLES), requireUniversityScope(), requireExportAccess(), async (request, response, next) => {
   try {
     const { scopeFilter } = scopedStudentFilter(request, response)
     const params = parseStudentListParams(request.query as Record<string, unknown>)
@@ -411,7 +452,7 @@ app.get('/api/students/export', authenticate(['admin', 'super-admin', 'universit
   } catch (error) { next(error) }
 })
 
-app.get('/api/students', authenticate(['admin', 'super-admin', 'university']), requireUniversityScope(), async (request, response, next) => {
+app.get('/api/students', authenticate(STAFF_READ_ROLES), requireUniversityScope(), async (request, response, next) => {
   try {
     const { scopeFilter } = scopedStudentFilter(request, response)
     const params = parseStudentListParams(request.query as Record<string, unknown>)
@@ -1347,7 +1388,7 @@ app.post('/api/notifications/read-all', authenticate(['student']), async (_reque
   } catch (error) { next(error) }
 })
 
-app.post('/api/activities', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+app.post('/api/activities', authenticate(['admin', 'super-admin', 'audit']), async (request, response, next) => {
   try {
     const actor = getAuthUser(response)
     // Always derive identity and IP from the verified server context — never
@@ -1366,7 +1407,7 @@ app.post('/api/activities', authenticate(['admin', 'super-admin']), async (reque
   } catch (error) { next(error) }
 })
 
-app.get('/api/payments', authenticate(['admin', 'super-admin']), async (_request, response, next) => {
+app.get('/api/payments', authenticate(REPORT_READ_ROLES), async (_request, response, next) => {
   try {
     const user = getAuthUser(response)
     const scope = studentScopeFilter(user)
@@ -1382,10 +1423,13 @@ app.get('/api/payments', authenticate(['admin', 'super-admin']), async (_request
           localField: 'studentId',
           foreignField: '_id',
           as: '_student',
-          pipeline: [{ $project: { name: 1, sdmId: 1, currency: 1, university: 1, universityName: 1, universityCode: 1 } }],
+          pipeline: [
+            ...(scopeHasFilter ? [{ $match: scope }] : []),
+            { $project: { name: 1, sdmId: 1, currency: 1, university: 1, universityName: 1, universityCode: 1 } },
+          ],
         },
       },
-      ...(scopeHasFilter ? [{ $match: Object.fromEntries(Object.entries(scope).map(([k, v]) => [`_student.${k}`, v])) }] : []),
+      ...(scopeHasFilter ? [{ $match: { '_student.0': { $exists: true } } }] : []),
       { $addFields: { studentId: { $ifNull: [{ $arrayElemAt: ['$_student', 0] }, null] } } },
       { $project: { _student: 0 } },
     ]
@@ -1394,7 +1438,7 @@ app.get('/api/payments', authenticate(['admin', 'super-admin']), async (_request
   } catch (error) { next(error) }
 })
 
-app.get('/api/fee-update-logs', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+app.get('/api/fee-update-logs', authenticate(REPORT_READ_ROLES), async (request, response, next) => {
   try {
     const user = getAuthUser(response)
     const scope = studentScopeFilter(user)
@@ -1457,7 +1501,7 @@ const DEFAULT_SESSIONS = [
   { name: '2026-2032', startYear: 2026, endYear: 2032, status: 'upcoming' },
 ]
 
-app.get('/api/sessions', authenticate(['admin', 'super-admin']), async (_request, response, next) => {
+app.get('/api/sessions', authenticate(['admin', 'super-admin', 'audit']), async (_request, response, next) => {
   try {
     let docs = await SessionBatch.find().sort({ startYear: -1 })
     if (docs.length === 0) {

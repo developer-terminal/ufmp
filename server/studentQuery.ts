@@ -953,10 +953,10 @@ function csvFeeSplit(row: Record<string, any>) {
 export function studentsToCsv(rows: Array<Record<string, any>>) {
   const headers = [
     'SDM ID', 'Name', 'University', 'Session', 'Year', 'Branch', 'Phone', 'Email',
-    'Currency', 'Total Due Fee', 'Received Fee', 'Pending Fee',
+    'Currency', 'Total Due Fee', 'Pending Fee', 'Received Fee',
     'Tuition Due', 'Mess Due', 'Admin Due',
-    'Tuition Received', 'Mess Received', 'Admin Received',
     'Tuition Pending', 'Mess Pending', 'Admin Pending',
+    'Tuition Received', 'Mess Received', 'Admin Received',
     'Status',
   ]
   const escape = (value: unknown) => {
@@ -969,10 +969,10 @@ export function studentsToCsv(rows: Array<Record<string, any>>) {
     const split = csvFeeSplit(row)
     lines.push([
       row.sdmId, row.name, row.university, row.session, row.course, row.branch || row.branchName,
-      row.phone, row.email, row.currency, row.totalFee, row.paidFee, row.pendingFee,
+      row.phone, row.email, row.currency, row.totalFee, row.pendingFee, row.paidFee,
       split.tuitionDue, split.messDue, split.otacDue,
-      split.tuitionReceived, split.messReceived, split.otacReceived,
       split.tuitionPending, split.messPending, split.otacPending,
+      split.tuitionReceived, split.messReceived, split.otacReceived,
       row.paymentStatus,
     ].map(escape).join(','))
   }

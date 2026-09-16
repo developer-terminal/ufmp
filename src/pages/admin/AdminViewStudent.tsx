@@ -477,13 +477,13 @@ export default function AdminViewStudent() {
                   <div className="text-[10px] uppercase text-blue-700 dark:text-blue-400">Total Due</div>
                   <div className="font-bold text-sm text-blue-700 dark:text-blue-400">{formatStudentAmountUsd(fees.fixedUsd, 'USD')}</div>
                 </div>
-                <div className="rounded-lg bg-emerald-500/10 p-2">
-                  <div className="text-[10px] uppercase text-emerald-700 dark:text-emerald-400">Received</div>
-                  <div className="font-bold text-sm text-emerald-700 dark:text-emerald-400">{formatStudentAmountUsd(fees.receivedUsd, 'USD')}</div>
-                </div>
                 <div className="rounded-lg bg-red-500/10 p-2">
                   <div className="text-[10px] uppercase text-red-700 dark:text-red-400">Pending</div>
                   <div className="font-bold text-sm text-red-700 dark:text-red-400">{formatStudentAmountUsd(fees.pendingUsd, 'USD')}</div>
+                </div>
+                <div className="rounded-lg bg-emerald-500/10 p-2">
+                  <div className="text-[10px] uppercase text-emerald-700 dark:text-emerald-400">Received</div>
+                  <div className="font-bold text-sm text-emerald-700 dark:text-emerald-400">{formatStudentAmountUsd(fees.receivedUsd, 'USD')}</div>
                 </div>
               </div>
               <div className="space-y-1">
@@ -565,18 +565,18 @@ export default function AdminViewStudent() {
                 <p className="text-2xl font-bold mt-1">{formatStudentAmountUsd(fees.fixedUsd, 'USD')}</p>
               </CardContent>
             </Card>
-            <Card className="border-l-4 border-l-emerald-500">
-              <CardContent className="p-4">
-                <p className="text-xs text-muted-foreground uppercase tracking-wide">Received</p>
-                <p className="text-2xl font-bold mt-1 text-emerald-600">{formatStudentAmountUsd(fees.receivedUsd, 'USD')}</p>
-              </CardContent>
-            </Card>
             <Card className="border-l-4 border-l-amber-500">
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Pending</p>
                 <p className="text-2xl font-bold mt-1 text-amber-600">
                   {fees.pending > 0 ? formatStudentAmountUsd(fees.pendingUsd, 'USD') : formatStudentAmountUsd(0, 'USD')}
                 </p>
+              </CardContent>
+            </Card>
+            <Card className="border-l-4 border-l-emerald-500">
+              <CardContent className="p-4">
+                <p className="text-xs text-muted-foreground uppercase tracking-wide">Received</p>
+                <p className="text-2xl font-bold mt-1 text-emerald-600">{formatStudentAmountUsd(fees.receivedUsd, 'USD')}</p>
               </CardContent>
             </Card>
             <Card className="border-l-4 border-l-sky-500">
@@ -596,7 +596,7 @@ export default function AdminViewStudent() {
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">Mess and Admin record</CardTitle>
-                <CardDescription>Due / received / pending for add-on fees. Edit on Update Fee.</CardDescription>
+                <CardDescription>Due / pending / received for add-on fees. Edit on Update Fee.</CardDescription>
               </CardHeader>
               <CardContent className="p-0 overflow-x-auto">
                 <Table>
@@ -605,8 +605,8 @@ export default function AdminViewStudent() {
                       <TableHead>Component</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">Due</TableHead>
-                      <TableHead className="text-right">Received</TableHead>
                       <TableHead className="text-right">Pending</TableHead>
+                      <TableHead className="text-right">Received</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -614,15 +614,15 @@ export default function AdminViewStudent() {
                       <TableCell className="font-medium">Mess</TableCell>
                       <TableCell>{student.messOptedIn || (student.messCharges || 0) > 0 ? 'On' : 'Off'}</TableCell>
                       <TableCell className="text-right">{formatStudentAmount(student.messCharges || 0, currency)}</TableCell>
-                      <TableCell className="text-right text-emerald-600">{formatStudentAmount(student.messReceived || 0, currency)}</TableCell>
                       <TableCell className="text-right text-amber-600">{formatStudentAmount(student.messPending || 0, currency)}</TableCell>
+                      <TableCell className="text-right text-emerald-600">{formatStudentAmount(student.messReceived || 0, currency)}</TableCell>
                     </TableRow>
                     <TableRow>
                       <TableCell className="font-medium">Admin</TableCell>
                       <TableCell>{student.otacOptedIn || (student.otac || 0) > 0 ? 'On' : 'Off'}</TableCell>
                       <TableCell className="text-right">{formatStudentAmount(student.otac || 0, currency)}</TableCell>
-                      <TableCell className="text-right text-emerald-600">{formatStudentAmount(student.otacReceived || 0, currency)}</TableCell>
                       <TableCell className="text-right text-amber-600">{formatStudentAmount(student.otacPending || 0, currency)}</TableCell>
+                      <TableCell className="text-right text-emerald-600">{formatStudentAmount(student.otacReceived || 0, currency)}</TableCell>
                     </TableRow>
                   </TableBody>
                 </Table>
@@ -634,7 +634,7 @@ export default function AdminViewStudent() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Year-wise Fee Structure</CardTitle>
-              <CardDescription>Due / received / pending by academic year</CardDescription>
+              <CardDescription>Due / pending / received by academic year</CardDescription>
             </CardHeader>
             <CardContent className="p-0 overflow-x-auto">
               {yearFees.length === 0 ? (
@@ -647,11 +647,11 @@ export default function AdminViewStudent() {
                     <TableRow>
                       <TableHead>Academic Year</TableHead>
                       <TableHead className="text-right">Tuition Due</TableHead>
-                      <TableHead className="text-right">Received</TableHead>
                       <TableHead className="text-right">Pending</TableHead>
+                      <TableHead className="text-right">Received</TableHead>
                       <TableHead className="text-right">Combined Due</TableHead>
-                      <TableHead className="text-right">Combined Recv</TableHead>
                       <TableHead className="text-right">Combined Pending</TableHead>
+                      <TableHead className="text-right">Combined Recv</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -659,11 +659,11 @@ export default function AdminViewStudent() {
                       <TableRow key={`${yf.academicYear}-${idx}`}>
                         <TableCell className="font-medium">{yf.academicYear || `Year ${idx + 1}`}</TableCell>
                         <TableCell className="text-right"><YearFeeCell value={yf.tuitionFixed} type="fixed" currency={currency} /></TableCell>
-                        <TableCell className="text-right"><YearFeeCell value={yf.tuitionReceived} type="paid" currency={currency} /></TableCell>
                         <TableCell className="text-right"><YearFeeCell value={yf.tuitionPending} type="pending" currency={currency} /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.tuitionReceived} type="paid" currency={currency} /></TableCell>
                         <TableCell className="text-right"><YearFeeCell value={yf.combinedFixed} type="fixed" currency={currency} /></TableCell>
-                        <TableCell className="text-right"><YearFeeCell value={yf.combinedReceived} type="paid" currency={currency} /></TableCell>
                         <TableCell className="text-right"><YearFeeCell value={yf.combinedPending} type="pending" currency={currency} /></TableCell>
+                        <TableCell className="text-right"><YearFeeCell value={yf.combinedReceived} type="paid" currency={currency} /></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -819,8 +819,8 @@ export default function AdminViewStudent() {
                     <TableRow>
                       <TableHead>Type</TableHead>
                       <TableHead className="text-right">Amount</TableHead>
-                      <TableHead className="text-right">Received</TableHead>
                       <TableHead className="text-right">Pending</TableHead>
+                      <TableHead className="text-right">Received</TableHead>
                       <TableHead>Status</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -829,8 +829,8 @@ export default function AdminViewStudent() {
                       <TableRow key={rec.id}>
                         <TableCell className="font-medium text-sm">{rec.feeType}</TableCell>
                         <TableCell className="text-right">{formatCurrency(rec.amount)}</TableCell>
-                        <TableCell className="text-right text-emerald-600">{formatCurrency(rec.paid)}</TableCell>
                         <TableCell className="text-right text-amber-600">{formatCurrency(rec.pending)}</TableCell>
+                        <TableCell className="text-right text-emerald-600">{formatCurrency(rec.paid)}</TableCell>
                         <TableCell><StatusBadge status={rec.status} /></TableCell>
                       </TableRow>
                     ))}

@@ -1,6 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { DashboardLayout } from '@/layouts/DashboardLayout'
-import { STUDENT_NAV, ADMIN_NAV, SUPER_ADMIN_NAV, UNIVERSITY_NAV } from '@/constants'
+import { STUDENT_NAV, ADMIN_NAV, SUPER_ADMIN_NAV, UNIVERSITY_NAV, AUDIT_NAV } from '@/constants'
 
 import ErrorPage from '@/pages/public/ErrorPage'
 import LoginPage from '@/pages/public/LoginPage'
@@ -118,6 +118,24 @@ export const router = createBrowserRouter([
       { path: 'logs', element: <SuperAdminLogs /> },
       { path: 'payments', element: <AdminPaymentHistory /> },
       { path: 'master-data', element: <AdminMasterData /> },
+    ],
+  },
+
+  {
+    path: '/audit',
+    element: (
+      <DashboardLayout
+        navItems={AUDIT_NAV}
+        roleLabel="Audit Portal"
+        userName="Auditor"
+        userRole="Audit"
+      />
+    ),
+    errorElement: <ErrorPage />,
+    children: [
+      { index: true, element: <SuperAdminDashboard /> },
+      { path: 'reports', element: <SuperAdminReports /> },
+      { path: 'payments', element: <AdminPaymentHistory /> },
     ],
   },
 

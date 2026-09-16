@@ -76,22 +76,22 @@ export default function StudentFeeDetails() {
                 <TableRow>
                   <TableHead>Component</TableHead>
                   <TableHead className="text-right">Due</TableHead>
-                  <TableHead className="text-right">Received</TableHead>
                   <TableHead className="text-right">Pending</TableHead>
+                  <TableHead className="text-right">Received</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 <TableRow>
                   <TableCell>Mess</TableCell>
                   <TableCell className="text-right">{formatStudentAmount(student.messCharges || 0, currency)}</TableCell>
-                  <TableCell className="text-right text-emerald-600">{formatStudentAmount(student.messReceived || 0, currency)}</TableCell>
                   <TableCell className="text-right text-red-600">{formatStudentAmount(student.messPending || 0, currency)}</TableCell>
+                  <TableCell className="text-right text-emerald-600">{formatStudentAmount(student.messReceived || 0, currency)}</TableCell>
                 </TableRow>
                 <TableRow>
                   <TableCell>Admin</TableCell>
                   <TableCell className="text-right">{formatStudentAmount(student.otac || 0, currency)}</TableCell>
-                  <TableCell className="text-right text-emerald-600">{formatStudentAmount(student.otacReceived || 0, currency)}</TableCell>
                   <TableCell className="text-right text-red-600">{formatStudentAmount(student.otacPending || 0, currency)}</TableCell>
+                  <TableCell className="text-right text-emerald-600">{formatStudentAmount(student.otacReceived || 0, currency)}</TableCell>
                 </TableRow>
               </TableBody>
             </Table>
@@ -118,9 +118,9 @@ export default function StudentFeeDetails() {
                   <TableHead>Year</TableHead>
                   <TableHead className="text-right">Previous Year Fee</TableHead>
                   <TableHead className="text-right">Current Fee</TableHead>
-                  <TableHead className="text-right text-emerald-600">Received</TableHead>
                   <TableHead className="text-right text-red-600">Dues</TableHead>
                   <TableHead className="text-right text-red-600">Pending Fee</TableHead>
+                  <TableHead className="text-right text-emerald-600">Received</TableHead>
                   <TableHead>Status</TableHead>
                 </TableRow>
               </TableHeader>
@@ -134,9 +134,6 @@ export default function StudentFeeDetails() {
                     <TableCell className="text-right font-medium">
                       {formatStudentAmount(row.currentFee, currency)}
                     </TableCell>
-                    <TableCell className="text-right text-emerald-600 font-medium">
-                      {formatStudentAmount(row.received, currency)}
-                    </TableCell>
                     <TableCell className="text-right font-medium text-red-600 dark:text-red-400">
                       {formatStudentAmount(row.dues, currency)}
                     </TableCell>
@@ -144,6 +141,9 @@ export default function StudentFeeDetails() {
                       <span className="whitespace-nowrap">
                         {row.academicYear}: {formatStudentAmount(row.pending, currency)}
                       </span>
+                    </TableCell>
+                    <TableCell className="text-right text-emerald-600 font-medium">
+                      {formatStudentAmount(row.received, currency)}
                     </TableCell>
                     <TableCell>
                       {row.kind === 'current' ? (

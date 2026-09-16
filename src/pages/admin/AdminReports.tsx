@@ -135,7 +135,7 @@ const REPORT_CARDS: Array<{
   {
     id: 'university-fees',
     title: 'University-Wise Fees',
-    description: 'Per university and session: total due, received, and pending in USD with student counts.',
+    description: 'Per university and session: total due, pending, and received in USD with student counts.',
     icon: Wallet,
   },
   {
@@ -146,14 +146,14 @@ const REPORT_CARDS: Array<{
   },
   {
     id: 'pending-university',
-    title: 'Package vs Yearly',
+    title: 'Pending Yearly vs Package',
     description: 'Per university pending: Per Year vs One Time packages, with student counts and totals.',
     icon: Clock,
   },
   {
     id: 'university-comparison',
     title: 'Pending Fee (>, =, or < )',
-    description: 'University rows for students matching a fee amount rule, with pending and collected breakdown in USD.',
+    description: 'University rows for students matching a fee amount rule, with due, pending, and received breakdown in USD.',
     icon: Scale,
   },
   {
@@ -171,7 +171,7 @@ const REPORT_CARDS: Array<{
   {
     id: 'master-student-data',
     title: 'Master Student Data',
-    description: 'University-wise and session-wide student fee ledger: hostel room, tuition/mess/admin due · received · pending, installments. Export Excel/CSV.',
+    description: 'University-wise and session-wide student fee ledger: hostel room, tuition/mess/admin due · pending · received, installments. Export Excel/CSV.',
     icon: Database,
   },
 ]
@@ -611,6 +611,8 @@ export default function AdminReports() {
     const byUniversity = new Map<string, {
       university: string
       totalCount: number
+      billedCount: number
+      dueAmountUsd: number
       pendingCount: number
       pendingAmountUsd: number
       paidCount: number
@@ -635,6 +637,8 @@ export default function AdminReports() {
         row = {
           university: uniName,
           totalCount: 0,
+          billedCount: 0,
+          dueAmountUsd: 0,
           pendingCount: 0,
           pendingAmountUsd: 0,
           paidCount: 0,
@@ -648,6 +652,7 @@ export default function AdminReports() {
       }
 
       row.totalCount += 1
+      const totalFee = Math.abs(Number(student.totalFee || 0))
       const pendingFee = Number(student.pendingFee || 0)
       const paidFee = Math.abs(Number(student.paidFee || 0))
       const split = feeSplitUsd(student)
@@ -655,6 +660,11 @@ export default function AdminReports() {
       if (split.otacPendingUsd > 0) row.otacPendingUsd += split.otacPendingUsd
       row.messReceivedUsd += split.messReceivedUsd
       row.otacReceivedUsd += split.otacReceivedUsd
+
+      if (totalFee > 0) {
+        row.billedCount += 1
+        row.dueAmountUsd = addUsd(row.dueAmountUsd, totalFee, student.currency)
+      }
 
       if (pendingFee > 0) {
         row.pendingCount += 1
@@ -673,6 +683,8 @@ export default function AdminReports() {
 
   const comparisonSummary = useMemo(() => {
     let totalCount = 0
+    let billedCount = 0
+    let dueAmountUsd = 0
     let pendingCount = 0
     let pendingAmountUsd = 0
     let paidCount = 0
@@ -680,6 +692,8 @@ export default function AdminReports() {
 
     for (const row of comparisonRows) {
       totalCount += row.totalCount
+      billedCount += row.billedCount
+      dueAmountUsd += row.dueAmountUsd
       pendingCount += row.pendingCount
       pendingAmountUsd += row.pendingAmountUsd
       paidCount += row.paidCount
@@ -688,6 +702,8 @@ export default function AdminReports() {
 
     return {
       totalCount,
+      billedCount,
+      dueAmountUsd,
       pendingCount,
       pendingAmountUsd,
       pendingAmountLabel: formatUsdCell(pendingAmountUsd),
@@ -702,6 +718,7 @@ export default function AdminReports() {
     return [
       ['Report Summary'],
       ['Matching Students', comparisonSummary.totalCount],
+      ['Total Due Fee', formatUsdExportWithCount(comparisonSummary.dueAmountUsd, comparisonSummary.billedCount)],
       ['Pending Amount', formatUsdExportWithCount(comparisonSummary.pendingAmountUsd, comparisonSummary.pendingCount)],
       ['Received Amount', formatUsdExportWithCount(comparisonSummary.collectedAmountUsd, comparisonSummary.paidCount)],
       ['Filter', `${compareFieldLabel(compareField)} ${opLabel(compareOp).toLowerCase()} ${compareAmount || '0'}`],
@@ -881,19 +898,19 @@ export default function AdminReports() {
       case 'university-fees':
         return {
           filename: 'university-wise-fees',
-          headers: ['Universities Names', 'Session', 'Total Due Fee', 'Received Amount', 'Pending Amount', 'Mess Due', 'Mess Received', 'Mess Pending', 'Admin Due', 'Admin Received', 'Admin Pending'],
+          headers: ['Universities Names', 'Session', 'Total Due Fee', 'Mess Due', 'Admin Due', 'Pending Amount', 'Mess Pending', 'Admin Pending', 'Received Amount', 'Mess Received', 'Admin Received'],
           transformRow: (row: (typeof universityFeeRows)[number]) => [
             row.university,
             row.session,
             formatUsdExportWithCount(row.dueUsd, row.dueCount),
-            formatUsdExportWithCount(row.receivedUsd, row.receivedCount),
-            formatUsdExportWithCount(row.pendingUsd, row.pendingCount),
             formatUsdCell(row.messDueUsd),
-            formatUsdCell(row.messReceivedUsd),
-            formatUsdCell(row.messPendingUsd),
             formatUsdCell(row.otacDueUsd),
-            formatUsdCell(row.otacReceivedUsd),
+            formatUsdExportWithCount(row.pendingUsd, row.pendingCount),
+            formatUsdCell(row.messPendingUsd),
             formatUsdCell(row.otacPendingUsd),
+            formatUsdExportWithCount(row.receivedUsd, row.receivedCount),
+            formatUsdCell(row.messReceivedUsd),
+            formatUsdCell(row.otacReceivedUsd),
           ],
         }
       case 'university-comparison':
@@ -903,23 +920,25 @@ export default function AdminReports() {
             'University Name',
             'Session',
             'Study',
+            'Total Due Fee',
             'Pending Amount',
             'Received Amount',
-            'Mess Received',
             'Mess Pending',
-            'Admin Received',
             'Admin Pending',
+            'Mess Received',
+            'Admin Received',
           ],
           transformRow: (row: (typeof comparisonRows)[number]) => [
             row.university,
             compareReportSession === 'all' ? 'All Sessions' : compareReportSession,
             compareReportYear === 'all' ? 'All Years' : formatStudyYearLabel(Number(compareReportYear)),
+            formatUsdExportWithCount(row.dueAmountUsd, row.billedCount),
             formatUsdExportWithCount(row.pendingAmountUsd, row.pendingCount),
             formatUsdExportWithCount(row.collectedAmountUsd, row.paidCount),
-            formatUsdCell(row.messReceivedUsd),
             formatUsdCell(row.messPendingUsd),
-            formatUsdCell(row.otacReceivedUsd),
             formatUsdCell(row.otacPendingUsd),
+            formatUsdCell(row.messReceivedUsd),
+            formatUsdCell(row.otacReceivedUsd),
           ],
         }
       case 'received-details':
@@ -953,7 +972,11 @@ export default function AdminReports() {
             'University',
             'Session',
             'Year',
+            'Total Due (USD)',
+            'Pending (USD)',
             'Total Received (USD)',
+            'Mess Pending (USD)',
+            'Admin Pending (USD)',
             'Mess Received (USD)',
             'Admin Received (USD)',
             'Passout Date',
@@ -968,7 +991,11 @@ export default function AdminReports() {
               row.university,
               row.session,
               row.yearLabel,
+              formatUsdCell(convertToUsd(Number(row.student.totalFee || 0), row.student.currency)),
+              formatUsdCell(Math.max(0, convertToUsd(Number(row.student.pendingFee || 0), row.student.currency))),
               formatUsdCell(row.totalPaidUsd),
+              formatUsdCell(split.messPendingUsd),
+              formatUsdCell(split.otacPendingUsd),
               formatUsdCell(split.messReceivedUsd),
               formatUsdCell(split.otacReceivedUsd),
               row.passoutDate,
@@ -1131,8 +1158,8 @@ export default function AdminReports() {
                   <div className="sm:col-span-2 lg:col-span-3 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground space-y-1">
                     <p><span className="font-medium text-foreground">Session</span> — All Sessions sums every session per university; a specific session shows that session only</p>
                     <p><span className="font-medium text-foreground">Total Due Fee</span> — USD due amount with total student count below</p>
-                    <p><span className="font-medium text-foreground">Received Amount</span> — USD received amount with received student count below</p>
                     <p><span className="font-medium text-foreground">Pending Amount</span> — USD pending amount with pending student count below</p>
+                    <p><span className="font-medium text-foreground">Received Amount</span> — USD received amount with received student count below</p>
                   </div>
                 )}
 
@@ -1166,7 +1193,7 @@ export default function AdminReports() {
                     </p>
                     <p>
                       After <span className="font-medium text-foreground">Hostel Room</span>, fee columns are
-                      Tuition / Mess / Admin Due + Total Due Fees, then Received, then Pending (USD).
+                      Tuition / Mess / Admin Due + Total Due Fees, then Pending, then Received (USD).
                       <span className="font-medium text-foreground"> Payment Mode</span> and{' '}
                       <span className="font-medium text-foreground">Retain By / Office</span> list distinct values from instalments.
                     </p>
@@ -1223,11 +1250,21 @@ export default function AdminReports() {
           </Card>
 
           {selectedReport === 'university-comparison' && !busy && comparisonRows.length > 0 && (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Card>
                 <CardContent className="p-4">
                   <p className="text-xs uppercase tracking-wider text-muted-foreground font-medium">Matching Students</p>
                   <p className="text-2xl font-bold mt-1">{comparisonSummary.totalCount.toLocaleString()}</p>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="p-4">
+                  <p className={cn('text-xs uppercase tracking-wider font-medium', FEE_COLOR.total)}>Total Due Fee</p>
+                  <ReportAmountCell
+                    usd={comparisonSummary.dueAmountUsd}
+                    count={comparisonSummary.billedCount}
+                    amountClassName={cn('text-sm font-semibold mt-1.5 leading-snug', FEE_COLOR.total)}
+                  />
                 </CardContent>
               </Card>
               <Card>
@@ -1313,14 +1350,14 @@ export default function AdminReports() {
                             <TableHead>University Names</TableHead>
                             <TableHead>Session</TableHead>
                             <TableHead className={FEE_COLOR.total}>Total Due Fee</TableHead>
-                            <TableHead className={FEE_COLOR.received}>Received Amount</TableHead>
-                            <TableHead className={FEE_COLOR.pending}>Pending Amount</TableHead>
                             <TableHead className={FEE_COLOR.total}>Mess Due</TableHead>
-                            <TableHead className={FEE_COLOR.received}>Mess Received</TableHead>
-                            <TableHead className={FEE_COLOR.pending}>Mess Pending</TableHead>
                             <TableHead className={FEE_COLOR.total}>Admin Due</TableHead>
-                            <TableHead className={FEE_COLOR.received}>Admin Received</TableHead>
+                            <TableHead className={FEE_COLOR.pending}>Pending Amount</TableHead>
+                            <TableHead className={FEE_COLOR.pending}>Mess Pending</TableHead>
                             <TableHead className={FEE_COLOR.pending}>Admin Pending</TableHead>
+                            <TableHead className={FEE_COLOR.received}>Received Amount</TableHead>
+                            <TableHead className={FEE_COLOR.received}>Mess Received</TableHead>
+                            <TableHead className={FEE_COLOR.received}>Admin Received</TableHead>
                           </TableRow>
                         )}
                         {selectedReport === 'pending-university' && (
@@ -1358,6 +1395,7 @@ export default function AdminReports() {
                             <TableHead className="font-semibold text-slate-700 dark:text-slate-300">University Name</TableHead>
                             <TableHead className="font-semibold text-slate-700 dark:text-slate-300">Session</TableHead>
                             <TableHead className="font-semibold text-slate-700 dark:text-slate-300 text-center">Study</TableHead>
+                            <TableHead className={cn('font-semibold text-center', FEE_COLOR.total)}>Total Due Fee</TableHead>
                             <TableHead className={cn('font-semibold text-center', FEE_COLOR.pending)}>Pending Amount</TableHead>
                             <TableHead className={cn('font-semibold', FEE_COLOR.received)}>Received Amount</TableHead>
                           </TableRow>
@@ -1391,13 +1429,8 @@ export default function AdminReports() {
                             <TableCell>
                               <ReportAmountCell usd={row.dueUsd} count={row.dueCount} />
                             </TableCell>
-                            <TableCell>
-                              <ReportAmountCell
-                                usd={row.receivedUsd}
-                                count={row.receivedCount}
-                                amountClassName="text-emerald-700 dark:text-emerald-400"
-                              />
-                            </TableCell>
+                            <TableCell className="whitespace-nowrap">{formatUsdCell(row.messDueUsd)}</TableCell>
+                            <TableCell className="whitespace-nowrap">{formatUsdCell(row.otacDueUsd)}</TableCell>
                             <TableCell>
                               <ReportAmountCell
                                 usd={row.pendingUsd}
@@ -1405,12 +1438,17 @@ export default function AdminReports() {
                                 amountClassName="text-red-700 dark:text-red-400"
                               />
                             </TableCell>
-                            <TableCell className="whitespace-nowrap">{formatUsdCell(row.messDueUsd)}</TableCell>
-                            <TableCell className="whitespace-nowrap text-emerald-700 dark:text-emerald-400">{formatUsdCell(row.messReceivedUsd)}</TableCell>
                             <TableCell className="whitespace-nowrap text-red-700 dark:text-red-400">{formatUsdCell(row.messPendingUsd)}</TableCell>
-                            <TableCell className="whitespace-nowrap">{formatUsdCell(row.otacDueUsd)}</TableCell>
-                            <TableCell className="whitespace-nowrap text-emerald-700 dark:text-emerald-400">{formatUsdCell(row.otacReceivedUsd)}</TableCell>
                             <TableCell className="whitespace-nowrap text-red-700 dark:text-red-400">{formatUsdCell(row.otacPendingUsd)}</TableCell>
+                            <TableCell>
+                              <ReportAmountCell
+                                usd={row.receivedUsd}
+                                count={row.receivedCount}
+                                amountClassName="text-emerald-700 dark:text-emerald-400"
+                              />
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap text-emerald-700 dark:text-emerald-400">{formatUsdCell(row.messReceivedUsd)}</TableCell>
+                            <TableCell className="whitespace-nowrap text-emerald-700 dark:text-emerald-400">{formatUsdCell(row.otacReceivedUsd)}</TableCell>
                           </TableRow>
                         ))}
 
@@ -1488,6 +1526,12 @@ export default function AdminReports() {
                                     ))}
                                   </SelectContent>
                                 </Select>
+                              </TableCell>
+                              <TableCell>
+                                <ReportAmountCell
+                                  usd={row.dueAmountUsd}
+                                  count={row.billedCount}
+                                />
                               </TableCell>
                               <TableCell>
                                 <ReportAmountCell

@@ -815,13 +815,13 @@ export default function AdminStudents() {
                     <div className={FEE_COLOR.total}>Total Due</div>
                     <div className={cn('font-bold', FEE_COLOR.total)}>{formatStudentAmountUsd(fixedUsd, 'USD')}</div>
                   </div>
-                  <div className="rounded bg-emerald-500/5 p-1.5">
-                    <div className={FEE_COLOR.received}>Recv</div>
-                    <div className={cn('font-bold', FEE_COLOR.received)}>{formatStudentAmountUsd(receivedUsd, 'USD')}</div>
-                  </div>
                   <div className="rounded bg-red-500/5 p-1.5">
                     <div className={FEE_COLOR.pending}>Pend</div>
                     <div className={cn('font-bold', FEE_COLOR.pending)}>{pending > 0 ? formatStudentAmountUsd(pendingUsd, 'USD') : '—'}</div>
+                  </div>
+                  <div className="rounded bg-emerald-500/5 p-1.5">
+                    <div className={FEE_COLOR.received}>Recv</div>
+                    <div className={cn('font-bold', FEE_COLOR.received)}>{formatStudentAmountUsd(receivedUsd, 'USD')}</div>
                   </div>
                   <div className="rounded bg-sky-500/5 p-1.5"><div className={FEE_COLOR.excess}>Excess</div><div className={cn('font-bold', FEE_COLOR.excess)}>{excessUsd > 0 ? formatStudentAmountUsd(excessUsd, 'USD') : '—'}</div></div>
                 </div>
@@ -899,8 +899,8 @@ export default function AdminStudents() {
                   <TableHead className="text-xs h-9 whitespace-nowrap">Branch / Counselor</TableHead>
                   <TableHead className="text-xs h-9">Mode</TableHead>
                   <TableHead className={cn('text-xs h-9 text-right', FEE_COLOR.total)}>Total Due</TableHead>
-                  <TableHead className={cn('text-xs h-9 text-right', FEE_COLOR.received)}>Received</TableHead>
                   <TableHead className={cn('text-xs h-9 text-right', FEE_COLOR.pending)}>Pending</TableHead>
+                  <TableHead className={cn('text-xs h-9 text-right', FEE_COLOR.received)}>Received</TableHead>
                   <TableHead className={cn('text-xs h-9 text-right', FEE_COLOR.excess)}>Excess</TableHead>
                   <TableHead className="text-xs h-9">Status</TableHead>
                   <TableHead className="w-10 h-9" />
@@ -987,15 +987,15 @@ export default function AdminStudents() {
                         <TableCell className={cn('text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap', FEE_COLOR.total)}>
                           {formatStudentAmountUsd(fixedUsd, 'USD')}
                         </TableCell>
-                        <TableCell className={cn('text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap', FEE_COLOR.received)}>
-                          {formatStudentAmountUsd(receivedUsd, 'USD')}
-                        </TableCell>
                         <TableCell className="text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap">
                           {pending > 0 ? (
                             <div className={FEE_COLOR.pending}>{formatStudentAmountUsd(pendingUsd, 'USD')}</div>
                           ) : fixed ? (
                             <span className={FEE_COLOR.received} title="Fully received">✓</span>
                           ) : '—'}
+                        </TableCell>
+                        <TableCell className={cn('text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap', FEE_COLOR.received)}>
+                          {formatStudentAmountUsd(receivedUsd, 'USD')}
                         </TableCell>
                         <TableCell className={cn('text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap', FEE_COLOR.excess)}>
                           {excessUsd > 0 ? formatStudentAmountUsd(excessUsd, 'USD') : '—'}
