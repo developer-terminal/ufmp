@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { UserRole, FeeClearanceRequest, Student, Activity, AuthUser } from '@/types'
 import { apiRequest } from '@/utils/api'
+import { isStudentRecordUpdateAction, notifyStudentRecordUpdated } from '@/utils/lastRecordUpdate'
 
 interface Toast {
   id: string
@@ -388,6 +389,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     setActivitiesState((prev) => [newLog, ...prev])
+    if (isStudentRecordUpdateAction(action)) {
+      notifyStudentRecordUpdated()
+    }
     return newLog
   }
 

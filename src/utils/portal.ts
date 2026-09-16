@@ -15,3 +15,7 @@ export function reportsHome(role: string | null | undefined) {
 export function isAuditRole(role: string | null | undefined) {
   return role === 'audit'
 }
+
+export function showsLastRecordUpdate(role: string | null | undefined) {
+  return role === 'admin' || role === 'super-admin' || role === 'audit'
+}

@@ -11,6 +11,9 @@ import { useTheme } from '@/context/ThemeContext'
 import { useApp } from '@/context/AppContext'
 import { APP_DESCRIPTION } from '@/constants'
 import { getInitials } from '@/utils/format'
+import { showsLastRecordUpdate } from '@/utils/portal'
+import { formatLastRecordStamp, lastRecordUpdateLabel } from '@/utils/lastRecordUpdate'
+import { useLastStudentRecordUpdate } from '@/hooks/useLastStudentRecordUpdate'
 import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 
 interface NavbarProps {
@@ -21,9 +24,15 @@ interface NavbarProps {
 
 export function Navbar({ userName, userRole, notificationCount = 0 }: NavbarProps) {
   const { theme, toggleTheme } = useTheme()
-  const { setSidebarOpen, logout } = useApp()
+  const { setSidebarOpen, logout, role } = useApp()
   const navigate = useNavigate()
   const [apiHealth, setApiHealth] = useState<'ok' | 'down' | 'checking'>('checking')
+  const showLastUpdate = showsLastRecordUpdate(role)
+  const lastRecordUpdate = useLastStudentRecordUpdate(showLastUpdate)
+  const lastRecordStamp = lastRecordUpdate?.updatedAt ? formatLastRecordStamp(lastRecordUpdate.updatedAt) : null
+  const lastRecordLabel = lastRecordUpdate && lastRecordStamp
+    ? lastRecordUpdateLabel(lastRecordUpdate)
+    : null
 
   useEffect(() => {
     let cancelled = false
@@ -123,6 +132,21 @@ export function Navbar({ userName, userRole, notificationCount = 0 }: NavbarProp
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
+      {showLastUpdate && lastRecordUpdate?.adminName && lastRecordStamp && (
+        <div className="flex justify-center bg-gradient-to-r from-transparent via-red-50 to-transparent px-2 py-2 sm:px-4 dark:via-red-950/40">
+          <p
+            className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-full border border-red-200/80 bg-white px-2.5 py-1 text-center text-[11px] leading-snug text-red-700 shadow-sm dark:border-red-800/70 dark:bg-red-950/70 dark:text-red-300 sm:gap-x-2 sm:px-4 sm:text-xs"
+            title={lastRecordLabel || undefined}
+          >
+            <span className="inline-flex h-1.5 w-1.5 shrink-0 rounded-full bg-red-500 motion-safe:animate-pulse" aria-hidden />
+            <span className="font-semibold tracking-tight">{lastRecordUpdate.adminName}</span>
+            <span className="text-red-300 dark:text-red-600">:</span>
+            <span className="font-medium tracking-wide text-red-600/90 dark:text-red-400">Last Record Updated at</span>
+            <span className="text-red-300 dark:text-red-600">:</span>
+            <span className="font-semibold tabular-nums tracking-wide">{lastRecordStamp}</span>
+          </p>
+        </div>
+      )}
     </TooltipProvider>
   )
 }

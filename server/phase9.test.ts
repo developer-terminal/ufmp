@@ -312,6 +312,68 @@ describe('Phase 9: database and scale hardening', { timeout: 180_000 }, () => {
     })
   })
 
+  describe('Last student record update ticker', () => {
+    it('rejects unauthenticated requests', async () => {
+      const r = await json(port, 'GET', '/api/students/last-record-update')
+      assert.equal(r.status, 401)
+    })
+
+    it('rejects university role', async () => {
+      const r = await json(port, 'GET', '/api/students/last-record-update', { token: uniAdminToken })
+      assert.equal(r.status, 403)
+    })
+
+    it('returns the latest student-record mutation', async () => {
+      const student = await Student.findOne({ universityCode: 'MSU' }).lean()
+      assert.ok(student)
+      const { FeeUpdateLog: FeeLog } = await import('./feeUpdate.js')
+      await FeeLog.create({
+        studentId: student._id,
+        studentName: student.name,
+        sdmId: student.sdmId,
+        adminId: adminId,
+        adminEmail: 'admin@test.com',
+        adminName: 'Admin',
+        previousValues: { totalFee: 1, paidFee: 0, pendingFee: 1, academicFee: 1, hostelFee: 0, messCharges: 0, paymentStatus: 'pending', installmentCount: 0 },
+        newValues: { totalFee: 1, paidFee: 1, pendingFee: 0, academicFee: 1, hostelFee: 0, messCharges: 0, paymentStatus: 'paid', installmentCount: 1 },
+        delta: { totalFee: 0, paidFee: 1, pendingFee: -1 },
+        timestamp: new Date('2026-01-01T10:00:00.000Z'),
+        createdAt: new Date('2026-01-01T10:00:00.000Z'),
+      })
+      await ActivityLog.create({
+        id: 'act-last-record',
+        adminName: 'Priya Sharma',
+        adminEmail: 'priya@test.com',
+        action: 'EDIT_STUDENT',
+        description: 'Updated student details',
+        timestamp: '2026-09-16T12:30:00.000Z',
+        createdAt: new Date('2026-09-16T12:30:00.000Z'),
+      })
+
+      const r = await json(port, 'GET', '/api/students/last-record-update', { token: superAdminToken })
+      assert.equal(r.status, 200)
+      const data = r.data as { adminName?: string; updatedAt?: string }
+      assert.equal(data.adminName, 'Priya Sharma')
+      assert.equal(data.updatedAt, '2026-09-16T12:30:00.000Z')
+
+      const adminView = await json(port, 'GET', '/api/students/last-record-update', { token: adminToken })
+      assert.equal(adminView.status, 200)
+      assert.equal((adminView.data as { adminName?: string }).adminName, 'Priya Sharma')
+
+      const bcrypt = await import('bcryptjs')
+      const hash = await bcrypt.hash('password12ab', 4)
+      const audit = await User.create({
+        name: 'Auditor', email: 'audit-p9@test.com', passwordHash: hash, role: 'audit',
+        managedLocations: ['Russia'],
+      })
+      const tokens = await import('./authTokens.js')
+      const auditToken = tokens.signAccessToken(String(audit._id), 0)
+      const auditView = await json(port, 'GET', '/api/students/last-record-update', { token: auditToken })
+      assert.equal(auditView.status, 200)
+      assert.equal((auditView.data as { adminName?: string }).adminName, 'Priya Sharma')
+    })
+  })
+
   // ── 9. Security regressions (Phase 1-8 still enforced) ────────────────────
 
   describe('Security regression checks', () => {

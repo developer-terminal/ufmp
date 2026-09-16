@@ -344,11 +344,11 @@ export default function AdminFeeUpdate() {
     return true
   }
 
-  const validateInstallmentProof = () => {
-    if (String(instReceiptUrl || '').trim()) return true
+  const validateInstallmentRemark = () => {
+    if (instRemark.trim()) return true
     addToast({
-      title: 'Proof of payment required',
-      description: 'Upload a receipt image (JPG, JPEG, PNG, or WEBP) before saving this installment.',
+      title: 'Installment remark required',
+      description: 'Enter a remark for this installment before saving.',
       variant: 'error',
     })
     return false
@@ -366,7 +366,7 @@ export default function AdminFeeUpdate() {
       return
     }
     if (!validateModeExtras()) return
-    if (!validateInstallmentProof()) return
+    if (!validateInstallmentRemark()) return
 
     const rateVal = parseInstRate()
     const inputAmt = parseInstAmount()
@@ -464,7 +464,7 @@ export default function AdminFeeUpdate() {
     const inputAmt = parseInstAmount()
     if (inputAmt > 0) {
       if (!validateModeExtras()) return
-      if (!validateInstallmentProof()) return
+      if (!validateInstallmentRemark()) return
       const rateVal = parseInstRate()
       let amountUsd = 0
       let inrAmount = 0
@@ -1045,21 +1045,26 @@ export default function AdminFeeUpdate() {
                 </div>
 
                 <div className="space-y-2 sm:col-span-2">
-                  <Label>Installment Remark</Label>
+                  <Label>
+                    Installment Remark <span className="text-rose-600">*</span>
+                  </Label>
                   <Textarea
                     value={instRemark}
                     onChange={(e) => setInstRemark(e.target.value)}
-                    placeholder="Any remark related to this installment…"
+                    placeholder="Remark for this installment…"
                     rows={3}
                   />
+                  {!instRemark.trim() && (
+                    <p className="text-[11px] text-rose-600">Required for every installment.</p>
+                  )}
                 </div>
 
                 <div className="space-y-2 sm:col-span-2">
                   <Label>
-                    Proof of Payment <span className="text-rose-600">*</span>
-                    <span className="font-normal text-muted-foreground"> (Image Receipt — JPG, JPEG, PNG, WEBP)</span>
+                    Proof of Payment
+                    <span className="font-normal text-muted-foreground"> (Optional — JPG, JPEG, PNG, WEBP)</span>
                   </Label>
-                  <div className={`flex flex-col sm:flex-row items-start sm:items-center gap-4 p-3 border rounded-md ${instReceiptUrl ? 'bg-muted/20' : 'bg-rose-50/40 dark:bg-rose-950/10 border-rose-200/70'}`}>
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-3 border rounded-md bg-muted/20">
                     <Input
                       type="file"
                       accept="image/jpeg,image/jpg,image/png,image/webp"
@@ -1082,9 +1087,6 @@ export default function AdminFeeUpdate() {
                       </div>
                     )}
                   </div>
-                  {!instReceiptUrl && (
-                    <p className="text-[11px] text-rose-600">Required for every installment.</p>
-                  )}
                 </div>
               </div>
 

@@ -55,6 +55,7 @@ import {
 } from './studentQuery.js'
 import { studentScopeFilter, managedUniversityCodes, assignUniversityForCreate, universityFieldsForUpdate, catalogFields, normalizeManagedUniversityCodes, normalizeManagedLocations } from './universityScope.js'
 import { AUDIT_PERMISSIONS, REPORT_READ_ROLES, STAFF_READ_ROLES } from './authPermissions.js'
+import { latestStudentRecordUpdate } from './lastStudentRecordUpdate.js'
 import { uploadSingle, persistUploadedFile, publicFileUrl, handleUploadError } from './fileStorage.js'
 import { paymentProofToDownloadItem, streamAuthorizedFile } from './fileAccess.js'
 import { uploadConfig, ensureUploadDirs } from './uploadConfig.js'
@@ -424,6 +425,13 @@ function paymentDocuments(payments: Array<{ _id?: unknown; receiptNo?: string; p
     .map((payment) => paymentProofToDownloadItem(payment))
     .filter(Boolean)
 }
+
+app.get('/api/students/last-record-update', authenticate(REPORT_READ_ROLES), async (_request, response, next) => {
+  try {
+    response.setHeader('Cache-Control', 'no-store')
+    response.json(await latestStudentRecordUpdate())
+  } catch (error) { next(error) }
+})
 
 app.get('/api/students/stats', authenticate(STAFF_READ_ROLES), requireUniversityScope(), async (request, response, next) => {
   try {
