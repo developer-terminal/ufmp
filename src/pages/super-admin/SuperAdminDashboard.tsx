@@ -17,7 +17,7 @@ import { useStudentStats } from '@/hooks/useStudentStats'
 import { formatStudentAmount } from '@/utils/format'
 import { dashboardFeeCardProps, activeStudentCount } from '@/utils/dashboardFees'
 import { normalizeToReportingCurrency } from '@/utils/currencyConversion'
-import { formatStudyYearLabel, getCurrentAdmissionSessionName, getNowInIst } from '@/utils/academicYear'
+import { formatStudyYearLabel, getCurrentAdmissionSessionName, getNowInIst, uniqueAdmissionSessions } from '@/utils/academicYear'
 import { SESSION_DURATION_YEARS, SESSIONS } from '@/constants'
 import { cn } from '@/utils/cn'
 import type { CurrencyTotals } from '@/types/studentList'
@@ -85,12 +85,12 @@ export default function SuperAdminDashboard() {
     ...globalStats.universities,
   ].filter(Boolean))).sort((a, b) => a.localeCompare(b))
 
-  const sessionOptions = Array.from(new Set([
-    defaultSession,
-    ...sessions.map((item) => item.name),
-    ...SESSIONS.map((item) => item.name),
-    ...globalStats.sessions,
-  ].filter(Boolean))).sort((a, b) => b.localeCompare(a))
+  const sessionOptions = uniqueAdmissionSessions(
+    [defaultSession],
+    sessions.map((item) => item.name),
+    SESSIONS.map((item) => item.name),
+    globalStats.sessions,
+  )
 
   const filtersActive = university !== 'all' || session !== defaultSession || year !== '1'
 

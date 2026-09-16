@@ -8,11 +8,12 @@ export const UNIVERSITIES = REAL_UNIVERSITIES
 
 /** 6-year MBBS admission batches (not 1-year academic sessions) */
 export const SESSIONS = [
+  { id: '2026-2032', name: '2026-2032', startYear: 2026, endYear: 2032 },
+  { id: '2025-2031', name: '2025-2031', startYear: 2025, endYear: 2031 },
   { id: '2024-2030', name: '2024-2030', startYear: 2024, endYear: 2030 },
   { id: '2023-2029', name: '2023-2029', startYear: 2023, endYear: 2029 },
-  { id: '2025-2031', name: '2025-2031', startYear: 2025, endYear: 2031 },
   { id: '2022-2028', name: '2022-2028', startYear: 2022, endYear: 2028 },
-  { id: '2026-2032', name: '2026-2032', startYear: 2026, endYear: 2032 },
+  { id: '2021-2027', name: '2021-2027', startYear: 2021, endYear: 2027 },
 ]
 
 export const SESSION_DURATION_YEARS = 6

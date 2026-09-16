@@ -28,6 +28,8 @@ import {
   getLastYearAdmissionSessionName,
   getNowInIst,
   formatStudyYearLabel,
+  studentMatchesAdmissionSession,
+  uniqueAdmissionSessions,
 } from '@/utils/academicYear'
 import { SESSION_DURATION_YEARS, SESSIONS } from '@/constants'
 import { studentListQuery, type StudentListResponse } from '@/types/studentList'
@@ -289,12 +291,11 @@ export default function AdminReports() {
   }, [universities, stats.universities])
 
   const sessionOptions = useMemo(() => {
-    const names = new Set<string>([
-      ...sessions.map((s) => s.name),
-      ...SESSIONS.map((s) => s.name),
-      ...stats.sessions,
-    ])
-    return Array.from(names).filter(Boolean).sort((a, b) => b.localeCompare(a))
+    return uniqueAdmissionSessions(
+      sessions.map((s) => s.name),
+      SESSIONS.map((s) => s.name),
+      stats.sessions,
+    )
   }, [sessions, stats.sessions])
 
   const istNow = useMemo(() => getNowInIst(), [])
@@ -483,7 +484,7 @@ export default function AdminReports() {
 
     for (const student of students) {
       if (university !== 'all' && student.university !== university) continue
-      if (session !== 'all' && student.session !== session) continue
+      if (session !== 'all' && !studentMatchesAdmissionSession(student, session)) continue
 
       const row = ensure(
         student.university || 'Unknown',
@@ -566,7 +567,7 @@ export default function AdminReports() {
 
     for (const student of students) {
       if (university !== 'all' && student.university !== university) continue
-      if (session !== 'all' && student.session !== session) continue
+      if (session !== 'all' && !studentMatchesAdmissionSession(student, session)) continue
       const pending = Number(student.pendingFee || 0)
       if (pending <= 0) continue
 
@@ -622,7 +623,7 @@ export default function AdminReports() {
 
     for (const student of students) {
       if (university !== 'all' && student.university !== university) continue
-      if (compareReportSession !== 'all' && student.session !== compareReportSession) continue
+      if (compareReportSession !== 'all' && !studentMatchesAdmissionSession(student, compareReportSession)) continue
       if (compareReportYear !== 'all' && getEffectiveYearOfStudy(student) !== Number(compareReportYear)) continue
 
       const compareValue = convertToUsd(Number(student[compareField] || 0), student.currency)
@@ -732,7 +733,7 @@ export default function AdminReports() {
 
     for (const student of students) {
       if (university !== 'all' && student.university !== university) continue
-      if (session !== 'all' && student.session !== session) continue
+      if (session !== 'all' && !studentMatchesAdmissionSession(student, session)) continue
 
       const uniName = student.university || 'Unknown'
       const studentKey = String(student.id || student.sdmId || `${uniName}-${student.name}`)
@@ -792,7 +793,7 @@ export default function AdminReports() {
   const masterStudentRows = useMemo(() => {
     return buildMasterStudentRows(students.filter((student) => {
       if (university !== 'all' && student.university !== university) return false
-      if (session !== 'all' && student.session !== session) return false
+      if (session !== 'all' && !studentMatchesAdmissionSession(student, session)) return false
       return true
     }))
   }, [students, university, session])

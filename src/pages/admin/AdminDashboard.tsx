@@ -16,7 +16,7 @@ import { formatCurrency } from '@/utils/format'
 import { dashboardFeeCardProps, activeStudentCount } from '@/utils/dashboardFees'
 import { normalizeToReportingCurrency } from '@/utils/currencyConversion'
 import { FEE_COLOR } from '@/utils/feeColors'
-import { formatStudyYearLabel, getCurrentAdmissionSessionName, getNowInIst } from '@/utils/academicYear'
+import { formatStudyYearLabel, getCurrentAdmissionSessionName, getNowInIst, uniqueAdmissionSessions } from '@/utils/academicYear'
 import { SESSION_DURATION_YEARS, SESSIONS } from '@/constants'
 import { cn } from '@/utils/cn'
 
@@ -86,12 +86,12 @@ export default function AdminDashboard() {
   const universityCount = activeCatalogUniversities.length
 
   const sessionOptions = useMemo(() => {
-    return Array.from(new Set([
-      defaultSession,
-      ...sessions.map((item) => item.name),
-      ...SESSIONS.map((item) => item.name),
-      ...stats.sessions,
-    ].filter(Boolean))).sort((a, b) => b.localeCompare(a))
+    return uniqueAdmissionSessions(
+      [defaultSession],
+      sessions.map((item) => item.name),
+      SESSIONS.map((item) => item.name),
+      stats.sessions,
+    )
   }, [defaultSession, sessions, stats.sessions])
 
   const pendingOtherUsd = Math.max(

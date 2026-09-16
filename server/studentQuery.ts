@@ -1,5 +1,5 @@
 import type { FilterQuery } from 'mongoose'
-import { formatStudyYearLabel, getAcademicReferenceYear } from './academicYear.js'
+import { formatStudyYearLabel, getAcademicReferenceYear, isAdmissionBatchSession, SESSION_DURATION_YEARS } from './academicYear.js'
 import { normalizeToReportingCurrency } from './currencyConversion.js'
 import { mongoUsdFactorExpr } from './exchangeRates.js'
 import { mapDbStudentToFrontend } from './studentMapper.js'
@@ -93,6 +93,183 @@ function isAll(value: string) {
   return !value || value === 'all'
 }
 
+function mongoEffectiveYearExpr(academicRefYear: number) {
+  return {
+    $let: {
+      vars: {
+        manual: { $convert: { input: '$yearManualOverride', to: 'int', onError: 0, onNull: 0 } },
+        enrollment: { $convert: { input: '$enrollmentYearOfStudy', to: 'int', onError: 0, onNull: 0 } },
+        current: { $convert: { input: '$currentYearOfStudy', to: 'int', onError: 0, onNull: 0 } },
+        sessionStart: {
+          $convert: {
+            input: { $substrCP: [{ $ifNull: ['$session', ''] }, 0, 4] },
+            to: 'int',
+            onError: 0,
+            onNull: 0,
+          },
+        },
+      },
+      in: {
+        $switch: {
+          branches: [
+            {
+              case: { $gt: ['$$manual', 0] },
+              then: { $min: [6, { $max: [1, '$$manual'] }] },
+            },
+            {
+              case: { $gt: ['$$enrollment', 0] },
+              then: {
+                $min: [
+                  6,
+                  {
+                    $max: [
+                      1,
+                      {
+                        $add: [
+                          '$$enrollment',
+                          { $max: [0, { $subtract: [academicRefYear, '$$sessionStart'] }] },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+            {
+              case: { $gt: ['$$sessionStart', 0] },
+              then: {
+                $min: [
+                  6,
+                  {
+                    $max: [
+                      1,
+                      {
+                        $add: [
+                          1,
+                          { $max: [0, { $subtract: [academicRefYear, '$$sessionStart'] }] },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+            {
+              case: { $gt: ['$$current', 0] },
+              then: { $min: [6, { $max: [1, '$$current'] }] },
+            },
+          ],
+          default: 1,
+        },
+      },
+    },
+  }
+}
+
+/** 6-year admission batch; billing years like 2026-2027 are mapped from year of study. */
+function mongoCanonicalAdmissionSessionExpr(academicRefYear: number, yearExpr: unknown, duration = SESSION_DURATION_YEARS) {
+  return {
+    $let: {
+      vars: {
+        year: yearExpr,
+        cleaned: {
+          $replaceAll: {
+            input: {
+              $replaceAll: {
+                input: { $trim: { input: { $toString: { $ifNull: ['$session', ''] } } } },
+                find: '/',
+                replacement: '-',
+              },
+            },
+            find: ' ',
+            replacement: '',
+          },
+        },
+      },
+      in: {
+        $let: {
+          vars: {
+            parts: { $split: ['$$cleaned', '-'] },
+          },
+          in: {
+            $let: {
+              vars: {
+                start: {
+                  $convert: {
+                    input: { $arrayElemAt: ['$$parts', 0] },
+                    to: 'int',
+                    onError: 0,
+                    onNull: 0,
+                  },
+                },
+                endRaw: {
+                  $convert: {
+                    input: { $arrayElemAt: ['$$parts', 1] },
+                    to: 'int',
+                    onError: 0,
+                    onNull: 0,
+                  },
+                },
+              },
+              in: {
+                $let: {
+                  vars: {
+                    end: {
+                      $cond: [
+                        { $and: [{ $gt: ['$$endRaw', 0] }, { $lt: ['$$endRaw', 100] }] },
+                        {
+                          $add: [
+                            { $multiply: [{ $floor: { $divide: ['$$start', 100] } }, 100] },
+                            '$$endRaw',
+                          ],
+                        },
+                        '$$endRaw',
+                      ],
+                    },
+                    studyYear: {
+                      $min: [
+                        6,
+                        { $max: [1, { $convert: { input: '$$year', to: 'int', onError: 1, onNull: 1 } }] },
+                      ],
+                    },
+                  },
+                  in: {
+                    $let: {
+                      vars: {
+                        span: { $subtract: ['$$end', '$$start'] },
+                      },
+                      in: {
+                        $let: {
+                          vars: {
+                            batchStart: {
+                              $cond: [
+                                { $gte: ['$$span', duration - 1] },
+                                '$$start',
+                                { $subtract: [academicRefYear, { $subtract: ['$$studyYear', 1] }] },
+                              ],
+                            },
+                          },
+                          in: {
+                            $concat: [
+                              { $toString: '$$batchStart' },
+                              '-',
+                              { $toString: { $add: ['$$batchStart', duration] } },
+                            ],
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  }
+}
+
 export function buildStudentMatch(params: StudentListParams): FilterQuery<any> {
   const and: FilterQuery<any>[] = []
 
@@ -126,10 +303,22 @@ export function buildStudentMatch(params: StudentListParams): FilterQuery<any> {
   }
 
   if (!isAll(params.session)) {
+    const academicRefYear = getAcademicReferenceYear()
     and.push({
       $or: [
         { session: params.session },
         { sessionId: params.session },
+        {
+          $expr: {
+            $eq: [
+              mongoCanonicalAdmissionSessionExpr(
+                academicRefYear,
+                mongoEffectiveYearExpr(academicRefYear),
+              ),
+              params.session,
+            ],
+          },
+        },
       ],
     })
   }
@@ -276,10 +465,47 @@ function positiveDueExpr() {
   }
 }
 
-/** Due portion of a payment — used only for tuition/hostel/mess breakdown. */
-function appliedPaidExpr() {
+function sheetMessReceivedExpr() {
+  return { $max: [0, { $ifNull: ['$messReceived', 0] }] }
+}
+
+function sheetOtacReceivedExpr() {
+  return { $max: [0, { $ifNull: ['$otacReceived', 0] }] }
+}
+
+/** Remainder of Total Rcvd after Mess and Admin received — matches the Excel tuition received column. */
+function sheetTuitionReceivedExpr() {
   return {
-    $min: [sheetPaidExpr(), positiveDueExpr()],
+    $max: [
+      0,
+      {
+        $subtract: [
+          sheetPaidExpr(),
+          { $add: [sheetMessReceivedExpr(), sheetOtacReceivedExpr()] },
+        ],
+      },
+    ],
+  }
+}
+
+function addOnDueExpr(optedInField: string, amountField: string) {
+  return {
+    $cond: [
+      {
+        $or: [
+          { $eq: [{ $ifNull: [optedInField, false] }, true] },
+          { $gt: [{ $ifNull: [amountField, 0] }, 0] },
+        ],
+      },
+      { $ifNull: [amountField, 0] },
+      0,
+    ],
+  }
+}
+
+function addOnPendingExpr(dueExpr: Record<string, unknown>, receivedExpr: Record<string, unknown>) {
+  return {
+    $max: [0, { $subtract: [dueExpr, receivedExpr] }],
   }
 }
 
@@ -320,78 +546,7 @@ export async function studentStats(
 
   const optionMatch = scopedMatch(options.baseFilter, options.extraFilter)
   const academicRefYear = getAcademicReferenceYear()
-
-  // Match getEffectiveYearOfStudy(): manual override → enrollment+session auto → session auto → currentYearOfStudy
-  const effectiveYearExpr = {
-    $let: {
-      vars: {
-        manual: { $convert: { input: '$yearManualOverride', to: 'int', onError: 0, onNull: 0 } },
-        enrollment: { $convert: { input: '$enrollmentYearOfStudy', to: 'int', onError: 0, onNull: 0 } },
-        current: { $convert: { input: '$currentYearOfStudy', to: 'int', onError: 0, onNull: 0 } },
-        sessionStart: {
-          $convert: {
-            input: { $substrCP: [{ $ifNull: ['$session', ''] }, 0, 4] },
-            to: 'int',
-            onError: 0,
-            onNull: 0,
-          },
-        },
-      },
-      in: {
-        $switch: {
-          branches: [
-            {
-              case: { $gt: ['$$manual', 0] },
-              then: { $min: [6, { $max: [1, '$$manual'] }] },
-            },
-            {
-              case: { $gt: ['$$enrollment', 0] },
-              then: {
-                $min: [
-                  6,
-                  {
-                    $max: [
-                      1,
-                      {
-                        $add: [
-                          '$$enrollment',
-                          { $max: [0, { $subtract: [academicRefYear, '$$sessionStart'] }] },
-                        ],
-                      },
-                    ],
-                  },
-                ],
-              },
-            },
-            {
-              case: { $gt: ['$$sessionStart', 0] },
-              then: {
-                $min: [
-                  6,
-                  {
-                    $max: [
-                      1,
-                      {
-                        $add: [
-                          1,
-                          { $max: [0, { $subtract: [academicRefYear, '$$sessionStart'] }] },
-                        ],
-                      },
-                    ],
-                  },
-                ],
-              },
-            },
-            {
-              case: { $gt: ['$$current', 0] },
-              then: { $min: [6, { $max: [1, '$$current'] }] },
-            },
-          ],
-          default: 1,
-        },
-      },
-    },
-  }
+  const effectiveYearExpr = mongoEffectiveYearExpr(academicRefYear)
 
   const [currencyRows, groupRows, optionRows] = await Promise.all([
     Student.aggregate([
@@ -399,24 +554,6 @@ export async function studentStats(
       {
         $addFields: {
           _effectiveYear: effectiveYearExpr,
-          _componentBase: {
-            $max: [
-              1,
-              {
-                $ifNull: [
-                  '$totalFee',
-                  {
-                    $add: [
-                      { $ifNull: ['$academicFee', 0] },
-                      { $ifNull: ['$hostelFee', 0] },
-                      { $ifNull: ['$messCharges', 0] },
-                      { $ifNull: ['$otac', 0] },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
         },
       },
       universityLookupStage(),
@@ -427,95 +564,12 @@ export async function studentStats(
           _absPaid: sheetPaidExpr(),
           _positiveDue: positiveDueExpr(),
           _excessAmount: excessAmountExpr(),
-          _paidTuitionShare: {
-            $multiply: [
-              appliedPaidExpr(),
-              { $divide: [{ $ifNull: ['$academicFee', 0] }, '$_componentBase'] },
-            ],
-          },
-          _paidHostelShare: {
-            $multiply: [
-              appliedPaidExpr(),
-              { $divide: [{ $ifNull: ['$hostelFee', 0] }, '$_componentBase'] },
-            ],
-          },
-          _paidMessShare: {
-            $multiply: [
-              appliedPaidExpr(),
-              { $divide: [{ $ifNull: ['$messCharges', 0] }, '$_componentBase'] },
-            ],
-          },
-          _pendingTuitionShare: {
-            $cond: [
-              { $gt: ['$pendingFee', 0] },
-              {
-                $multiply: [
-                  '$pendingFee',
-                  { $divide: [{ $ifNull: ['$academicFee', 0] }, '$_componentBase'] },
-                ],
-              },
-              0,
-            ],
-          },
-          _pendingHostelShare: {
-            $cond: [
-              { $gt: ['$pendingFee', 0] },
-              {
-                $multiply: [
-                  '$pendingFee',
-                  { $divide: [{ $ifNull: ['$hostelFee', 0] }, '$_componentBase'] },
-                ],
-              },
-              0,
-            ],
-          },
-          _pendingMessShare: {
-            $cond: [
-              { $gt: ['$pendingFee', 0] },
-              {
-                $multiply: [
-                  '$pendingFee',
-                  { $divide: [{ $ifNull: ['$messCharges', 0] }, '$_componentBase'] },
-                ],
-              },
-              0,
-            ],
-          },
-          _otacDue: {
-            $cond: [
-              {
-                $or: [
-                  { $eq: [{ $ifNull: ['$otacOptedIn', false] }, true] },
-                  { $gt: [{ $ifNull: ['$otac', 0] }, 0] },
-                ],
-              },
-              { $ifNull: ['$otac', 0] },
-              0,
-            ],
-          },
-          _otacPaid: { $ifNull: ['$otacReceived', 0] },
-          _otacPending: {
-            $max: [
-              0,
-              {
-                $subtract: [
-                  {
-                    $cond: [
-                      {
-                        $or: [
-                          { $eq: [{ $ifNull: ['$otacOptedIn', false] }, true] },
-                          { $gt: [{ $ifNull: ['$otac', 0] }, 0] },
-                        ],
-                      },
-                      { $ifNull: ['$otac', 0] },
-                      0,
-                    ],
-                  },
-                  { $ifNull: ['$otacReceived', 0] },
-                ],
-              },
-            ],
-          },
+          _messDue: addOnDueExpr('$messOptedIn', '$messCharges'),
+          _messPaid: sheetMessReceivedExpr(),
+          _otacDue: addOnDueExpr('$otacOptedIn', '$otac'),
+          _otacPaid: sheetOtacReceivedExpr(),
+          _tuitionPaid: sheetTuitionReceivedExpr(),
+          _hostelPaid: 0,
           _overdueFee: studentOverdueFeeExpr(),
           _programFeeUsd: studentProgramFeeUsdExpr(),
           _currentDueUsd: studentCurrentDueUsdExpr(),
@@ -526,8 +580,51 @@ export async function studentStats(
       },
       {
         $addFields: {
+          _messPending: addOnPendingExpr(
+            { $ifNull: ['$_messDue', 0] },
+            { $ifNull: ['$_messPaid', 0] },
+          ),
+          _otacPending: addOnPendingExpr(
+            { $ifNull: ['$_otacDue', 0] },
+            { $ifNull: ['$_otacPaid', 0] },
+          ),
+        },
+      },
+      {
+        $addFields: {
+          _tuitionPending: {
+            $cond: [
+              { $gt: ['$pendingFee', 0] },
+              {
+                $max: [
+                  0,
+                  {
+                    $subtract: [
+                      { $ifNull: ['$pendingFee', 0] },
+                      { $add: [{ $ifNull: ['$_messPending', 0] }, { $ifNull: ['$_otacPending', 0] }] },
+                    ],
+                  },
+                ],
+              },
+              0,
+            ],
+          },
+          _messDueUsd: { $multiply: ['$_messDue', '$_usdFactor'] },
+          _messPaidUsd: { $multiply: ['$_messPaid', '$_usdFactor'] },
           _otacDueUsd: { $multiply: ['$_otacDue', '$_usdFactor'] },
           _otacPaidUsd: { $multiply: ['$_otacPaid', '$_usdFactor'] },
+          _tuitionPaidUsd: { $multiply: ['$_tuitionPaid', '$_usdFactor'] },
+        },
+      },
+      {
+        $addFields: {
+          _messPendingUsd: {
+            $cond: [
+              { $gt: ['$pendingFee', 0] },
+              { $multiply: ['$_messPending', '$_usdFactor'] },
+              0,
+            ],
+          },
           _otacPendingUsd: {
             $cond: [
               { $gt: ['$pendingFee', 0] },
@@ -535,6 +632,7 @@ export async function studentStats(
               0,
             ],
           },
+          _tuitionPendingUsd: { $multiply: ['$_tuitionPending', '$_usdFactor'] },
         },
       },
       {
@@ -576,13 +674,13 @@ export async function studentStats(
           hostelFee: { $sum: { $ifNull: ['$_currentYearHostelUsd', 0] } },
           messFee: { $sum: { $ifNull: ['$_currentYearMessUsd', 0] } },
           otacFee: { $sum: { $ifNull: ['$_otacDueUsd', 0] } },
-          paidTuition: { $sum: usdOf('$_paidTuitionShare') },
-          paidHostel: { $sum: usdOf('$_paidHostelShare') },
-          paidMess: { $sum: usdOf('$_paidMessShare') },
+          paidTuition: { $sum: { $ifNull: ['$_tuitionPaidUsd', 0] } },
+          paidHostel: { $sum: 0 },
+          paidMess: { $sum: { $ifNull: ['$_messPaidUsd', 0] } },
           paidOtac: { $sum: { $ifNull: ['$_otacPaidUsd', 0] } },
-          pendingTuition: { $sum: usdOf('$_pendingTuitionShare') },
-          pendingHostel: { $sum: usdOf('$_pendingHostelShare') },
-          pendingMess: { $sum: usdOf('$_pendingMessShare') },
+          pendingTuition: { $sum: { $ifNull: ['$_tuitionPendingUsd', 0] } },
+          pendingHostel: { $sum: 0 },
+          pendingMess: { $sum: { $ifNull: ['$_messPendingUsd', 0] } },
           pendingOtac: { $sum: { $ifNull: ['$_otacPendingUsd', 0] } },
         },
       },
@@ -599,13 +697,14 @@ export async function studentStats(
           _absPaid: sheetPaidExpr(),
           _positiveDue: positiveDueExpr(),
           _excessAmount: excessAmountExpr(),
+          _canonicalSession: mongoCanonicalAdmissionSessionExpr(academicRefYear, '$_effectiveYear'),
         },
       },
       {
         $group: {
           _id: {
             university: { $ifNull: ['$university', 'Unknown'] },
-            session: { $ifNull: ['$session', '—'] },
+            session: { $ifNull: ['$_canonicalSession', { $ifNull: ['$session', '—'] }] },
             year: '$_effectiveYear',
           },
           totalCount: { $sum: 1 },
@@ -804,7 +903,10 @@ export async function studentStats(
     bySession: Array.from(bySessionMap.values()).sort((a, b) => b.session.localeCompare(a.session)),
     byUniversitySession,
     universities: (option.universities || []).filter(Boolean).sort(),
-    sessions: (option.sessions || []).filter(Boolean).sort((a: string, b: string) => b.localeCompare(a)),
+    sessions: Array.from(new Set([
+      ...(option.sessions || []).filter((name: string) => isAdmissionBatchSession(name)),
+      ...bySessionMap.keys(),
+    ])).filter(Boolean).sort((a: string, b: string) => b.localeCompare(a)),
     branches: (option.branches || []).filter(Boolean).sort(),
   }
 }
@@ -834,7 +936,7 @@ function csvFeeSplit(row: Record<string, any>) {
   if (!tuitionDue && total > 0) tuitionDue = Math.max(0, total - messDue - otacDue)
   const messReceived = Math.round(Number(row.messReceived || 0))
   const otacReceived = Math.round(Number(row.otacReceived || 0))
-  const tuitionReceived = Math.round(Number(row.paidFee || 0) - messReceived - otacReceived)
+  const tuitionReceived = Math.max(0, Math.round(Math.abs(Number(row.paidFee || 0)) - messReceived - otacReceived))
   return {
     tuitionDue,
     messDue,

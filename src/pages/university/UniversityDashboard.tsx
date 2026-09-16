@@ -20,6 +20,7 @@ import { studentRouteId } from '@/utils/studentId'
 import { listStudentFees } from '@/utils/studentFees'
 import { FeeSplitDetail, StudentNameFeeToggle } from '@/components/common/FeeSplitHint'
 import { SESSIONS } from '@/constants'
+import { uniqueAdmissionSessions } from '@/utils/academicYear'
 import type { CurrencyTotals } from '@/types/studentList'
 
 function formatMultiCurrency(totals: CurrencyTotals): string {
@@ -43,11 +44,11 @@ export default function UniversityDashboard() {
   const loading = statsLoading || listLoading
 
   const sessionOptions = useMemo(() => {
-    return Array.from(new Set([
-      ...sessions.map((item) => item.name),
-      ...SESSIONS.map((item) => item.name),
-      ...stats.sessions,
-    ].filter(Boolean))).sort((a, b) => b.localeCompare(a))
+    return uniqueAdmissionSessions(
+      sessions.map((item) => item.name),
+      SESSIONS.map((item) => item.name),
+      stats.sessions,
+    )
   }, [sessions, stats.sessions])
 
   const studentsHref = selectedSession === 'all'

@@ -63,6 +63,79 @@ export function clampStudyYear(year: number): number {
   return Math.min(6, Math.max(1, Math.round(year) || 1))
 }
 
+export const ADMISSION_SESSION_DURATION_YEARS = 6
+
+/** Parse "2026-2032", "2026-27", or "2026". */
+export function parseSessionYears(session?: string | null): { start: number; end: number } | null {
+  const value = String(session || '').trim()
+  const match = value.match(/^(\d{4})(?:\s*[-/]\s*(\d{2,4}))?$/)
+  if (!match) return null
+  const start = Number(match[1])
+  if (!match[2]) return { start, end: start }
+  let end = Number(match[2])
+  if (end < 100) {
+    end = Math.floor(start / 100) * 100 + end
+    if (end < start) end += 100
+  }
+  return { start, end }
+}
+
+/** True for 6-year MBBS batches such as 2024-2030, not billing years like 2026-2027. */
+export function isAdmissionBatchSession(session?: string | null, durationYears = ADMISSION_SESSION_DURATION_YEARS): boolean {
+  const range = parseSessionYears(session)
+  if (!range) return false
+  return range.end - range.start >= durationYears - 1
+}
+
+/**
+ * Map a student onto the 6-year admission batch used on Academic Session.
+ * Sheets often store the current billing year (2026-2027) for every year of study.
+ */
+export function canonicalAdmissionSession(
+  session: string | null | undefined,
+  yearOfStudy: number,
+  options?: { asOf?: Date; durationYears?: number },
+): string {
+  const duration = options?.durationYears ?? ADMISSION_SESSION_DURATION_YEARS
+  const range = parseSessionYears(session)
+  if (range && range.end - range.start >= duration - 1) {
+    return `${range.start}-${range.start + duration}`
+  }
+  const year = clampStudyYear(yearOfStudy)
+  const start = getAcademicReferenceYear(options?.asOf) - (year - 1)
+  return `${start}-${start + duration}`
+}
+
+export function studentAdmissionSession(student: {
+  session?: string | null
+  enrollmentYearOfStudy?: number | null
+  currentYearOfStudy?: number | null
+  yearManualOverride?: number | null
+}, asOf?: Date): string {
+  return canonicalAdmissionSession(student.session, getEffectiveYearOfStudy(student), { asOf })
+}
+
+export function studentMatchesAdmissionSession(
+  student: Parameters<typeof studentAdmissionSession>[0],
+  session: string,
+  asOf?: Date,
+): boolean {
+  if (!session || session === 'all') return true
+  if (student.session === session) return true
+  return studentAdmissionSession(student, asOf) === session
+}
+
+export function uniqueAdmissionSessions(...groups: Array<Iterable<string | null | undefined> | undefined>): string[] {
+  const names = new Set<string>()
+  for (const group of groups) {
+    if (!group) continue
+    for (const name of group) {
+      if (name && isAdmissionBatchSession(name)) names.add(name)
+    }
+  }
+  return Array.from(names).sort((a, b) => b.localeCompare(a))
+}
+
 export function formatStudyYearLabel(year: number | string | undefined | null): string {
   const n = Number(year)
   if (!n || Number.isNaN(n)) return typeof year === 'string' && year ? year : '—'

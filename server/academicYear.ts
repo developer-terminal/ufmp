@@ -19,8 +19,51 @@ export function getBillingAcademicYearLabel(asOf: Date = new Date()): string {
   return `${start}-${endTwo}`
 }
 
+export const SESSION_DURATION_YEARS = 6
+
 export function clampStudyYear(year: number): number {
   return Math.min(6, Math.max(1, Math.round(year) || 1))
+}
+
+/** Parse "2026-2032", "2026-27", or "2026". */
+export function parseSessionYears(session?: string | null): { start: number; end: number } | null {
+  const value = String(session || '').trim()
+  const match = value.match(/^(\d{4})(?:\s*[-/]\s*(\d{2,4}))?$/)
+  if (!match) return null
+  const start = Number(match[1])
+  if (!match[2]) return { start, end: start }
+  let end = Number(match[2])
+  if (end < 100) {
+    end = Math.floor(start / 100) * 100 + end
+    if (end < start) end += 100
+  }
+  return { start, end }
+}
+
+/** True for 6-year MBBS batches such as 2024-2030, not billing years like 2026-2027. */
+export function isAdmissionBatchSession(session?: string | null, durationYears = SESSION_DURATION_YEARS): boolean {
+  const range = parseSessionYears(session)
+  if (!range) return false
+  return range.end - range.start >= durationYears - 1
+}
+
+/**
+ * Map a student onto the 6-year admission batch used on Academic Session.
+ * Sheets often store the current billing year (2026-2027) for every year of study.
+ */
+export function canonicalAdmissionSession(
+  session: string | null | undefined,
+  yearOfStudy: number,
+  options?: { asOf?: Date; durationYears?: number },
+): string {
+  const duration = options?.durationYears ?? SESSION_DURATION_YEARS
+  const range = parseSessionYears(session)
+  if (range && range.end - range.start >= duration - 1) {
+    return `${range.start}-${range.start + duration}`
+  }
+  const year = clampStudyYear(yearOfStudy)
+  const start = getAcademicReferenceYear(options?.asOf) - (year - 1)
+  return `${start}-${start + duration}`
 }
 
 export function formatStudyYearLabel(year: number | string | undefined | null): string {

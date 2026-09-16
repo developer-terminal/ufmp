@@ -22,6 +22,7 @@ import { studentRouteId } from '@/utils/studentId'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { derivePaymentStatusFromFees } from '@/utils/feeCalc'
 import { SESSIONS } from '@/constants'
+import { uniqueAdmissionSessions } from '@/utils/academicYear'
 
 const PAGE_SIZE = 25
 
@@ -52,11 +53,11 @@ export default function UniversityStudents() {
     session: selectedSession,
   })
   const sessionOptions = useMemo(() => {
-    return Array.from(new Set([
-      ...sessions.map((item) => item.name),
-      ...SESSIONS.map((item) => item.name),
-      ...stats.sessions,
-    ].filter(Boolean))).sort((a, b) => b.localeCompare(a))
+    return uniqueAdmissionSessions(
+      sessions.map((item) => item.name),
+      SESSIONS.map((item) => item.name),
+      stats.sessions,
+    )
   }, [sessions, stats.sessions])
   const counts = {
     all: stats.totalStudents,

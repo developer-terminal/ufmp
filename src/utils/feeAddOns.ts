@@ -91,7 +91,7 @@ export function studentFeeBifurcation(s: Parameters<typeof studentDueSplit>[0] &
   if (hasStoredPaid) {
     paid.mess = Math.round(Number(storedMess || 0))
     paid.otac = Math.round(Number(storedOtac || 0))
-    paid.tuition = Math.round(Number(s.paidFee || 0) - paid.mess - paid.otac)
+    paid.tuition = Math.max(0, Math.round(Number(s.paidFee || 0) - paid.mess - paid.otac))
   } else if (due.hasSplit) {
     paid = { ...resolveComponentReceived({
       totalReceived: s.paidFee,
