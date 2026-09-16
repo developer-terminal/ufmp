@@ -3,7 +3,7 @@ import { formatStudyYearLabel, getAcademicReferenceYear, isAdmissionBatchSession
 import { normalizeToReportingCurrency } from './currencyConversion.js'
 import { mongoUsdFactorExpr } from './exchangeRates.js'
 import { mapDbStudentToFrontend } from './studentMapper.js'
-import { studentOverdueFeeExpr, universityLookupStage, attachUniversityFieldStage, studentProgramFeeUsdExpr, studentCurrentDueUsdExpr, studentCurrentYearTuitionUsdExpr, studentCurrentYearHostelUsdExpr, studentCurrentYearMessUsdExpr } from './studentOverdue.js'
+import { studentOverdueFeeExpr, universityLookupStage, attachUniversityFieldStage, studentProgramFeeUsdExpr, studentCurrentDueUsdExpr, studentCurrentYearTuitionUsdExpr, studentCurrentYearHostelUsdExpr } from './studentOverdue.js'
 
 export const STUDENT_LIST_PROJECTION = [
   '-installments',
@@ -575,7 +575,6 @@ export async function studentStats(
           _currentDueUsd: studentCurrentDueUsdExpr(),
           _currentYearTuitionUsd: studentCurrentYearTuitionUsdExpr(),
           _currentYearHostelUsd: studentCurrentYearHostelUsdExpr(),
-          _currentYearMessUsd: studentCurrentYearMessUsdExpr(),
         },
       },
       {
@@ -672,7 +671,7 @@ export async function studentStats(
           fixedAmount: { $sum: usdOf('$_positiveDue') },
           academicFee: { $sum: { $ifNull: ['$_currentYearTuitionUsd', 0] } },
           hostelFee: { $sum: { $ifNull: ['$_currentYearHostelUsd', 0] } },
-          messFee: { $sum: { $ifNull: ['$_currentYearMessUsd', 0] } },
+          messFee: { $sum: { $ifNull: ['$_messDueUsd', 0] } },
           otacFee: { $sum: { $ifNull: ['$_otacDueUsd', 0] } },
           paidTuition: { $sum: { $ifNull: ['$_tuitionPaidUsd', 0] } },
           paidHostel: { $sum: 0 },

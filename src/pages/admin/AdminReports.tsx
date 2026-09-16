@@ -245,10 +245,19 @@ function addUsd(total: number, amount: number, currency?: string | null): number
   return total + convertToUsd(amount, currency)
 }
 
-function studentCurrencyBucket(currency?: string | null): 'USD' | 'INR' {
-  const raw = String(currency || 'USD').toUpperCase()
-  if (raw === 'INR' || raw === 'RS' || raw.includes('₹') || raw.includes('INR')) return 'INR'
-  return 'USD'
+/** USD received on one installment. amountUsd from the mapper is preferred. */
+function installmentReceivedUsd(inst: Record<string, unknown>, currency?: string | null): number {
+  const amountUsd = Number(inst.amountUsd ?? 0)
+  if (amountUsd > 0) return amountUsd
+  const amount = Number(inst.amount ?? 0)
+  if (amount > 0) return convertToUsd(amount, currency)
+  const inrAmount = Number(inst.inrAmount ?? inst.amountInr ?? 0)
+  if (inrAmount > 0) return convertToUsd(inrAmount, 'INR')
+  return 0
+}
+
+function studentReceivedUsd(student: Pick<Student, 'paidFee' | 'currency'>): number {
+  return convertToUsd(Math.abs(Number(student.paidFee || 0)), student.currency)
 }
 
 function isOneTimePackage(student: Pick<Student, 'packageType'>): boolean {
@@ -754,51 +763,90 @@ export default function AdminReports() {
 
       const uniName = student.university || 'Unknown'
       const studentKey = String(student.id || student.sdmId || `${uniName}-${student.name}`)
+      const paidUsd = studentReceivedUsd(student)
       const ledger = (student.paymentHistory?.length
         ? student.paymentHistory
-        : (student as any).installments) as Array<Record<string, unknown>> | undefined
-      if (!Array.isArray(ledger) || ledger.length === 0) continue
+        : (student as { installments?: Array<Record<string, unknown>> }).installments) as Array<Record<string, unknown>> | undefined
+
+      const modeUsd: Record<ReportPaymentMode, number> = {
+        Quick: 0,
+        Meduhub: 0,
+        'Direct-U': 0,
+        'Direct-I': 0,
+        'Direct-E': 0,
+        Other: 0,
+      }
+      let directEur = 0
+
+      if (Array.isArray(ledger)) {
+        for (const inst of ledger) {
+          const status = String(inst.status || 'success').toLowerCase()
+          if (status === 'failed') continue
+          const mode = normalizeReportPaymentMode(String(inst.mode || ''))
+          if (mode === 'Direct-E') {
+            directEur += Number(inst.amount || inst.amountUsd || 0)
+          } else {
+            modeUsd[mode] += installmentReceivedUsd(inst, student.currency)
+          }
+        }
+      }
+
+      const ledgerUsd = REPORT_PAYMENT_MODES
+        .filter((mode) => mode !== 'Direct-E')
+        .reduce((sum, mode) => sum + modeUsd[mode], 0)
+
+      // Sheet Received is the university-report source of truth. Scale mode
+      // amounts to it so INR-as-USD installment rows (common on KSU) don't
+      // under-report by ~USD_TO_INR.
+      if (paidUsd > 0 && ledgerUsd > 0) {
+        const factor = paidUsd / ledgerUsd
+        for (const mode of REPORT_PAYMENT_MODES) {
+          if (mode === 'Direct-E') continue
+          modeUsd[mode] *= factor
+        }
+      } else if (paidUsd > 0 && ledgerUsd <= 0 && directEur <= 0) {
+        modeUsd.Other = paidUsd
+      }
+
+      const hasAny = directEur > 0 || REPORT_PAYMENT_MODES.some((mode) => modeUsd[mode] > 0)
+      if (!hasAny) continue
 
       const row = ensure(uniName)
-      const studentCurrency = studentCurrencyBucket(student.currency)
-
-      for (const inst of ledger) {
-        const status = String(inst.status || 'success').toLowerCase()
-        if (status === 'failed') continue
-
-        const mode = normalizeReportPaymentMode(String(inst.mode || ''))
-        const bucket = row[mode]
-        bucket.studentIds.add(studentKey)
-
-        const amountUsd = Number(inst.amountUsd ?? (studentCurrency === 'USD' ? inst.amount : 0) ?? 0)
-        const amountInr = Number(inst.inrAmount ?? (studentCurrency === 'INR' ? inst.amount : 0) ?? 0)
-        const amount = Number(inst.amount || 0)
-
-        if (mode === 'Direct-U') {
-          bucket.amountUsd += amountUsd > 0 ? amountUsd : (studentCurrency === 'USD' ? amount : 0)
-        } else if (mode === 'Direct-I') {
-          bucket.amountInr += amountInr > 0 ? amountInr : (studentCurrency === 'INR' ? amount : 0)
-        } else if (mode === 'Direct-E') {
-          // Euro column — use stored amount when present, else USD equivalent
-          bucket.amountEur += amount > 0 ? amount : amountUsd
-        } else if (studentCurrency === 'INR') {
-          bucket.amountInr += amountInr > 0 ? amountInr : amount
-        } else {
-          bucket.amountUsd += amountUsd > 0 ? amountUsd : amount
+      for (const mode of REPORT_PAYMENT_MODES) {
+        if (mode === 'Direct-E') {
+          if (directEur <= 0) continue
+          row[mode].studentIds.add(studentKey)
+          row[mode].amountEur += directEur
+          continue
         }
+        if (modeUsd[mode] <= 0) continue
+        row[mode].studentIds.add(studentKey)
+        row[mode].amountUsd += modeUsd[mode]
       }
     }
 
     return Array.from(byUniversity.entries())
       .map(([uni, modes]) => {
+        const usdTotal = REPORT_PAYMENT_MODES
+          .filter((mode) => mode !== 'Direct-E')
+          .reduce((sum, mode) => sum + modes[mode].amountUsd, 0)
+        const studentIds = new Set<string>()
+        REPORT_PAYMENT_MODES.forEach((mode) => {
+          modes[mode].studentIds.forEach((id) => studentIds.add(id))
+        })
         const labels = Object.fromEntries(
           REPORT_PAYMENT_MODES.map((mode) => [mode, formatModeCountAmount(mode, modes[mode])]),
         ) as Record<ReportPaymentMode, string>
-        const hasAny = REPORT_PAYMENT_MODES.some((mode) => modes[mode].studentIds.size > 0)
         return {
           university: uni,
           ...labels,
-          hasAny,
+          total: formatModeCountAmount('Quick', {
+            studentIds,
+            amountUsd: usdTotal,
+            amountInr: 0,
+            amountEur: 0,
+          }),
+          hasAny: studentIds.size > 0,
         }
       })
       .filter((row) => row.hasAny)
@@ -952,6 +1000,7 @@ export default function AdminReports() {
             REPORT_PAYMENT_MODE_HEADERS['Direct-I'],
             REPORT_PAYMENT_MODE_HEADERS['Direct-E'],
             REPORT_PAYMENT_MODE_HEADERS.Other,
+            'Total Received',
           ],
           transformRow: (row: (typeof receivedRows)[number]) => [
             row.university,
@@ -961,6 +1010,7 @@ export default function AdminReports() {
             row['Direct-I'],
             row['Direct-E'],
             row.Other,
+            row.total,
           ],
         }
       case 'passout-students':
@@ -1165,7 +1215,7 @@ export default function AdminReports() {
 
                 {selectedReport === 'received-details' && (
                   <div className="sm:col-span-2 lg:col-span-3 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground space-y-1">
-                    <p>Each mode cell shows <span className="font-medium text-foreground">student count | amount received</span> from admin installment entries.</p>
+                    <p>Each mode cell shows <span className="font-medium text-foreground">student count | amount received</span> in USD, matching the university Received total.</p>
                     <p>Direct - U / Direct - I / Other amounts shown in USD · Direct - E = EURO</p>
                   </div>
                 )}
@@ -1406,6 +1456,7 @@ export default function AdminReports() {
                             {REPORT_PAYMENT_MODES.map((mode) => (
                               <TableHead key={mode}>{REPORT_PAYMENT_MODE_HEADERS[mode]}</TableHead>
                             ))}
+                            <TableHead className={cn('font-semibold', FEE_COLOR.received)}>Total Received</TableHead>
                           </TableRow>
                         )}
                       </TableHeader>
@@ -1558,6 +1609,9 @@ export default function AdminReports() {
                                 {row[mode]}
                               </TableCell>
                             ))}
+                            <TableCell className={cn('text-xs whitespace-nowrap font-medium', FEE_COLOR.received)}>
+                              {row.total}
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>

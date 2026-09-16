@@ -325,11 +325,19 @@ function currentYearPartsExpr() {
             tuitionUsd: mixedUsdExpr('$$row.tuitionFee'),
             hostelUsd: { $ifNull: ['$$row.hostelFeeUsd', 0] },
             messUsd: {
-              $cond: [
-                { $eq: [{ $type: '$$row.messFee' }, 'number'] },
-                { $ifNull: ['$$row.messFee', 0] },
-                0,
-              ],
+              $let: {
+                vars: {
+                  fromUsdField: mixedUsdExpr('$$row.messFeeUsd'),
+                  fromFee: mixedUsdExpr('$$row.messFee'),
+                },
+                in: {
+                  $cond: [
+                    { $gt: ['$$fromUsdField', 0] },
+                    '$$fromUsdField',
+                    '$$fromFee',
+                  ],
+                },
+              },
             },
             totalUsd: catalogNamedRowUsdExpr(),
           },
