@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useApp } from '@/context/AppContext'
+import { isAuditRole } from '@/utils/portal'
 import { useSessions, makeSessionFromStartYear } from '@/context/SessionContext'
 import { useStudentStats } from '@/hooks/useStudentStats'
 import { SESSION_DURATION_YEARS } from '@/constants'
@@ -23,7 +24,8 @@ const emptyForm = {
 }
 
 export default function AdminSessions() {
-  const { addToast } = useApp()
+  const { addToast, role } = useApp()
+  const readOnly = isAuditRole(role)
   const { sessions, addSession, updateSession, deleteSession } = useSessions()
   const { stats } = useStudentStats({})
 
@@ -115,9 +117,11 @@ export default function AdminSessions() {
         <div>
           <Breadcrumb items={[{ label: 'Academic Session' }]} />
           <h1 className="text-2xl font-bold mt-2">Academic Session</h1>
-          <p className="text-muted-foreground">Academic Batches</p>
+          <p className="text-muted-foreground">
+            {readOnly ? 'View academic batches and student counts' : 'Academic Batches'}
+          </p>
         </div>
-        <Button onClick={openAdd}><Plus className="h-4 w-4 mr-2" /> Add Session</Button>
+        {!readOnly && <Button onClick={openAdd}><Plus className="h-4 w-4 mr-2" /> Add Session</Button>}
       </div>
 
       <Card>
@@ -131,7 +135,7 @@ export default function AdminSessions() {
                 <TableHead>Duration</TableHead>
                 <TableHead>Students</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="w-24">Actions</TableHead>
+                {!readOnly && <TableHead className="w-24">Actions</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -147,12 +151,14 @@ export default function AdminSessions() {
                       {s.status}
                     </Badge>
                   </TableCell>
+                  {!readOnly && (
                   <TableCell>
                     <div className="flex gap-1">
                       <Button variant="ghost" size="icon" onClick={() => openEdit(s)}><Pencil className="h-4 w-4" /></Button>
                       <Button variant="ghost" size="icon" onClick={() => openDelete(s)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                     </div>
                   </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>
@@ -160,7 +166,7 @@ export default function AdminSessions() {
         </CardContent>
       </Card>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen && !readOnly} onOpenChange={setDialogOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{editMode ? 'Edit Session' : 'Add Session'}</DialogTitle>
@@ -209,7 +215,7 @@ export default function AdminSessions() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+      <Dialog open={deleteOpen && !readOnly} onOpenChange={setDeleteOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Delete session?</DialogTitle>

@@ -98,6 +98,8 @@ export const ADMIN_NAV: NavItem[] = [
 
 export const AUDIT_NAV: NavItem[] = [
   { title: 'Management Dashboard', href: '/audit', icon: 'LayoutDashboard' },
+  { title: 'University Fee Structure', href: '/audit/universities', icon: 'Building2' },
+  { title: 'Academic Session', href: '/audit/sessions', icon: 'Calendar' },
   {
     title: 'Report Generation',
     href: '/audit/reports',

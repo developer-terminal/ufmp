@@ -134,6 +134,8 @@ export const router = createBrowserRouter([
     errorElement: <ErrorPage />,
     children: [
       { index: true, element: <SuperAdminDashboard /> },
+      { path: 'universities', element: <AdminUniversities /> },
+      { path: 'sessions', element: <AdminSessions /> },
       { path: 'reports', element: <SuperAdminReports /> },
       { path: 'payments', element: <AdminPaymentHistory /> },
     ],

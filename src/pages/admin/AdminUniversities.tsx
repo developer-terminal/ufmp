@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useApp } from '@/context/AppContext'
+import { isAuditRole } from '@/utils/portal'
 import { useUniversities } from '@/context/UniversityContext'
 import { useSessions } from '@/context/SessionContext'
 import { useStudentStats } from '@/hooks/useStudentStats'
@@ -265,10 +266,12 @@ export default function AdminUniversities() {
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [selectedSession, setSelectedSession] = useState(UNIVERSITY_FEE_SESSION)
   const [formSession, setFormSession] = useState(UNIVERSITY_FEE_SESSION)
-  const { addToast, countries } = useApp()
+  const { addToast, countries, role } = useApp()
+  const readOnly = isAuditRole(role)
   const { sessions } = useSessions()
   const { stats: studentStats } = useStudentStats({ session: selectedSession })
-  const { catalogUniversities: universities, addUniversity, updateUniversity, deleteUniversity } = useUniversities()
+  const { catalogUniversities, universities: scopedUniversities, addUniversity, updateUniversity, deleteUniversity } = useUniversities()
+  const universities = readOnly ? scopedUniversities : catalogUniversities
 
   const sessionOptions = useMemo(
     () => universitySessionOptions(sessions.map((s) => s.name), universities),
@@ -427,7 +430,11 @@ export default function AdminUniversities() {
         <div>
           <Breadcrumb items={[{ label: 'University Fee Structure' }]} />
           <h1 className="text-2xl font-bold mt-2">University Fee Structure</h1>
-          <p className="text-muted-foreground">University fee structures and year-wise package totals</p>
+          <p className="text-muted-foreground">
+            {readOnly
+              ? 'View university fee structures and year-wise package totals'
+              : 'University fee structures and year-wise package totals'}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ExportButtons
@@ -445,7 +452,7 @@ export default function AdminUniversities() {
               `${u.collectionRate}%`,
             ]}
           />
-          <Button onClick={openAdd}><Plus className="h-4 w-4 mr-2" /> Add University</Button>
+          {!readOnly && <Button onClick={openAdd}><Plus className="h-4 w-4 mr-2" /> Add University</Button>}
         </div>
       </div>
 
@@ -498,7 +505,7 @@ export default function AdminUniversities() {
                 <TableHead className="text-right text-blue-600">Package Total</TableHead>
                 <TableHead className="text-center min-w-[9rem] text-indigo-600 dark:text-indigo-400">Year Wise Fee</TableHead>
                 <TableHead className="text-center">Collection Status</TableHead>
-                <TableHead className="w-28 text-right">Actions</TableHead>
+                {!readOnly && <TableHead className="w-28 text-right">Actions</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -543,16 +550,18 @@ export default function AdminUniversities() {
                           {u.collectionRate}% Received
                         </Badge>
                       </TableCell>
+                      {!readOnly && (
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1">
                           <Button variant="ghost" size="icon" onClick={() => openEdit(u)}><Pencil className="h-4 w-4" /></Button>
                           <Button variant="ghost" size="icon" onClick={() => { deleteUniversity(u.id); addToast({ title: 'University deleted', variant: 'success' }) }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                         </div>
                       </TableCell>
+                      )}
                     </TableRow>
                     {expanded && u.hasFeeSheet && (
                       <TableRow key={`${u.id}-years`} className="bg-slate-50/70 dark:bg-slate-900/20">
-                        <TableCell colSpan={9} className="p-0">
+                        <TableCell colSpan={readOnly ? 8 : 9} className="p-0">
                           <div className="px-4 py-3 border-t">
                             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
                               Year-wise fee structure — {u.name} · Session {selectedSession}
@@ -575,7 +584,7 @@ export default function AdminUniversities() {
         </CardContent>
       </Card>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen && !readOnly} onOpenChange={setDialogOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto max-w-3xl">
           <DialogHeader>
             <DialogTitle>{editMode ? 'Edit University Fee Sheet' : 'Add University'}</DialogTitle>
