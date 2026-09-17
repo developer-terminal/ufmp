@@ -34,6 +34,7 @@ const TEXT_FIELDS = [
 const NUMBER_FIELDS = [
   'academicFee', 'hostelFee', 'messCharges', 'otherCharges',
   'otac', 'messReceived', 'messPending', 'otacReceived', 'otacPending',
+  'tuitionReceived', 'tuitionPending',
   'totalFee', 'paidFee', 'pendingFee',
   'enrollmentYearOfStudy', 'currentYearOfStudy', 'yearManualOverride',
 ] as const
@@ -107,6 +108,7 @@ function mergeNestedPerson(
 const SHEET_SPLIT_FIELDS = [
   'academicFee', 'hostelFee', 'messCharges', 'otac',
   'messReceived', 'messPending', 'otacReceived', 'otacPending',
+  'tuitionReceived', 'tuitionPending',
   'messOptedIn', 'otacOptedIn', 'totalFee', 'paidFee', 'pendingFee', 'paymentStatus',
 ] as const
 

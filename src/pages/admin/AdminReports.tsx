@@ -256,8 +256,9 @@ function installmentReceivedUsd(inst: Record<string, unknown>, currency?: string
   return 0
 }
 
-function studentReceivedUsd(student: Pick<Student, 'paidFee' | 'currency'>): number {
-  return convertToUsd(Math.abs(Number(student.paidFee || 0)), student.currency)
+function studentReceivedUsd(student: Pick<Student, 'paidFee' | 'currency' | 'tuitionReceived' | 'messReceived' | 'otacReceived' | 'yearFees'>): number {
+  const split = feeSplitUsd(student)
+  return split.tuitionReceivedUsd + split.messReceivedUsd + split.otacReceivedUsd
 }
 
 function isOneTimePackage(student: Pick<Student, 'packageType'>): boolean {
@@ -499,27 +500,28 @@ export default function AdminReports() {
         student.university || 'Unknown',
         aggregateAllSessions ? '' : (student.session || '—'),
       )
-      const totalFee = Math.abs(Number(student.totalFee || 0))
-      const paidFee = Math.abs(Number(student.paidFee || 0))
-      const pendingFee = Number(student.pendingFee || 0)
       const split = feeSplitUsd(student)
+      const dueUsd = split.tuitionDueUsd + split.messDueUsd + split.otacDueUsd
+      const receivedUsd = split.tuitionReceivedUsd + split.messReceivedUsd + split.otacReceivedUsd
+      const pendingFee = Number(student.pendingFee || 0)
+      const pendingUsd = pendingFee > 0 ? convertToUsd(pendingFee, student.currency) : 0
 
       row.totalStudents += 1
-      row.dueUsd = addUsd(row.dueUsd, totalFee, student.currency)
-      row.receivedUsd = addUsd(row.receivedUsd, paidFee, student.currency)
+      row.dueUsd += dueUsd
+      row.receivedUsd += receivedUsd
       row.messDueUsd += split.messDueUsd
       row.messReceivedUsd += split.messReceivedUsd
       row.otacDueUsd += split.otacDueUsd
       row.otacReceivedUsd += split.otacReceivedUsd
-      if (split.messPendingUsd > 0) row.messPendingUsd += split.messPendingUsd
-      if (split.otacPendingUsd > 0) row.otacPendingUsd += split.otacPendingUsd
+      if (pendingFee > 0 && split.messPendingUsd > 0) row.messPendingUsd += split.messPendingUsd
+      if (pendingFee > 0 && split.otacPendingUsd > 0) row.otacPendingUsd += split.otacPendingUsd
 
-      if (paidFee > 0) {
+      if (receivedUsd > 0) {
         row.paidCount += 1
       }
-      if (pendingFee > 0) {
+      if (pendingUsd > 0) {
         row.pendingCount += 1
-        row.pendingUsd = addUsd(row.pendingUsd, pendingFee, student.currency)
+        row.pendingUsd += pendingUsd
       }
     }
 
@@ -661,26 +663,27 @@ export default function AdminReports() {
       }
 
       row.totalCount += 1
-      const totalFee = Math.abs(Number(student.totalFee || 0))
-      const pendingFee = Number(student.pendingFee || 0)
-      const paidFee = Math.abs(Number(student.paidFee || 0))
       const split = feeSplitUsd(student)
-      if (split.messPendingUsd > 0) row.messPendingUsd += split.messPendingUsd
-      if (split.otacPendingUsd > 0) row.otacPendingUsd += split.otacPendingUsd
+      const dueUsd = split.tuitionDueUsd + split.messDueUsd + split.otacDueUsd
+      const receivedUsd = split.tuitionReceivedUsd + split.messReceivedUsd + split.otacReceivedUsd
+      const pendingFee = Number(student.pendingFee || 0)
+      const pendingUsd = pendingFee > 0 ? convertToUsd(pendingFee, student.currency) : 0
+      if (pendingFee > 0 && split.messPendingUsd > 0) row.messPendingUsd += split.messPendingUsd
+      if (pendingFee > 0 && split.otacPendingUsd > 0) row.otacPendingUsd += split.otacPendingUsd
       row.messReceivedUsd += split.messReceivedUsd
       row.otacReceivedUsd += split.otacReceivedUsd
 
-      if (totalFee > 0) {
+      if (dueUsd > 0) {
         row.billedCount += 1
-        row.dueAmountUsd = addUsd(row.dueAmountUsd, totalFee, student.currency)
+        row.dueAmountUsd += dueUsd
       }
 
-      if (pendingFee > 0) {
+      if (pendingUsd > 0) {
         row.pendingCount += 1
-        row.pendingAmountUsd = addUsd(row.pendingAmountUsd, pendingFee, student.currency)
+        row.pendingAmountUsd += pendingUsd
       }
-      row.collectedAmountUsd = addUsd(row.collectedAmountUsd, paidFee, student.currency)
-      if (paidFee > 0) {
+      row.collectedAmountUsd += receivedUsd
+      if (receivedUsd > 0) {
         row.paidCount += 1
       }
     }

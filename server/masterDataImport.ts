@@ -21,6 +21,7 @@ import {
   findComponentFeeColumns,
   findNamedAddOnColumns,
   headerKey,
+  parsePskovPaymentGroups,
   readSpreadsheetBuffer,
   resolveRowAddOnComponents,
   type ImportIssue,
@@ -139,6 +140,7 @@ type MasterRow = {
   messPending?: number
   otacReceived?: number
   otacPending?: number
+  tuitionReceived?: number
   sheetPaidSplit?: boolean
   addonUpdate?: boolean
   paymentStatus: 'paid' | 'pending' | 'partial' | 'overdue'
@@ -185,7 +187,9 @@ function findMasterHeaderRow(rows: unknown[][]): { headerIndex: number; map: Map
   for (let i = 0; i < Math.min(rows.length, 30); i++) {
     const header = (rows[i] || []).map(String)
     const map = buildHeaderMap(header)
-    if (map.has('sdm id') || map.has('sdmid') || map.has('student name') || map.has('name')) {
+    const hasSdm = map.has('sdm id') || map.has('sdmid') || map.has('sdm') || map.has('student id')
+    const hasName = map.has('student name') || map.has('full name') || map.has('name')
+    if (hasSdm && hasName) {
       return { headerIndex: i, map, header }
     }
   }
@@ -199,7 +203,7 @@ function parseMasterInstallments(
   const byNo = new Map<number, Record<string, unknown>>()
   for (let i = 0; i < header.length; i++) {
     const key = headerKey(header[i])
-    const match = key.match(/^(?:installment|instalment|instl|inst)\s*(\d+)\s*(amount|date|mode|rate|conversion rate|retain by|retainby|status|applied to|appliedto|fee type)?$/)
+    const match = key.match(/^(?:installment|instalment|instl|inst)\s*(\d+)\s*(amount|date|mode|rate|conversion rate|retain by|retainby|informed by|informedby|status|applied to|appliedto|fee type)?$/)
     if (!match) continue
     const n = Number(match[1])
     const field = match[2] || 'amount'
@@ -207,7 +211,7 @@ function parseMasterInstallments(
     const raw = cell(row, i)
     if (!raw) {
       if (field === 'date') current.date = NOT_AVAILABLE
-      else if (field === 'retain by' || field === 'retainby') current.retainBy = NOT_AVAILABLE
+      else if (field === 'retain by' || field === 'retainby' || field === 'informed by' || field === 'informedby') current.retainBy = NOT_AVAILABLE
       else if (field === 'mode') current.mode = NOT_AVAILABLE
       byNo.set(n, current)
       continue
@@ -227,7 +231,7 @@ function parseMasterInstallments(
         current.rate = parsed.value
         current.exchangeRate = parsed.value
       }
-    } else if (field === 'retain by' || field === 'retainby') {
+    } else if (field === 'retain by' || field === 'retainby' || field === 'informed by' || field === 'informedby') {
       current.retainBy = raw
     } else if (field === 'status') {
       current.status = raw.toLowerCase()
@@ -238,7 +242,7 @@ function parseMasterInstallments(
     }
     byNo.set(n, current)
   }
-  return [...byNo.values()]
+  const numbered = [...byNo.values()]
     .filter((item) => Number(item.amount || item.amountUsd || 0) > 0)
     .map((item) => {
       const converted = convertSheetInstallmentToUsd(item)
@@ -249,6 +253,13 @@ function parseMasterInstallments(
         retainBy: textOrNA(String(converted.retainBy || '')),
       }
     })
+  if (numbered.length > 0) return numbered
+  return parsePskovPaymentGroups(row, header).map((item) => ({
+    ...item,
+    date: textOrNA(String(item.date || '')),
+    mode: textOrNA(String(item.mode || '')),
+    retainBy: textOrNA(String(item.retainBy || '')),
+  }))
 }
 
 function parseYearFees(map: Map<string, number>, row: unknown[]): YearFeeRow[] {
@@ -271,8 +282,9 @@ function parseYearFees(map: Map<string, number>, row: unknown[]): YearFeeRow[] {
     const mr = 'value' in messReceived ? messReceived.value : 0
     const of = Math.abs('value' in otacFixed ? otacFixed.value : 0)
     const orcv = 'value' in otacReceived ? otacReceived.value : 0
-    const cf = Math.abs('value' in combinedFixed ? combinedFixed.value : tf + mf + of)
-    const cr = 'value' in combinedReceived ? combinedReceived.value : tr + mr + orcv
+    const hasParts = tf > 0 || tr !== 0 || mf > 0 || mr !== 0 || of > 0 || orcv !== 0
+    const cf = hasParts ? tf + mf + of : Math.abs('value' in combinedFixed ? combinedFixed.value : 0)
+    const cr = hasParts ? tr + mr + orcv : ('value' in combinedReceived ? combinedReceived.value : 0)
 
     if (!academicYear && tf === 0 && tr === 0 && mf === 0 && of === 0 && cf === 0 && cr === 0) continue
 
@@ -348,7 +360,11 @@ function toStudentDocument(row: MasterRow): Record<string, unknown> {
     ? {
         mess: Math.round(Number(row.messReceived || 0)),
         otac: Math.round(Number(row.otacReceived || 0)),
-        tuition: Math.round(Number(row.fees.received || 0) - Number(row.messReceived || 0) - Number(row.otacReceived || 0)),
+        tuition: Math.round(Number(
+          row.tuitionReceived != null
+            ? row.tuitionReceived
+            : Number(row.fees.received || 0) - Number(row.messReceived || 0) - Number(row.otacReceived || 0),
+        )),
       }
     : resolveComponentReceived({
         installments,
@@ -402,7 +418,7 @@ function toStudentDocument(row: MasterRow): Record<string, unknown> {
     university: row.university.name,
     universityId: row.university.id,
     universityCode: row.university.code,
-    academicFee: Math.max(0, row.fees.fixed - messDue - otacDue),
+    academicFee: Math.max(0, row.fees.fixed - messDue - otacDue - Number(row.hostelFee || 0)),
     hostelFee: row.hostelFee,
     messCharges: row.messCharges,
     otherCharges: row.otac,
@@ -413,6 +429,8 @@ function toStudentDocument(row: MasterRow): Record<string, unknown> {
     otacReceived: split.otac,
     messPending: messDue - split.mess,
     otacPending: otacDue - split.otac,
+    tuitionReceived: split.tuition,
+    tuitionPending: Math.max(0, row.fees.fixed - messDue - otacDue - Number(row.hostelFee || 0)) - split.tuition,
     totalFee: row.fees.fixed,
     paidFee: row.fees.received,
     pendingFee: row.fees.pending,
@@ -464,11 +482,13 @@ export function parseMasterRows(
     const excelRow = i + 1
 
     const name = pick(map, row, 'student name', 'full name', 'name')
+    const sdmPreview = canonicalSdmId(pick(map, row, 'sdm id', 'sdm no', 'sdm', 'student id'))
+    if (!name && !sdmPreview) continue
     if (!name) {
       invalidRows.push({
         excelRow,
         studentName: name,
-        sdmId: canonicalSdmId(pick(map, row, 'sdm id', 'sdm no', 'sdm', 'student id')),
+        sdmId: sdmPreview,
         reason: 'Missing Student Name',
       })
       continue
@@ -528,6 +548,8 @@ export function parseMasterRows(
     const fixedCell = parseNumber(pick(
       map,
       row,
+      'total amount to be paid',
+      'total amount',
       'total due fees',
       'total due fee',
       'total due',
@@ -546,6 +568,7 @@ export function parseMasterRows(
       'total of all these received fees',
       'total received fees',
       'total received fee',
+      'total received amount (tuition + mess + admin)',
       'received',
       'paid',
       'paid fee',
@@ -696,6 +719,7 @@ export function parseMasterRows(
       messPending: components.messPending,
       otacReceived: components.otacReceived,
       otacPending: components.otacPending,
+      tuitionReceived: 'tuitionReceived' in components ? Number(components.tuitionReceived || 0) : undefined,
       sheetPaidSplit: Boolean(components.sheetPaidSplit),
       addonUpdate,
       paymentStatus: derivePaymentStatusFromFees(fees.fixed, fees.received, fees.pending),

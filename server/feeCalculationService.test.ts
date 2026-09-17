@@ -44,11 +44,16 @@ describe('FeeCalculationService — core formulas', () => {
   })
 
   it('overpayment split: applied stays on due, extra is excess', async () => {
-    const { splitAppliedPaidAndExcess } = await import('./feeCalc.js')
+    const { splitAppliedPaidAndExcess, calculatePending } = await import('./feeCalc.js')
     const split = splitAppliedPaidAndExcess(500, 600)
     assert.equal(split.appliedPaid, 500)
     assert.equal(split.excess, 100)
     assert.equal(split.paidGross, 600)
+    assert.equal(calculatePending(500, 600), -100)
+    const snap = calculateStudentFee({ totalFee: 500, paidFee: 600, currency: 'USD' })
+    assert.equal(snap.pending, -100)
+    assert.equal(snap.excess, 100)
+    assert.equal(snap.paid, 600)
   })
 
   it('Test 4 — zero payment', () => {

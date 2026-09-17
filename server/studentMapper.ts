@@ -87,6 +87,8 @@ export function mapDbStudentToFrontend(doc: Record<string, any>) {
     otacOptedIn: Boolean(doc.otacOptedIn),
     otacReceived: Number(doc.otacReceived || 0),
     otacPending: Number(doc.otacPending || 0),
+    tuitionReceived: doc.tuitionReceived != null ? Number(doc.tuitionReceived) : undefined,
+    tuitionPending: doc.tuitionPending != null ? Number(doc.tuitionPending) : undefined,
     academicFee: feeTotals.academicFee,
     otherCharges: Number(doc.otherCharges || doc.otac || 0),
     scholarship: Number(doc.scholarship || 0),

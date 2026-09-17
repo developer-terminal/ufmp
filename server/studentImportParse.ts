@@ -59,6 +59,7 @@ export type ValidatedStudentRow = {
   otac?: number
   otacReceived?: number
   otacPending?: number
+  tuitionReceived?: number
   sheetPaidSplit?: boolean
   paymentStatus: 'paid' | 'pending' | 'partial' | 'overdue'
   accountSetupRequired: boolean
@@ -117,6 +118,7 @@ const HEADER_ALIASES: Record<string, string> = {
   'total fee': 'fixed',
   'total fees': 'fixed',
   'total amount': 'fixed',
+  'total amount to be paid': 'fixed',
   'fee amount': 'fixed',
   'academic fee': 'fixed',
   'tuition fee': 'fixed',
@@ -133,6 +135,7 @@ const HEADER_ALIASES: Record<string, string> = {
   collected: 'received',
   'total rcvd': 'received',
   'total received': 'received',
+  'total received amount (tuition + mess + admin)': 'received',
   'total recd': 'received',
   'total recvd': 'received',
   pending: 'pending',
@@ -253,8 +256,8 @@ export function findComponentFeeColumns(header: unknown[]): {
   header.forEach((value, idx) => {
     const key = headerKey(value)
     if (key === 'tuition') tuition.push(idx)
-    else if (key === 'hostel' || key === 'hostel fee') hostel.push(idx)
-    else if (key === 'mess' || key === 'mess charges' || key === 'mess fee' || key === 'mess charge') mess.push(idx)
+    else if (key === 'hostel' || key === 'hostel fee' || key === 'hostel due') hostel.push(idx)
+    else if (key === 'mess' || key === 'mess charges' || key === 'mess fee' || key === 'mess charge' || key === 'mess due') mess.push(idx)
     else if (key === 'otac' || key === 'admin' || key === 'admin charge' || key === 'admin due' || key === 'other charges') otac.push(idx)
   })
   return {
@@ -274,6 +277,8 @@ export type NamedAddOnCols = {
   otacDue?: number
   otacReceived?: number
   otacPending?: number
+  hostelDue?: number
+  hostelReceived?: number
   tuitionDue?: number
   tuitionReceived?: number
   tuitionPending?: number
@@ -294,6 +299,7 @@ const NAMED_ADDON_ALIASES: Record<string, keyof NamedAddOnCols> = {
   'mess rcvd': 'messReceived',
   'mess recd': 'messReceived',
   'received mess fee': 'messReceived',
+  'received mess': 'messReceived',
   'mess pending': 'messPending',
   'pending mess fee': 'messPending',
   'otac opted in': 'otacOptedIn',
@@ -323,14 +329,21 @@ const NAMED_ADDON_ALIASES: Record<string, keyof NamedAddOnCols> = {
   'admin paid': 'otacReceived',
   'admin rcvd': 'otacReceived',
   'received admin fee': 'otacReceived',
+  'received admin': 'otacReceived',
   'admin pending': 'otacPending',
   'pending admin fee': 'otacPending',
   'fixed tuition fee': 'tuitionDue',
   'tuition due': 'tuitionDue',
   'received tuition fee': 'tuitionReceived',
+  'received tuition': 'tuitionReceived',
   'tuition received': 'tuitionReceived',
   'pending tuition fee': 'tuitionPending',
   'tuition pending': 'tuitionPending',
+  'hostel due': 'hostelDue',
+  'hostel fee due': 'hostelDue',
+  'received hostel': 'hostelReceived',
+  'received hostel fee': 'hostelReceived',
+  'hostel received': 'hostelReceived',
 }
 
 export function findNamedAddOnColumns(header: unknown[]): NamedAddOnCols {
@@ -356,6 +369,7 @@ export type ResolvedAddOnComponents = {
   otac: number
   otacReceived?: number
   otacPending?: number
+  tuitionReceived?: number
   usedSheetPending: boolean
   foldedAddOns: boolean
   sheetPaidSplit?: boolean
@@ -401,6 +415,8 @@ export function resolveRowAddOnComponents(opts: {
     || tuitionDueNamed != null
     || tuitionReceived != null
     || tuitionPendingCell != null
+    || namedCols.hostelDue != null
+    || namedCols.hostelReceived != null
   )
 
   const academicFee = opts.academicFee ?? tuitionDueNamed
@@ -409,13 +425,13 @@ export function resolveRowAddOnComponents(opts: {
   if (componentCols.hasPaidSplit) {
     components = composeFromSheetComponents({
       tuitionDue: numberAt(row, componentCols.due.tuition) ?? tuitionDueNamed ?? academicFee,
-      hostelDue: numberAt(row, componentCols.due.hostel),
+      hostelDue: numberAt(row, namedCols.hostelDue) ?? numberAt(row, componentCols.due.hostel),
       messDue,
       otacDue,
       tuitionPaid: numberAt(row, componentCols.paid.tuition) ?? tuitionReceived,
-      hostelPaid: numberAt(row, componentCols.paid.hostel),
-      messPaid: messOptedIn === false ? 0 : numberAt(row, componentCols.paid.mess),
-      otacPaid: otacOptedIn === false ? 0 : numberAt(row, componentCols.paid.otac),
+      hostelPaid: numberAt(row, namedCols.hostelReceived) ?? numberAt(row, componentCols.paid.hostel),
+      messPaid: messOptedIn === false ? 0 : (numberAt(row, componentCols.paid.mess) ?? messReceived),
+      otacPaid: otacOptedIn === false ? 0 : (numberAt(row, componentCols.paid.otac) ?? otacReceived),
       totalReceived: opts.received,
       sheetPending: opts.sheetPending,
     })
@@ -424,13 +440,18 @@ export function resolveRowAddOnComponents(opts: {
     const otacDueAmt = otacDue ?? 0
     const messPaid = messReceived ?? 0
     const otacPaid = otacReceived ?? 0
-    const tuitionPaid = tuitionReceived ?? Math.max(0, opts.received - messPaid - otacPaid)
-    const receivedTotal = Number(opts.received) > 0 ? opts.received : tuitionPaid + messPaid + otacPaid
+    const hostelDueAmt = numberAt(row, namedCols.hostelDue) ?? 0
+    const hostelPaid = numberAt(row, namedCols.hostelReceived) ?? 0
+    const tuitionPaid = tuitionReceived ?? Math.max(0, opts.received - messPaid - otacPaid - hostelPaid)
+    const componentReceived = tuitionPaid + hostelPaid + messPaid + otacPaid
+    const receivedTotal = componentReceived > 0 ? componentReceived : (Number(opts.received) || 0)
     components = composeFromSheetComponents({
       tuitionDue: inferTuitionDue(opts.fixed, academicFee, messDueAmt, otacDueAmt),
+      hostelDue: hostelDueAmt,
       messDue: messDueAmt,
       otacDue: otacDueAmt,
       tuitionPaid,
+      hostelPaid,
       messPaid,
       otacPaid,
       totalReceived: receivedTotal,
@@ -501,6 +522,22 @@ export function findHeaderRow(rows: unknown[][]): { headerIndex: number; columns
       const mapped = HEADER_ALIASES[key]
       if (mapped && columns[mapped] == null) columns[mapped] = idx
     })
+    const totalDueIdx = row.findIndex((key) => (
+      key === 'total amount to be paid'
+      || key === 'total amount'
+      || key === 'total due fees'
+      || key === 'total due fee'
+      || key === 'total due'
+    ))
+    if (totalDueIdx >= 0) columns.fixed = totalDueIdx
+    const totalReceivedIdx = row.findIndex((key) => (
+      key === 'total rcvd'
+      || key === 'total received'
+      || key === 'total received fees'
+      || key === 'total received fee'
+      || key === 'total received amount (tuition + mess + admin)'
+    ))
+    if (totalReceivedIdx >= 0) columns.received = totalReceivedIdx
     if (columns.sdmId != null && columns.name != null) {
       return { headerIndex: i, columns }
     }
@@ -568,7 +605,7 @@ function parseInstallments(row: unknown[], header: string[]): Array<Record<strin
   const byNo = new Map<number, Record<string, unknown>>()
   for (let i = 0; i < header.length; i++) {
     const key = headerKey(header[i])
-    const match = key.match(/^(?:installment|instalment|instl|inst)\s*(\d+)\s*(amount|date|mode|rate|conversion rate|retain by|retainby|status|applied to|appliedto|fee type)?$/)
+    const match = key.match(/^(?:installment|instalment|instl|inst)\s*(\d+)\s*(amount|date|mode|rate|conversion rate|retain by|retainby|informed by|informedby|status|applied to|appliedto|fee type)?$/)
     if (!match) continue
     const n = Number(match[1])
     const field = match[2] || 'amount'
@@ -593,7 +630,7 @@ function parseInstallments(row: unknown[], header: string[]): Array<Record<strin
         current.rate = parsed.value
         current.exchangeRate = parsed.value
       }
-    } else if (field === 'retain by' || field === 'retainby') {
+    } else if (field === 'retain by' || field === 'retainby' || field === 'informed by' || field === 'informedby') {
       current.retainBy = raw
     } else if (field === 'status') {
       current.status = raw.toLowerCase()
@@ -604,8 +641,70 @@ function parseInstallments(row: unknown[], header: string[]): Array<Record<strin
     }
     byNo.set(n, current)
   }
-  return [...byNo.values()].filter((item) => Number(item.amount || item.amountUsd || 0) > 0)
+  const numbered = [...byNo.values()].filter((item) => Number(item.amount || item.amountUsd || 0) > 0)
     .map((item) => convertSheetInstallmentToUsd(item))
+  if (numbered.length > 0) return numbered
+  return parsePskovPaymentGroups(row, header)
+}
+
+/**
+ * Pskov Excel: one Rate, then repeating Date / Amount / Mode / Informed By.
+ * Pending = Total Amount − Total Received (negative = excess).
+ */
+export function parsePskovPaymentGroups(
+  row: unknown[],
+  header: string[],
+): Array<Record<string, unknown>> {
+  const keys = header.map((value) => headerKey(value))
+  if (keys.some((key) => /^(?:installment|instalment|instl|inst)\s*\d+/.test(key))) return []
+
+  let start = keys.findIndex((key, idx) => {
+    if (/^(?:installment|instalment)/.test(key)) return false
+    return key === 'rate' || (key === 'date' && keys[idx + 1] === 'amount')
+  })
+  if (start < 0) return []
+
+  let i = start
+  let sharedRate: number | undefined
+  if (keys[i] === 'rate') {
+    sharedRate = numberAt(row, i)
+    i += 1
+  }
+
+  const out: Array<Record<string, unknown>> = []
+  let n = 1
+  while (i < keys.length) {
+    const dateKey = keys[i]
+    const amountKey = keys[i + 1]
+    if (dateKey === 'date' && amountKey === 'amount') {
+      const amount = numberAt(row, i + 1)
+      const modeKey = keys[i + 2]
+      const retainKey = keys[i + 3]
+      const hasMode = modeKey === 'mode'
+      const hasRetain = retainKey === 'informed by' || retainKey === 'retain by' || retainKey === 'informedby'
+      if (amount && amount > 0) {
+        const inst: Record<string, unknown> = {
+          installmentNo: n,
+          installmentNumber: n,
+          status: 'success',
+          amount,
+          date: cell(row, i),
+          mode: hasMode ? cell(row, i + 2) : '',
+          retainBy: hasRetain ? cell(row, i + 3) : '',
+        }
+        if (sharedRate && sharedRate > 0) {
+          inst.rate = sharedRate
+          inst.exchangeRate = sharedRate
+        }
+        out.push(convertSheetInstallmentToUsd(inst))
+        n += 1
+      }
+      i += hasRetain ? 4 : hasMode ? 3 : 2
+      continue
+    }
+    i += 1
+  }
+  return out
 }
 
 export type ValidateSpreadsheetOptions = {
@@ -653,6 +752,7 @@ export function validateSpreadsheetRows(
     const sdmRaw = cell(row, columns.sdmId)
     const sdmId = canonicalSdmId(sdmRaw)
 
+    if (!studentName && !sdmId) continue
     if (!studentName) {
       const issue = { excelRow, reason: 'Missing Student Name', studentName: undefined, sdmId: sdmRaw || undefined }
       missingRequired.push(issue)
@@ -805,6 +905,7 @@ export function validateSpreadsheetRows(
       otac: components.otac,
       otacReceived: 'otacReceived' in components ? Number(components.otacReceived || 0) : undefined,
       otacPending: 'otacPending' in components ? Number(components.otacPending || 0) : undefined,
+      tuitionReceived: 'tuitionReceived' in components ? Number(components.tuitionReceived || 0) : undefined,
       sheetPaidSplit: Boolean(components.sheetPaidSplit || addonUpdate),
       paymentStatus: derivePaymentStatusFromFees(fees.fixed, fees.received, fees.pending),
       accountSetupRequired: !phone.phone,

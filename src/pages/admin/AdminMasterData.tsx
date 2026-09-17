@@ -173,9 +173,9 @@ export default function AdminMasterData() {
           Master Data
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-3xl">
-          Import previous student records — personal details, fee totals (including Mess and Admin),
-          year-wise fee calculations, installment submissions, and payment history. Each SDM ID is unique:
-          if the student already exists, personal fields stay; Mess/Admin amounts in the file update the ledger.
+          Import previous student records using the Pskov-style fee columns: Tuition, Hostel, Mess,
+          and Admin due, then the same four received. Totals and pending are calculated. Each SDM ID
+          is unique: if the student already exists, personal fields stay; fee columns update the ledger.
         </p>
       </div>
 
@@ -183,9 +183,8 @@ export default function AdminMasterData() {
         <CardHeader>
           <CardTitle>Student master import</CardTitle>
           <CardDescription>
-            Download the sample CSV, fill one student per row (Mess/Admin due, received, pending, and
-            opted-in), then import. SDM ID is unique: existing students are never duplicated. Personal
-            portal data stays; Mess and Admin columns in the file update those fees.
+            Download the sample CSV (Pskov layout), fill one student per row, then import.
+            SDM ID is unique: existing students are never duplicated.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-3">
@@ -206,24 +205,26 @@ export default function AdminMasterData() {
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground space-y-2">
           <p>
-            <span className="font-medium text-foreground">Personal:</span> name, SDM ID, contact, passport,
-            address, parents/guardian, hostel block/room, status, remark.
+            <span className="font-medium text-foreground">Required:</span> SDM ID, Student Name, University Code
+            (or set Pskov State University in the import dialog), Session, Year. Scheme is Per Year or Package.
           </p>
           <p>
-            <span className="font-medium text-foreground">Academic:</span> university, session, year of study,
-            course, branch, counsellor, admission type, fee mode/currency.
+            <span className="font-medium text-foreground">Fees (same as the Pskov Excel):</span> Tuition / Hostel /
+            Mess / Admin Due, then Received Tuition / Hostel / Mess / Admin. Leave totals blank.
+            Total Due = those four due columns. Total Received = those four received columns.
+            Pending = Total Due − Total Received (a negative pending is excess, e.g. due $7,500 received $7,515
+            → pending −$15, excess $15).
           </p>
           <p>
-            <span className="font-medium text-foreground">Fees:</span> after Hostel Room — Tuition / Mess / Admin Due + Total Due Fees,
-            then Pending Tuition / Mess / Admin + Total Pending, then Received Tuition / Mess / Admin + Total Received.
-            Mess and Admin opted-in flags and hostel fee follow. Year rows include Y1–Y3 tuition + mess + Admin in the sample
-            (add Y4–Y6 the same way). Installments 1–6 with amount, date, mode, rate, retain by, status, and applied to
-            (Tuition / Mess / Admin).
+            <span className="font-medium text-foreground">Payments:</span> Installment Amount is INR when Rate is
+            filled (as in the Pskov sheet). Date, Mode, and Informed By map to payment history. Add Installment 3+
+            with the same column names if needed. The original Pskov Excel (duplicate Tuition/Mess/OTAC columns
+            plus Rate / Date / Amount / Mode / Informed By groups) still imports.
           </p>
           <p>
             Empty Branch becomes Other Branch, empty Agent becomes Other Agent, and a missing SDM ID
             is generated as RUS-UNIVERSITYCODE-100001. Personal portal fields still win on existing students.
-            Filled Mess / Admin columns update those add-ons for that SDM ID. Other Charges is accepted as Admin.
+            Pskov rows have no University / Session / Year — set those defaults in the Import dialog.
           </p>
         </CardContent>
       </Card>
@@ -239,10 +240,9 @@ export default function AdminMasterData() {
           <DialogHeader>
             <DialogTitle>Import Master Data</DialogTitle>
             <DialogDescription>
-              Upload the filled master-data CSV or Excel file. After Hostel Room, include Tuition / Mess / Admin Due
-              and Total Due Fees, then Pending, then Received, plus Mess Opted In and Admin Opted In.
-              University, session, and year defaults are optional — use them only when those columns
-              are blank in the file.
+              Upload the filled CSV or the original Pskov Excel. For Pskov, set University =
+              Pskov State University, Session = 2026-2032, and Year = 1 — those cells are blank
+              on the sheet. Totals are calculated from Tuition + Hostel + Mess + Admin.
             </DialogDescription>
           </DialogHeader>
 

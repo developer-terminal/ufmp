@@ -419,6 +419,8 @@ export async function applyFeeUpdate(
     otacOptedIn,
     otacReceived: componentSplit.otac,
     otacPending: otac - componentSplit.otac,
+    tuitionReceived: componentSplit.tuition,
+    tuitionPending: academicFee - componentSplit.tuition,
     otherCharges: otac,
     ...storagePatch,
     paymentStatus: paymentStatus,

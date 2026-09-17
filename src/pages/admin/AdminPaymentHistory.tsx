@@ -8,13 +8,26 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Badge } from '@/components/ui/badge'
 import { useApp } from '@/context/AppContext'
 import { apiRequest } from '@/utils/api'
-import { formatUSD, formatDate, DEFAULT_EXCHANGE_RATE, formatStudentAmount } from '@/utils/format'
+import { formatUSD, formatDateTime, DEFAULT_EXCHANGE_RATE, formatStudentAmount, displayText, getStudentYearLabel } from '@/utils/format'
 import { normalizeCurrency } from '@/utils/feeCalc'
 import { isAuditRole } from '@/utils/portal'
 
 interface ApiPayment {
   _id: string
-  studentId?: { _id?: string; name?: string; sdmId?: string; currency?: string } | string
+  studentId?: {
+    _id?: string
+    name?: string
+    sdmId?: string
+    currency?: string
+    university?: string
+    universityName?: string
+    session?: string
+    enrollmentYearOfStudy?: number
+    currentYearOfStudy?: number
+    yearManualOverride?: number
+    yearOfStudy?: string
+    course?: string
+  } | string
   amountUsd?: number
   amountInr?: number
   exchangeRate?: number
@@ -53,6 +66,16 @@ export default function AdminPaymentHistory() {
         studentId: rawId,
         studentName: populated?.name || 'Unknown',
         sdmId: populated?.sdmId || '',
+        university: populated?.university || populated?.universityName || '',
+        yearLabel: populated
+          ? getStudentYearLabel({
+              session: populated.session,
+              enrollmentYearOfStudy: populated.enrollmentYearOfStudy,
+              currentYearOfStudy: populated.currentYearOfStudy,
+              yearManualOverride: populated.yearManualOverride,
+              course: populated.course || populated.yearOfStudy,
+            })
+          : '—',
         amountUsd: pay.amountUsd,
         inrAmount: pay.amountInr,
         rate: pay.exchangeRate,
@@ -73,6 +96,8 @@ export default function AdminPaymentHistory() {
       const matchesSearch =
         p.studentName?.toLowerCase().includes(q) ||
         p.sdmId?.toLowerCase().includes(q) ||
+        p.university?.toLowerCase().includes(q) ||
+        p.yearLabel?.toLowerCase().includes(q) ||
         (p.mode && p.mode.toLowerCase().includes(q))
 
       const matchesMode = modeFilter === 'all' || p.mode === modeFilter
@@ -156,7 +181,7 @@ export default function AdminPaymentHistory() {
         <CardContent className="p-4 flex flex-col md:flex-row gap-4 items-center">
           <div className="relative flex-1 w-full">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by student name, SDM ID, mode..." className="pl-9 w-full" />
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by student name, SDM ID, university, year, mode..." className="pl-9 w-full" />
           </div>
           <div className="flex gap-2 w-full md:w-auto">
             <select value={modeFilter} onChange={(e) => setModeFilter(e.target.value)} className="h-9 rounded-md border bg-background px-3 text-sm w-full md:w-40">
@@ -186,8 +211,10 @@ export default function AdminPaymentHistory() {
               <TableHeader>
                 <TableRow className="bg-muted/40">
                   <TableHead>Student</TableHead>
+                  <TableHead>University</TableHead>
+                  <TableHead>Year</TableHead>
                   <TableHead>Installment</TableHead>
-                  <TableHead>Date</TableHead>
+                  <TableHead>Date & Time</TableHead>
                   <TableHead className="text-right">Exchange Rate</TableHead>
                   <TableHead className="text-right">Received Amount ($)</TableHead>
                   <TableHead>Mode</TableHead>
@@ -198,7 +225,7 @@ export default function AdminPaymentHistory() {
               <TableBody>
                 {filteredPayments.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center h-32 text-muted-foreground">
+                    <TableCell colSpan={10} className="text-center h-32 text-muted-foreground">
                       No payments found matching your filters.
                     </TableCell>
                   </TableRow>
@@ -218,8 +245,12 @@ export default function AdminPaymentHistory() {
                           <div className="font-semibold text-sm">{pay.studentName}</div>
                           <div className="text-[11px] text-muted-foreground font-mono">{String(pay.sdmId || '').replace('rus-sdm-', '')}</div>
                         </TableCell>
+                        <TableCell className="text-xs max-w-[12rem]">
+                          <div className="font-medium leading-snug">{displayText(pay.university)}</div>
+                        </TableCell>
+                        <TableCell className="text-xs whitespace-nowrap">{pay.yearLabel || '—'}</TableCell>
                         <TableCell className="font-medium text-xs text-primary">{instLabel}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{formatDate(pay.date)}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{formatDateTime(pay.date)}</TableCell>
                         <TableCell className="text-right font-mono text-xs text-muted-foreground whitespace-nowrap">1 USD = ₹{rate.toFixed(2)}</TableCell>
                         <TableCell className="text-right whitespace-nowrap">
                           <div className="font-bold text-sm text-emerald-600">{formatUSD(usd)}</div>

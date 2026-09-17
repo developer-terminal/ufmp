@@ -6,7 +6,10 @@ process.env.CORS_ORIGIN = 'http://localhost:5173'
 
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import path from 'node:path'
+import fs from 'node:fs'
 import { parseMasterRows } from './masterDataImport.js'
+import { readSpreadsheetRows } from './studentImportParse.js'
 import { resolveImportedComponentFees } from './feeAddOns.js'
 
 const HEADER = [
@@ -200,5 +203,109 @@ describe('Master data Mess / Admin import', () => {
     assert.equal(student.fees.fixed, 7500)
     assert.equal(student.fees.received, 3000)
     assert.equal(student.fees.pending, 4500)
+  })
+
+  it('uses Tuition+Mess+Admin received when Total Received Fees is tuition-only', () => {
+    const parsed = parseMasterRows([
+      [
+        'SDM ID', 'Student Name', 'University Code', 'Session', 'Year',
+        'Tuition Due', 'Mess Due', 'Admin Due', 'Total Due Fees',
+        'Total Pending Fees',
+        'Received Tuition Fee', 'Received Mess Fee', 'Received Admin Fee', 'Total Received Fees',
+        'Mess Opted In', 'Admin Opted In',
+      ],
+      [
+        '21334', 'PRACHI VERMA', 'PSU', '2026-2032', '1',
+        4500, 1500, 1500, 7500,
+        0,
+        4500, 1500, 1500, 4500,
+        'Yes', 'Yes',
+      ],
+    ], {})
+
+    assert.equal(parsed.invalidRows.length, 0, parsed.invalidRows[0]?.reason)
+    const student = parsed.valid[0]
+    assert.equal(student.fees.fixed, 7500)
+    assert.equal(student.fees.received, 7500)
+    assert.equal(student.fees.pending, 0)
+    assert.equal(student.tuitionReceived, 4500)
+    assert.equal(student.messReceived, 1500)
+    assert.equal(student.otacReceived, 1500)
+  })
+
+  it('fills totals from Tuition+Mess+Admin when Total columns are omitted', () => {
+    const parsed = parseMasterRows([
+      [
+        'SDM ID', 'Student Name', 'University Code', 'Session', 'Year',
+        'Tuition Due', 'Mess Due', 'Admin Due',
+        'Received Tuition Fee', 'Received Mess Fee', 'Received Admin Fee',
+        'Mess Opted In', 'Admin Opted In',
+      ],
+      [
+        '14729', 'Simple Row', 'MARSU', '2024-2030', '1',
+        4500, 1500, 1500,
+        1500, 1500, 0,
+        'Yes', 'Yes',
+      ],
+    ], {})
+
+    assert.equal(parsed.invalidRows.length, 0, parsed.invalidRows[0]?.reason)
+    const student = parsed.valid[0]
+    assert.equal(student.fees.fixed, 7500)
+    assert.equal(student.fees.received, 3000)
+    assert.equal(student.fees.pending, 4500)
+    assert.equal(student.tuitionReceived, 1500)
+    assert.equal(student.messReceived, 1500)
+    assert.equal(student.otacReceived, 0)
+  })
+
+  it('reads Pskov named due/received columns and INR installments', () => {
+    const parsed = parseMasterRows([
+      [
+        'SDM ID', 'Student Name', 'University Code', 'Session', 'Year', 'Scheme',
+        'Tuition Due', 'Hostel Due', 'Mess Due', 'Admin Due',
+        'Received Tuition', 'Received Hostel', 'Received Mess', 'Received Admin',
+        'Installment 1 Rate', 'Installment 1 Date', 'Installment 1 Amount', 'Installment 1 Mode', 'Installment 1 Informed By',
+      ],
+      [
+        '22149', 'PRAPHUL GUNJAN SHRIVASTAVA', 'PSU', '2026-2032', '1', 'PER YEAR',
+        4500, 0, 1500, 1500,
+        4515, 0, 1500, 1500,
+        97.48, '2026-08-22', 400000, 'Bank', 'Quick',
+      ],
+    ], {})
+
+    assert.equal(parsed.invalidRows.length, 0, parsed.invalidRows[0]?.reason)
+    const student = parsed.valid[0]
+    assert.equal(student.fees.fixed, 7500)
+    assert.equal(student.fees.received, 7515)
+    assert.equal(student.fees.pending, -15)
+    assert.equal(student.tuitionReceived, 4515)
+    assert.equal(student.installments.length, 1)
+    assert.equal(String(student.installments[0].retainBy || ''), 'Quick')
+    assert.ok(Number(student.installments[0].amountUsd) > 4000)
+  })
+
+  it('reads the original Pskov Excel with dialog defaults', { skip: !fs.existsSync(path.resolve(process.cwd(), 'PSKOV Batch Updated Details.xlsx')) }, () => {
+    const file = path.resolve(process.cwd(), 'PSKOV Batch Updated Details.xlsx')
+    const parsed = parseMasterRows(readSpreadsheetRows(file), {
+      universityCode: 'PSU',
+      session: '2026-2032',
+      year: '1',
+    })
+    const bySdm = new Map(parsed.valid.map((row) => [row.sdmId.replace(/^rus-sdm-/i, ''), row]))
+    const prachi = bySdm.get('21334')
+    assert.ok(prachi)
+    assert.equal(prachi.fees.fixed, 7500)
+    assert.equal(prachi.fees.received, 7500)
+    assert.equal(prachi.fees.pending, 0)
+    assert.equal(prachi.tuitionReceived, 4500)
+    assert.equal(prachi.installments.length, 2)
+    assert.equal(String(prachi.installments[0].retainBy || ''), 'Quick')
+
+    const praphul = bySdm.get('22149')
+    assert.ok(praphul)
+    assert.equal(praphul.fees.pending, -15)
+    assert.equal(praphul.fees.received, 7515)
   })
 })

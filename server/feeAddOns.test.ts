@@ -7,6 +7,7 @@ import {
   composeFromSheetComponents,
   resolveComponentReceived,
   resolveImportedComponentFees,
+  resolveTuitionReceived,
 } from './feeAddOns.js'
 
 describe('Mess + OTAC import totals', () => {
@@ -156,5 +157,42 @@ describe('Mess + OTAC import totals', () => {
     assert.equal(row.pending, -15)
     assert.equal(row.tuitionReceived, 4515)
     assert.equal(calculateExcess(row.pending), 15)
+  })
+
+  it('lifts Total Received when Tuition+Mess+Admin received is higher (template undersum)', () => {
+    const row = composeFromSheetComponents({
+      tuitionDue: 4500,
+      messDue: 1500,
+      otacDue: 1500,
+      tuitionPaid: 4500,
+      messPaid: 1500,
+      otacPaid: 1500,
+      totalReceived: 4500,
+      sheetPending: 0,
+    })
+    assert.equal(row.fixed, 7500)
+    assert.equal(row.received, 7500)
+    assert.equal(row.pending, 0)
+    assert.equal(row.tuitionReceived, 4500)
+    assert.equal(row.messReceived, 1500)
+    assert.equal(row.otacReceived, 1500)
+  })
+
+  it('uses stored tuition received instead of Total Received minus Mess/Admin', () => {
+    assert.equal(resolveTuitionReceived({
+      tuitionReceived: 4500,
+      paidFee: 4500,
+      messReceived: 1500,
+      otacReceived: 1500,
+    }), 4500)
+  })
+
+  it('falls back to year-fee tuition received when the top-level field is missing', () => {
+    assert.equal(resolveTuitionReceived({
+      paidFee: 4500,
+      messReceived: 1500,
+      otacReceived: 1500,
+      yearFees: [{ tuitionReceived: 4500 }],
+    }), 4500)
   })
 })

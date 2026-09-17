@@ -243,6 +243,8 @@ export interface Student {
   otacOptedIn?: boolean
   otacReceived?: number
   otacPending?: number
+  tuitionReceived?: number
+  tuitionPending?: number
   messCharges?: number
   messOptedIn?: boolean
   messReceived?: number

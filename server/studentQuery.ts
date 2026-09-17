@@ -2,6 +2,7 @@ import type { FilterQuery } from 'mongoose'
 import { formatStudyYearLabel, getAcademicReferenceYear, isAdmissionBatchSession, SESSION_DURATION_YEARS } from './academicYear.js'
 import { normalizeToReportingCurrency } from './currencyConversion.js'
 import { mongoUsdFactorExpr } from './exchangeRates.js'
+import { resolveTuitionReceived } from './feeAddOns.js'
 import { mapDbStudentToFrontend } from './studentMapper.js'
 import { studentOverdueFeeExpr, universityLookupStage, attachUniversityFieldStage, studentProgramFeeUsdExpr, studentCurrentDueUsdExpr, studentCurrentYearTuitionUsdExpr, studentCurrentYearHostelUsdExpr } from './studentOverdue.js'
 
@@ -449,43 +450,114 @@ function absFee(field: string) {
   return { $abs: { $ifNull: [field, 0] } }
 }
 
-/** Sheet Received column — never negative in totals. */
-function sheetPaidExpr() {
-  return absFee('$paidFee')
+function sheetMessReceivedExpr() {
+  return { $ifNull: ['$messReceived', 0] }
+}
+
+function sheetOtacReceivedExpr() {
+  return { $ifNull: ['$otacReceived', 0] }
+}
+
+function yearFeesTuitionReceivedExpr() {
+  return {
+    $sum: {
+      $map: {
+        input: { $ifNull: ['$yearFees', []] },
+        as: 'yf',
+        in: { $ifNull: ['$$yf.tuitionReceived', 0] },
+      },
+    },
+  }
+}
+
+/** Tuition Due column — not Total Due minus Mess/Admin when academicFee is stored. */
+function sheetTuitionDueExpr() {
+  return {
+    $let: {
+      vars: {
+        academic: { $ifNull: ['$academicFee', 0] },
+        remainder: {
+          $subtract: [
+            { $ifNull: ['$totalFee', 0] },
+            {
+              $add: [
+                addOnDueExpr('$messOptedIn', '$messCharges'),
+                addOnDueExpr('$otacOptedIn', '$otac'),
+                { $max: [0, { $ifNull: ['$hostelFee', 0] }] },
+              ],
+            },
+          ],
+        },
+      },
+      in: {
+        $cond: [
+          { $gt: ['$$academic', 0] },
+          '$$academic',
+          { $max: [0, '$$remainder'] },
+        ],
+      },
+    },
+  }
+}
+
+/**
+ * Received Tuition Fee column.
+ * Never Total Received − Mess − Admin (that undercounts when Total Received was tuition-only).
+ */
+function sheetTuitionReceivedExpr() {
+  return {
+    $let: {
+      vars: {
+        hasStored: { $ne: [{ $type: '$tuitionReceived' }, 'missing'] },
+        yearSum: yearFeesTuitionReceivedExpr(),
+        remainder: {
+          $subtract: [
+            absFee('$paidFee'),
+            { $add: [sheetMessReceivedExpr(), sheetOtacReceivedExpr()] },
+          ],
+        },
+      },
+      in: {
+        $cond: [
+          '$$hasStored',
+          { $ifNull: ['$tuitionReceived', 0] },
+          {
+            $cond: [
+              { $ne: ['$$yearSum', 0] },
+              '$$yearSum',
+              { $max: [0, '$$remainder'] },
+            ],
+          },
+        ],
+      },
+    },
+  }
+}
+
+function componentDueExpr() {
+  return {
+    $add: [
+      { $ifNull: ['$_tuitionDue', 0] },
+      { $ifNull: ['$_messDue', 0] },
+      { $ifNull: ['$_otacDue', 0] },
+      { $max: [0, { $ifNull: ['$hostelFee', 0] }] },
+    ],
+  }
+}
+
+function componentReceivedExpr() {
+  return {
+    $add: [
+      { $ifNull: ['$_tuitionPaid', 0] },
+      { $ifNull: ['$_messPaid', 0] },
+      { $ifNull: ['$_otacPaid', 0] },
+    ],
+  }
 }
 
 /** Sheet Fixed used in Total: only positive dues. Negatives are excluded, not flipped. */
 function isPositiveFixedExpr() {
-  return { $gt: [{ $ifNull: ['$totalFee', 0] }, 0] }
-}
-
-function positiveDueExpr() {
-  return {
-    $cond: [isPositiveFixedExpr(), { $ifNull: ['$totalFee', 0] }, 0],
-  }
-}
-
-function sheetMessReceivedExpr() {
-  return { $max: [0, { $ifNull: ['$messReceived', 0] }] }
-}
-
-function sheetOtacReceivedExpr() {
-  return { $max: [0, { $ifNull: ['$otacReceived', 0] }] }
-}
-
-/** Remainder of Total Rcvd after Mess and Admin received — matches the Excel tuition received column. */
-function sheetTuitionReceivedExpr() {
-  return {
-    $max: [
-      0,
-      {
-        $subtract: [
-          sheetPaidExpr(),
-          { $add: [sheetMessReceivedExpr(), sheetOtacReceivedExpr()] },
-        ],
-      },
-    ],
-  }
+  return { $gt: [{ $ifNull: ['$_componentDue', 0] }, 0] }
 }
 
 function addOnDueExpr(optedInField: string, amountField: string) {
@@ -509,7 +581,7 @@ function addOnPendingExpr(dueExpr: Record<string, unknown>, receivedExpr: Record
   }
 }
 
-/** Extra only: |Pending| when Pending is negative. Do not add this into Paid. */
+/** Extra only: |Pending| when Pending is negative. Do not add this into Received. */
 function excessAmountExpr() {
   return {
     $cond: [
@@ -520,9 +592,9 @@ function excessAmountExpr() {
   }
 }
 
-/** Anyone with Received > 0 on the sheet (partial, full, or overpaid). */
+/** Anyone with Received Tuition + Mess + Admin > 0. */
 function isSheetPaidExpr() {
-  return { $gt: [sheetPaidExpr(), 0] }
+  return { $gt: [{ $ifNull: ['$_componentPaid', 0] }, 0] }
 }
 
 /** Still owes: pending > 0 after Fixed is stored as a positive due. */
@@ -561,13 +633,11 @@ export async function studentStats(
       {
         $addFields: {
           _usdFactor: usdFactorExpr(),
-          _absPaid: sheetPaidExpr(),
-          _positiveDue: positiveDueExpr(),
-          _excessAmount: excessAmountExpr(),
           _messDue: addOnDueExpr('$messOptedIn', '$messCharges'),
           _messPaid: sheetMessReceivedExpr(),
           _otacDue: addOnDueExpr('$otacOptedIn', '$otac'),
           _otacPaid: sheetOtacReceivedExpr(),
+          _tuitionDue: sheetTuitionDueExpr(),
           _tuitionPaid: sheetTuitionReceivedExpr(),
           _hostelPaid: 0,
           _overdueFee: studentOverdueFeeExpr(),
@@ -587,31 +657,22 @@ export async function studentStats(
             { $ifNull: ['$_otacDue', 0] },
             { $ifNull: ['$_otacPaid', 0] },
           ),
+          _tuitionPending: addOnPendingExpr(
+            { $ifNull: ['$_tuitionDue', 0] },
+            { $ifNull: ['$_tuitionPaid', 0] },
+          ),
+          _componentDue: componentDueExpr(),
+          _componentPaid: componentReceivedExpr(),
+          _excessAmount: excessAmountExpr(),
         },
       },
       {
         $addFields: {
-          _tuitionPending: {
-            $cond: [
-              { $gt: ['$pendingFee', 0] },
-              {
-                $max: [
-                  0,
-                  {
-                    $subtract: [
-                      { $ifNull: ['$pendingFee', 0] },
-                      { $add: [{ $ifNull: ['$_messPending', 0] }, { $ifNull: ['$_otacPending', 0] }] },
-                    ],
-                  },
-                ],
-              },
-              0,
-            ],
-          },
           _messDueUsd: { $multiply: ['$_messDue', '$_usdFactor'] },
           _messPaidUsd: { $multiply: ['$_messPaid', '$_usdFactor'] },
           _otacDueUsd: { $multiply: ['$_otacDue', '$_usdFactor'] },
           _otacPaidUsd: { $multiply: ['$_otacPaid', '$_usdFactor'] },
+          _tuitionDueUsd: { $multiply: ['$_tuitionDue', '$_usdFactor'] },
           _tuitionPaidUsd: { $multiply: ['$_tuitionPaid', '$_usdFactor'] },
         },
       },
@@ -631,7 +692,16 @@ export async function studentStats(
               0,
             ],
           },
-          _tuitionPendingUsd: { $multiply: ['$_tuitionPending', '$_usdFactor'] },
+          _tuitionPendingUsd: {
+            $cond: [
+              { $gt: ['$pendingFee', 0] },
+              { $multiply: ['$_tuitionPending', '$_usdFactor'] },
+              0,
+            ],
+          },
+          _componentDueUsd: { $multiply: ['$_componentDue', '$_usdFactor'] },
+          _componentPaidUsd: { $multiply: ['$_componentPaid', '$_usdFactor'] },
+          _excessAmountUsd: { $multiply: [{ $ifNull: ['$_excessAmount', 0] }, '$_usdFactor'] },
         },
       },
       {
@@ -663,13 +733,13 @@ export async function studentStats(
               $cond: [isPendingExpr(), { $multiply: [absFee('$pendingFee'), '$_usdFactor'] }, 0],
             },
           },
-          paidAmount: { $sum: usdOf('$_absPaid') },
-          excessAmount: { $sum: usdOf('$_excessAmount') },
+          paidAmount: { $sum: { $ifNull: ['$_componentPaidUsd', 0] } },
+          excessAmount: { $sum: { $ifNull: ['$_excessAmountUsd', 0] } },
           overdueAmount: { $sum: usdOf('$_overdueFee') },
           programFeeUsd: { $sum: { $ifNull: ['$_programFeeUsd', 0] } },
           billedCount: { $sum: { $cond: [isPositiveFixedExpr(), 1, 0] } },
-          fixedAmount: { $sum: usdOf('$_positiveDue') },
-          academicFee: { $sum: { $ifNull: ['$_currentYearTuitionUsd', 0] } },
+          fixedAmount: { $sum: { $ifNull: ['$_componentDueUsd', 0] } },
+          academicFee: { $sum: { $ifNull: ['$_tuitionDueUsd', 0] } },
           hostelFee: { $sum: { $ifNull: ['$_currentYearHostelUsd', 0] } },
           messFee: { $sum: { $ifNull: ['$_messDueUsd', 0] } },
           otacFee: { $sum: { $ifNull: ['$_otacDueUsd', 0] } },
@@ -693,10 +763,39 @@ export async function studentStats(
         $addFields: {
           _usdFactor: usdFactorExpr(),
           _overdueFee: studentOverdueFeeExpr(),
-          _absPaid: sheetPaidExpr(),
-          _positiveDue: positiveDueExpr(),
-          _excessAmount: excessAmountExpr(),
+          _messDue: addOnDueExpr('$messOptedIn', '$messCharges'),
+          _messPaid: sheetMessReceivedExpr(),
+          _otacDue: addOnDueExpr('$otacOptedIn', '$otac'),
+          _otacPaid: sheetOtacReceivedExpr(),
+          _tuitionDue: sheetTuitionDueExpr(),
+          _tuitionPaid: sheetTuitionReceivedExpr(),
           _canonicalSession: mongoCanonicalAdmissionSessionExpr(academicRefYear, '$_effectiveYear'),
+        },
+      },
+      {
+        $addFields: {
+          _messPending: addOnPendingExpr(
+            { $ifNull: ['$_messDue', 0] },
+            { $ifNull: ['$_messPaid', 0] },
+          ),
+          _otacPending: addOnPendingExpr(
+            { $ifNull: ['$_otacDue', 0] },
+            { $ifNull: ['$_otacPaid', 0] },
+          ),
+          _tuitionPending: addOnPendingExpr(
+            { $ifNull: ['$_tuitionDue', 0] },
+            { $ifNull: ['$_tuitionPaid', 0] },
+          ),
+          _componentDue: componentDueExpr(),
+          _componentPaid: componentReceivedExpr(),
+          _excessAmount: excessAmountExpr(),
+        },
+      },
+      {
+        $addFields: {
+          _componentDueUsd: { $multiply: [{ $ifNull: ['$_componentDue', 0] }, '$_usdFactor'] },
+          _componentPaidUsd: { $multiply: [{ $ifNull: ['$_componentPaid', 0] }, '$_usdFactor'] },
+          _excessAmountUsd: { $multiply: [{ $ifNull: ['$_excessAmount', 0] }, '$_usdFactor'] },
         },
       },
       {
@@ -716,11 +815,11 @@ export async function studentStats(
               $cond: [isPendingExpr(), { $multiply: [absFee('$pendingFee'), '$_usdFactor'] }, 0],
             },
           },
-          collectedAmount: { $sum: usdOf('$_absPaid') },
-          excessAmount: { $sum: usdOf('$_excessAmount') },
+          collectedAmount: { $sum: { $ifNull: ['$_componentPaidUsd', 0] } },
+          excessAmount: { $sum: { $ifNull: ['$_excessAmountUsd', 0] } },
           overdueAmount: { $sum: usdOf('$_overdueFee') },
           billedCount: { $sum: { $cond: [isPositiveFixedExpr(), 1, 0] } },
-          fixedAmount: { $sum: usdOf('$_positiveDue') },
+          fixedAmount: { $sum: { $ifNull: ['$_componentDueUsd', 0] } },
         },
       },
       { $sort: { '_id.university': 1, '_id.session': 1, '_id.year': 1 } },
@@ -935,7 +1034,7 @@ function csvFeeSplit(row: Record<string, any>) {
   if (!tuitionDue && total > 0) tuitionDue = Math.max(0, total - messDue - otacDue)
   const messReceived = Math.round(Number(row.messReceived || 0))
   const otacReceived = Math.round(Number(row.otacReceived || 0))
-  const tuitionReceived = Math.max(0, Math.round(Math.abs(Number(row.paidFee || 0)) - messReceived - otacReceived))
+  const tuitionReceived = resolveTuitionReceived(row)
   return {
     tuitionDue,
     messDue,

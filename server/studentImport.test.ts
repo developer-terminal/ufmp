@@ -13,6 +13,7 @@ import { resolveUniversity } from './importUniversities.js'
 import { extractBulkErrors, importFromRows, assertDestructiveAllowed } from './studentImport.js'
 import { readSpreadsheetRows, validateSpreadsheetRows } from './studentImportParse.js'
 import path from 'node:path'
+import fs from 'node:fs'
 
 const HEADER = [
   'S.No.', 'Session', 'Course', 'Branch', 'Counsellor', 'Student Name', 'Admission Type',
@@ -145,7 +146,7 @@ describe('Phase 3 import parsing', () => {
     assert.equal(parsed.warnings.some((w) => w.message.includes('Pending')), true)
   })
 
-  it('reads Pskov Batch Updated Details Tuition/Mess/OTAC due and paid columns', () => {
+  it('reads Pskov Batch Updated Details Tuition/Mess/OTAC due and paid columns', { skip: !fs.existsSync(path.resolve(process.cwd(), 'PSKOV Batch Updated Details.xlsx')) }, () => {
     const file = path.resolve(process.cwd(), 'PSKOV Batch Updated Details.xlsx')
     const parsed = validateSpreadsheetRows(readSpreadsheetRows(file), {
       universityCode: 'PSU',
@@ -163,6 +164,11 @@ describe('Phase 3 import parsing', () => {
     assert.equal(prachi.otac, 1500)
     assert.equal(prachi.messReceived, 1500)
     assert.equal(prachi.sheetPaidSplit, true)
+    assert.equal(prachi.tuitionReceived, 4500)
+    assert.equal(prachi.installments.length, 2)
+    assert.equal(String(prachi.installments[0].retainBy || ''), 'Quick')
+    assert.ok(Number(prachi.installments[0].amountUsd) > 4000)
+    assert.ok(Number(prachi.installments[1].amountUsd) > 2000)
 
     const dadi = bySdm.get('21711')
     assert.ok(dadi)
@@ -178,6 +184,12 @@ describe('Phase 3 import parsing', () => {
     assert.equal(swaraj.fees.received, 13000)
     assert.equal(swaraj.fees.pending, 10000)
     assert.match(String(swaraj.mode), /package/i)
+
+    const praphul = bySdm.get('22149')
+    assert.ok(praphul)
+    assert.equal(praphul.fees.fixed, 7500)
+    assert.equal(praphul.fees.received, 7515)
+    assert.equal(praphul.fees.pending, -15)
   })
 
   it('keeps a negative Fixed column as a credit and does not flip it for Total', () => {

@@ -85,6 +85,8 @@ const studentSchema = new Schema({
   otacOptedIn: { type: Boolean, default: false },
   otacReceived: { type: Number, default: 0 },
   otacPending: { type: Number, default: 0 },
+  tuitionReceived: Number,
+  tuitionPending: Number,
   otherCharges: Number,
   totalFee: Number,
   paidFee: Number,

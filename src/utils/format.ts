@@ -80,10 +80,26 @@ export function formatDate(date: string | Date): string {
   const parsed = new Date(date)
   if (Number.isNaN(parsed.getTime())) return NOT_AVAILABLE
   return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   }).format(parsed)
+}
+
+export function formatDateTime(date: string | Date): string {
+  if (typeof date === 'string' && displayText(date) === NOT_AVAILABLE) return NOT_AVAILABLE
+  const parsed = new Date(date)
+  if (Number.isNaN(parsed.getTime())) return NOT_AVAILABLE
+  const datePart = formatDate(parsed)
+  const timePart = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  }).format(parsed)
+  return `${datePart} | ${timePart}`
 }
 
 export function maskPassport(passport?: string | null): string {

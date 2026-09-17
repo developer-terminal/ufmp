@@ -42,6 +42,31 @@ export function composeTotalDue(parts: {
   )
 }
 
+/** Sheet Received Tuition — never Total Received minus Mess/Admin. */
+export function resolveTuitionReceived(input: {
+  tuitionReceived?: unknown
+  paidFee?: unknown
+  messReceived?: unknown
+  otacReceived?: unknown
+  yearFees?: Array<{ tuitionReceived?: unknown }>
+}): number {
+  if (input.tuitionReceived != null && input.tuitionReceived !== '') {
+    const n = Number(input.tuitionReceived)
+    if (Number.isFinite(n)) return Math.round(n)
+  }
+  const yearSum = (input.yearFees || []).reduce((sum, row) => {
+    const n = Number(row?.tuitionReceived || 0)
+    return sum + (Number.isFinite(n) ? Math.round(n) : 0)
+  }, 0)
+  if (yearSum !== 0) return yearSum
+  return Math.max(
+    0,
+    Math.round(Math.abs(Number(input.paidFee || 0)))
+      - Math.round(Number(input.messReceived || 0))
+      - Math.round(Number(input.otacReceived || 0)),
+  )
+}
+
 export function sumAppliedReceived(
   installments: Array<Record<string, unknown>> | undefined,
   currency = 'USD',
@@ -134,8 +159,10 @@ function amt(value: unknown): number {
 }
 
 /**
- * Pskov-style sheet: first Tuition/Hostel/Mess/OTAC = due, second set = paid.
- * Total Due = sum of due columns. Received = Total Rcvd or sum of paid columns.
+ * Sheet Tuition/Mess/Admin columns.
+ * Total Due = tuition + hostel + mess + admin due.
+ * Total Received = tuition + hostel + mess + admin received.
+ * Total Pending = (due − received) per bucket, summed (negative = excess).
  */
 export function composeFromSheetComponents(input: {
   tuitionDue?: unknown
@@ -160,10 +187,12 @@ export function composeFromSheetComponents(input: {
   const paidSum = tuitionPaid + hostelPaid + messPaid + otacPaid
   const fixed = tuitionDue + hostelDue + messDue + otacDue
   const receivedRaw = Number(input.totalReceived)
-  const received = Number.isFinite(receivedRaw) ? normalizeReceived(receivedRaw) : normalizeReceived(paidSum)
-  const calculated = calculateFees(fixed, received)
-  const sheetRaw = Number(input.sheetPending)
-  const pending = Number.isFinite(sheetRaw) ? Math.round(sheetRaw) : calculated.pending
+  const listedReceived = Number.isFinite(receivedRaw) ? normalizeReceived(receivedRaw) : 0
+  const received = paidSum > 0 ? paidSum : listedReceived
+  const pending = (tuitionDue - tuitionPaid)
+    + (hostelDue - hostelPaid)
+    + (messDue - messPaid)
+    + (otacDue - otacPaid)
   return {
     fixed,
     received,
@@ -179,7 +208,7 @@ export function composeFromSheetComponents(input: {
     otacReceived: otacPaid,
     otacPending: otacDue - otacPaid,
     tuitionReceived: tuitionPaid,
-    usedSheetPending: Number.isFinite(sheetRaw),
+    usedSheetPending: false,
     foldedAddOns: false,
     sheetPaidSplit: true,
   }

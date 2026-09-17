@@ -141,7 +141,11 @@ export function toInsertDocument(row: ValidatedStudentRow): Record<string, unkno
     ? {
         mess: Math.round(Number(row.messReceived || 0)),
         otac: Math.round(Number(row.otacReceived || 0)),
-        tuition: Math.round(Number(row.fees.received || 0) - Number(row.messReceived || 0) - Number(row.otacReceived || 0)),
+        tuition: Math.round(Number(
+          row.tuitionReceived != null
+            ? row.tuitionReceived
+            : Number(row.fees.received || 0) - Number(row.messReceived || 0) - Number(row.otacReceived || 0),
+        )),
       }
     : resolveComponentReceived({
         installments,
@@ -189,6 +193,8 @@ export function toInsertDocument(row: ValidatedStudentRow): Record<string, unkno
     otacOptedIn: Boolean(row.otacOptedIn),
     otacReceived: split.otac,
     otacPending: otacDue - split.otac,
+    tuitionReceived: split.tuition,
+    tuitionPending: Math.max(0, row.fees.fixed - (row.messCharges || 0) - (row.otac || 0) - Number(row.hostelFee || 0)) - split.tuition,
     otherCharges: row.otac || 0,
     totalFee: row.fees.fixed,
     paidFee: row.fees.received,

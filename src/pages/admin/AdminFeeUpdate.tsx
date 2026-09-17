@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { formatUSD, formatINR, DEFAULT_EXCHANGE_RATE, formatStudentAmount, displayText } from '@/utils/format'
+import { formatUSD, formatINR, DEFAULT_EXCHANGE_RATE, formatStudentAmount, displayText, getStudentYearLabel } from '@/utils/format'
 import {
   calculateFees,
   currencySymbol,
@@ -662,6 +662,11 @@ export default function AdminFeeUpdate() {
         <div>
           <h1 className="text-2xl font-bold">Fee Update</h1>
           <p className="text-muted-foreground">{student.name} · {student.sdmId}</p>
+          <p className="mt-1 text-sm font-medium">
+            {displayText(student.university)}
+            <span className="mx-2 text-muted-foreground">·</span>
+            {getStudentYearLabel(student)}
+          </p>
           {liveStudent && (
             <p className="text-xs text-emerald-600 mt-1">Loaded from MongoDB</p>
           )}

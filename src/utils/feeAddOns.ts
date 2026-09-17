@@ -80,18 +80,20 @@ export function formatDueSplitLine(
 
 export function studentFeeBifurcation(s: Parameters<typeof studentDueSplit>[0] & {
   paidFee?: number
+  tuitionReceived?: number
   messReceived?: number
   otacReceived?: number
+  yearFees?: Array<{ tuitionReceived?: number }>
 }) {
   const due = studentDueSplit(s)
   const storedMess = s.messReceived
   const storedOtac = s.otacReceived
-  const hasStoredPaid = storedMess != null || storedOtac != null
+  const hasStoredPaid = s.tuitionReceived != null || storedMess != null || storedOtac != null
   let paid = { tuition: 0, mess: 0, otac: 0, currency: due.currency }
   if (hasStoredPaid) {
     paid.mess = Math.round(Number(storedMess || 0))
     paid.otac = Math.round(Number(storedOtac || 0))
-    paid.tuition = Math.max(0, Math.round(Number(s.paidFee || 0) - paid.mess - paid.otac))
+    paid.tuition = resolveTuitionReceived(s)
   } else if (due.hasSplit) {
     paid = { ...resolveComponentReceived({
       totalReceived: s.paidFee,
@@ -177,6 +179,31 @@ export function composeTotalDue(parts: {
     + Number(parts.hostel || 0)
     + Number(parts.messDue || 0)
     + Number(parts.otacDue || 0),
+  )
+}
+
+/** Sheet Received Tuition — never Total Received minus Mess/Admin. */
+export function resolveTuitionReceived(input: {
+  tuitionReceived?: unknown
+  paidFee?: unknown
+  messReceived?: unknown
+  otacReceived?: unknown
+  yearFees?: Array<{ tuitionReceived?: unknown }>
+}): number {
+  if (input.tuitionReceived != null && input.tuitionReceived !== '') {
+    const n = Number(input.tuitionReceived)
+    if (Number.isFinite(n)) return Math.round(n)
+  }
+  const yearSum = (input.yearFees || []).reduce((sum, row) => {
+    const n = Number(row?.tuitionReceived || 0)
+    return sum + (Number.isFinite(n) ? Math.round(n) : 0)
+  }, 0)
+  if (yearSum !== 0) return yearSum
+  return Math.max(
+    0,
+    Math.round(Math.abs(Number(input.paidFee || 0)))
+      - Math.round(Number(input.messReceived || 0))
+      - Math.round(Number(input.otacReceived || 0)),
   )
 }
 
