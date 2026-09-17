@@ -12,6 +12,13 @@ export function reportsHome(role: string | null | undefined) {
   return '/admin/reports'
 }
 
+export function studentsHome(role: string | null | undefined) {
+  if (role === 'audit') return '/audit/students'
+  if (role === 'super-admin') return '/super-admin/students'
+  if (role === 'university') return '/university/students'
+  return '/admin/students'
+}
+
 export function isAuditRole(role: string | null | undefined) {
   return role === 'audit'
 }

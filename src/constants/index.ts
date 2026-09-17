@@ -98,6 +98,7 @@ export const ADMIN_NAV: NavItem[] = [
 
 export const AUDIT_NAV: NavItem[] = [
   { title: 'Management Dashboard', href: '/audit', icon: 'LayoutDashboard' },
+  { title: 'All Students', href: '/audit/students', icon: 'Users' },
   { title: 'University Fee Structure', href: '/audit/universities', icon: 'Building2' },
   { title: 'Academic Session', href: '/audit/sessions', icon: 'Calendar' },
   {
@@ -115,6 +116,8 @@ export const SUPER_ADMIN_NAV: NavItem[] = [
   { title: 'Management Dashboard', href: '/super-admin', icon: 'LayoutDashboard' },
   { title: 'Analytics', href: '/super-admin/analytics', icon: 'TrendingUp' },
   { title: 'All Students', href: '/super-admin/students', icon: 'Users' },
+  { title: 'University Fee Structure', href: '/super-admin/universities', icon: 'Building2' },
+  { title: 'Academic Session', href: '/super-admin/sessions', icon: 'Calendar' },
   { title: 'Admins', href: '/super-admin/admins', icon: 'Shield' },
   { title: 'University Users', href: '/super-admin/university-users', icon: 'Building2' },
   { title: 'Edit Requests', href: '/super-admin/edit-requests', icon: 'Lock' },

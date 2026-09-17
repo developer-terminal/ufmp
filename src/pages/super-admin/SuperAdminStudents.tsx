@@ -18,10 +18,14 @@ import { FEE_COLOR } from '@/utils/feeColors'
 import { listStudentFees } from '@/utils/studentFees'
 import { FeeSplitDetail, StudentNameFeeToggle } from '@/components/common/FeeSplitHint'
 import { cn } from '@/utils/cn'
+import { useApp } from '@/context/AppContext'
+import { isAuditRole } from '@/utils/portal'
 
 const PAGE_SIZE = 30
 
 export default function SuperAdminStudents() {
+  const { role } = useApp()
+  const readOnly = isAuditRole(role)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [yearFilter, setYearFilter] = useState('all')
@@ -102,10 +106,12 @@ export default function SuperAdminStudents() {
         <div>
           <Breadcrumb items={[{ label: 'All Students' }]} />
           <h1 className="text-2xl font-bold mt-2">All Students</h1>
-          <p className="text-muted-foreground">{total.toLocaleString()} student records</p>
+          <p className="text-muted-foreground">
+            {total.toLocaleString()} student records{readOnly ? ' · view only' : ''}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StudentImportButtons onImported={() => void refresh()} compact={false} />
+          {!readOnly && <StudentImportButtons onImported={() => void refresh()} compact={false} />}
           <StudentExportButton
             params={{
               q: debouncedSearch,

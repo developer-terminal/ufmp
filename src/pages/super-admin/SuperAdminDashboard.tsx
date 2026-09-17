@@ -21,7 +21,7 @@ import { formatStudyYearLabel, getCurrentAdmissionSessionName, getNowInIst, uniq
 import { SESSION_DURATION_YEARS, SESSIONS } from '@/constants'
 import { cn } from '@/utils/cn'
 import { useApp } from '@/context/AppContext'
-import { isAuditRole, reportsHome } from '@/utils/portal'
+import { isAuditRole, reportsHome, studentsHome } from '@/utils/portal'
 import type { CurrencyTotals } from '@/types/studentList'
 
 /** Display USD only across dashboards (INR is limited to Fee Update). */
@@ -75,6 +75,7 @@ export default function SuperAdminDashboard() {
   const { role, currentUser } = useApp()
   const readOnly = isAuditRole(role)
   const reportsHref = reportsHome(role)
+  const studentsListHref = studentsHome(role)
   const { universities: scopedUniversities, catalogUniversities } = useUniversities()
   const universities = readOnly ? scopedUniversities : catalogUniversities
   const { sessions } = useSessions()
@@ -120,7 +121,7 @@ export default function SuperAdminDashboard() {
     if (year !== 'all') params.set('year', year)
     Object.entries(extra || {}).forEach(([key, value]) => params.set(key, value))
     const query = params.toString()
-    return query ? `/super-admin/students?${query}` : '/super-admin/students'
+    return query ? `${studentsListHref}?${query}` : studentsListHref
   }
 
   const resetFilters = () => {
@@ -158,7 +159,7 @@ export default function SuperAdminDashboard() {
 
   const categoryCards = [
     {
-      title: 'Tuition Fee',
+      title: 'Tuition Fee Yearly',
       value: categoryUsdValue(sectionCategoryBreakdown.tuition),
       icon: BookOpen,
       variant: (sectionFeeView === 'paid' ? 'success' : 'danger') as 'success' | 'danger',
@@ -191,13 +192,13 @@ export default function SuperAdminDashboard() {
     : `Session ${selectedSession}`
 
   const topStudentsHref = selectedSession === 'all'
-    ? '/super-admin/students'
-    : `/super-admin/students?session=${encodeURIComponent(selectedSession)}`
+    ? studentsListHref
+    : `${studentsListHref}?session=${encodeURIComponent(selectedSession)}`
   const topFilterHref = (filter: string) => {
     const params = new URLSearchParams()
     if (selectedSession !== 'all') params.set('session', selectedSession)
     params.set('filter', filter)
-    return `/super-admin/students?${params.toString()}`
+    return `${studentsListHref}?${params.toString()}`
   }
 
   return (
@@ -246,7 +247,7 @@ export default function SuperAdminDashboard() {
           icon={Globe}
           variant="primary"
         />
-        <MaybeLink to={topStudentsHref} enabled={!readOnly}>
+        <MaybeLink to={topStudentsHref} enabled>
           <StatCard
             title="Students"
             value={studentsCount.toLocaleString()}
@@ -276,7 +277,7 @@ export default function SuperAdminDashboard() {
 
       {/* Row 2 — Received · Pending · Excess */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <MaybeLink to={topFilterHref('paid')} enabled={!readOnly}>
+        <MaybeLink to={topFilterHref('paid')} enabled>
           <StatCard
             title="Received Fees"
             value={receivedFeeCard.value}
@@ -286,7 +287,7 @@ export default function SuperAdminDashboard() {
             variant="success"
           />
         </MaybeLink>
-        <MaybeLink to={topFilterHref('pending')} enabled={!readOnly}>
+        <MaybeLink to={topFilterHref('pending')} enabled>
           <StatCard
             title="Pending Fees"
             value={pendingFeeCard.value}
@@ -296,7 +297,7 @@ export default function SuperAdminDashboard() {
             variant="danger"
           />
         </MaybeLink>
-        <MaybeLink to={topFilterHref('excess')} enabled={!readOnly}>
+        <MaybeLink to={topFilterHref('excess')} enabled>
           <StatCard
             title="Excess Fees"
             value={formatStudentAmount(excessUsd, 'USD')}
@@ -372,7 +373,7 @@ export default function SuperAdminDashboard() {
             <>
               {/* Stack 1 — totals + pending/paid selector */}
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <MaybeLink to={studentsHref()} enabled={!readOnly}>
+                <MaybeLink to={studentsHref()} enabled>
                   <StatCard
                     title="Students"
                     value={sectionStats.totalStudents.toLocaleString()}

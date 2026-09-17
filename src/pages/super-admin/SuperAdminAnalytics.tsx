@@ -48,7 +48,7 @@ export default function SuperAdminAnalytics() {
   }))
 
   const feeBreakdownData = [
-    { name: 'Tuition Fee', value: Math.max(0, stats.academic.USD || 0) },
+    { name: 'Tuition Fee Yearly', value: Math.max(0, stats.academic.USD || 0) },
     { name: 'Mess Fee', value: Math.max(0, stats.mess.USD || 0) },
     { name: 'Admin', value: Math.max(0, stats.otac.USD || 0) },
   ]

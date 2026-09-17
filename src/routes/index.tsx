@@ -111,6 +111,8 @@ export const router = createBrowserRouter([
       { index: true, element: <SuperAdminDashboard /> },
       { path: 'analytics', element: <SuperAdminAnalytics /> },
       { path: 'students', element: <SuperAdminStudents /> },
+      { path: 'universities', element: <AdminUniversities /> },
+      { path: 'sessions', element: <AdminSessions /> },
       { path: 'admins', element: <SuperAdminAdmins /> },
       { path: 'university-users', element: <SuperAdminUniversityUsers /> },
       { path: 'edit-requests', element: <SuperAdminEditRequests /> },
@@ -134,6 +136,7 @@ export const router = createBrowserRouter([
     errorElement: <ErrorPage />,
     children: [
       { index: true, element: <SuperAdminDashboard /> },
+      { path: 'students', element: <SuperAdminStudents /> },
       { path: 'universities', element: <AdminUniversities /> },
       { path: 'sessions', element: <AdminSessions /> },
       { path: 'reports', element: <SuperAdminReports /> },
