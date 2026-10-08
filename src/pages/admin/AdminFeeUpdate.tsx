@@ -1,6 +1,6 @@
 import { useForm } from 'react-hook-form'
 import { useNavigate, useParams, Link } from 'react-router-dom'
-import { Receipt, ArrowLeft, Lock } from 'lucide-react'
+import { Receipt, ArrowLeft } from 'lucide-react'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -730,29 +730,8 @@ export default function AdminFeeUpdate() {
                     : 'These amounts are the current fee status. Change Mess/Admin or add installments below — Super Admin must approve any edit to Currency, Payment Status, Total Due, Received, or Pending.'}
                 </CardDescription>
               </div>
-              {!canEditTotals && role !== 'super-admin' && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={totalsRequestState === 'pending' || totalsRequestState === 'approved'}
-                  onClick={() => setRequestDialogOpen(true)}
-                >
-                  <Lock className="h-3.5 w-3.5 mr-1.5" />
-                  {totalsRequestState === 'approved'
-                    ? 'Change approved'
-                    : totalsRequestState === 'pending'
-                      ? 'Approval pending'
-                      : 'Request change'}
-                </Button>
-              )}
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
-              {totalsRequestState === 'approved' && role !== 'super-admin' && !canEditTotals && (
-                <p className="sm:col-span-2 text-xs text-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 rounded-md px-3 py-2">
-                  Super Admin approved a one-time correction. Locked fields are editable for this save.
-                </p>
-              )}
               <div className="space-y-2">
                 <Label>Currency</Label>
                 <Select
