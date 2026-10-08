@@ -3,6 +3,7 @@ import { Sidebar } from '@/components/layout/Sidebar'
 import { Navbar } from '@/components/layout/Navbar'
 import { useApp } from '@/context/AppContext'
 import { useStudentNotifications } from '@/hooks/useStudentNotifications'
+import { useStaffEditNotifications } from '@/hooks/useStaffEditNotifications'
 import type { NavItem } from '@/constants'
 
 interface DashboardLayoutProps {
@@ -17,6 +18,7 @@ export function DashboardLayout({ navItems, roleLabel, userName, userRole, notif
   const location = useLocation()
   const { activeStudent, role, currentUser, logout, sidebarCollapsed } = useApp()
   const { unreadCount } = useStudentNotifications()
+  const staffInbox = useStaffEditNotifications()
 
   const savedRole = role || (localStorage.getItem('feeflow-role') as any)
   const token = localStorage.getItem('feeflow-token')
@@ -69,11 +71,18 @@ export function DashboardLayout({ navItems, roleLabel, userName, userRole, notif
     ? roleLabels[currentUser.role] || userRole
     : userRole
 
-  const displayNotificationCount = role === 'student' ? unreadCount : (notificationCount || 0)
+  const displayNotificationCount = role === 'student'
+    ? unreadCount
+    : staffInbox.enabled
+      ? staffInbox.count
+      : (notificationCount || 0)
 
   const dynamicNavItems = navItems.map((item) => {
     if (role === 'student' && item.title === 'Notifications') {
       return { ...item, badge: displayNotificationCount || undefined }
+    }
+    if (role === 'super-admin' && item.title === 'Edit Requests') {
+      return { ...item, badge: staffInbox.count || undefined }
     }
     return item
   })
@@ -82,7 +91,14 @@ export function DashboardLayout({ navItems, roleLabel, userName, userRole, notif
     <div className="min-h-screen bg-background">
       <Sidebar navItems={dynamicNavItems} roleLabel={roleLabel} />
       <div className={sidebarCollapsed ? 'lg:pl-14' : 'lg:pl-72'} style={{ transition: 'padding-left 200ms' }}>
-        <Navbar userName={displayUserName} userRole={displayUserRole} notificationCount={displayNotificationCount} />
+        <Navbar
+          userName={displayUserName}
+          userRole={displayUserRole}
+          notificationCount={displayNotificationCount}
+          staffNotifications={staffInbox.items}
+          staffInboxHref={staffInbox.inboxHref}
+          onStaffNotificationsOpen={() => { void staffInbox.markSeen() }}
+        />
         <main className="p-3 lg:p-4">
           <Outlet />
         </main>

@@ -242,7 +242,7 @@ export async function applyFeeUpdate(
     }
   }
 
-  const allowTotalsOverride = admin.role === 'super-admin' || Boolean(admin.allowTotalsOverride)
+  const allowTotalsOverride = admin.role === 'super-admin' || admin.role === 'admin' || Boolean(admin.allowTotalsOverride)
   const currency = normalizeCurrency(
     allowTotalsOverride ? (body.currency ?? existing.currency) : existing.currency,
   )
@@ -288,7 +288,10 @@ export async function applyFeeUpdate(
   const normalizedInstallments = normalizeInstallments(
     rawLedger,
     currency,
-    { totalDue: composedDue ?? Number(body.totalFee ?? existing.totalFee ?? 0) },
+    {
+      totalDue: composedDue ?? Number(body.totalFee ?? existing.totalFee ?? 0),
+      university: String(existing.universityCode || existing.university || existing.universityId || ''),
+    },
   )
 
   const totals = computeStudentFeeTotals(existing, {
@@ -439,6 +442,7 @@ export async function applyFeeUpdate(
 
   const beforeNormalized = normalizeInstallments(beforeInstallments, currency, {
     totalDue: Number(existing.totalFee || totals.fixed || 0),
+    university: String(existing.universityCode || existing.university || existing.universityId || ''),
   })
   const beforeByNo = new Map(beforeNormalized.map((inst) => [inst.installmentNo, inst]))
   const newPayments = normalizedInstallments

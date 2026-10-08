@@ -30,7 +30,10 @@ export function mapDbStudentToFrontend(doc: Record<string, any>) {
   const paymentHistory = normalizeInstallments(
     (doc.installments || doc.paymentHistory || []) as Array<Record<string, unknown>>,
     normalizeCurrency(doc.currency),
-    { totalDue: stored.fixed },
+    {
+      totalDue: stored.fixed,
+      university: String(doc.universityCode || doc.university || doc.universityId || ''),
+    },
   ).map((inst) => ({
     ...inst,
     receiptUrl: normalizeReceiptUrl(inst.receiptUrl, (inst as { fileId?: string }).fileId),

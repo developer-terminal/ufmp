@@ -5,6 +5,8 @@ export interface StudentListParams {
   limit?: number
   q?: string
   university?: string
+  /** Comma-separated codes/names excluded from list/stats (e.g. TSMU). */
+  excludeUniversity?: string
   session?: string
   year?: string
   branch?: string
@@ -117,6 +119,7 @@ export function studentListQuery(params: StudentListParams): string {
   if (params.limit) search.set('limit', String(params.limit))
   if (params.q) search.set('q', params.q)
   if (params.university && params.university !== 'all') search.set('university', params.university)
+  if (params.excludeUniversity) search.set('excludeUniversity', params.excludeUniversity)
   if (params.session && params.session !== 'all') search.set('session', params.session)
   if (params.year && params.year !== 'all') search.set('year', params.year)
   if (params.branch && params.branch !== 'all') search.set('branch', params.branch)

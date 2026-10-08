@@ -1,27 +1,34 @@
 import type { StatCardField } from '@/components/common/StatCard'
 import type { CurrencyTotals, FeeCategoryBreakdown } from '@/types/studentList'
 import { formatCompactUsd, formatStudentAmount } from '@/utils/format'
-import { normalizeToReportingCurrency } from '@/utils/currencyConversion'
+import { convertCurrency, formatRub, normalizeToReportingCurrency } from '@/utils/currencyConversion'
 
 function usdNumber(totals: CurrencyTotals): number {
   return normalizeToReportingCurrency(totals, 'USD')
 }
 
-function usdAmount(totals: CurrencyTotals): string {
-  return formatStudentAmount(usdNumber(totals), 'USD')
+function formatDash(amountUsd: number, tsmu?: boolean): string {
+  if (tsmu) return formatRub(convertCurrency(amountUsd, 'USD', 'RUB', { tsmu: true }))
+  return formatStudentAmount(amountUsd, 'USD')
+}
+
+function formatCompactDash(amountUsd: number, tsmu?: boolean): string {
+  if (tsmu) return formatRub(convertCurrency(amountUsd, 'USD', 'RUB', { tsmu: true }))
+  return formatCompactUsd(amountUsd)
 }
 
 export function feeCategoryBreakdownFields(
   breakdown: FeeCategoryBreakdown,
   otherUsd = 0,
+  tsmu = false,
 ): StatCardField[] {
   const fields: StatCardField[] = [
-    { label: 'Tuition Fee Yearly', value: usdAmount(breakdown.tuition) },
-    { label: 'Mess Fee', value: usdAmount(breakdown.mess) },
-    { label: 'Admin', value: usdAmount(breakdown.otac) },
+    { label: 'Tuition Fee Yearly', value: formatDash(usdNumber(breakdown.tuition), tsmu) },
+    { label: 'Mess Fee', value: formatDash(usdNumber(breakdown.mess), tsmu) },
+    { label: 'Admin', value: formatDash(usdNumber(breakdown.otac), tsmu) },
   ]
   if (otherUsd > 0) {
-    fields.push({ label: 'Other', value: usdAmount({ USD: otherUsd, INR: 0, RUB: 0 }) })
+    fields.push({ label: 'Other', value: formatDash(otherUsd, tsmu) })
   }
   return fields
 }
@@ -30,12 +37,14 @@ export function dashboardFeeCardProps(
   total: CurrencyTotals,
   breakdown: FeeCategoryBreakdown,
   otherUsd = 0,
+  options?: { tsmu?: boolean },
 ) {
   const usd = usdNumber(total)
+  const tsmu = Boolean(options?.tsmu)
   return {
-    value: formatCompactUsd(usd),
-    exact: formatStudentAmount(usd, 'USD'),
-    breakdown: feeCategoryBreakdownFields(breakdown, otherUsd),
+    value: formatCompactDash(usd, tsmu),
+    exact: formatDash(usd, tsmu),
+    breakdown: feeCategoryBreakdownFields(breakdown, otherUsd, tsmu),
   }
 }
 

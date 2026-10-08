@@ -18,7 +18,7 @@ import {
   normalizeReceived,
   type SupportedCurrency,
 } from './feeCalc.js'
-import { EXCHANGE_RATES } from './exchangeRates.js'
+import { EXCHANGE_RATES, TSMU_EXCHANGE, isTsmuUniversityRef } from './exchangeRates.js'
 import { addOnDue, composeTotalDue } from './feeAddOns.js'
 
 export type PaymentStatus = 'paid' | 'pending' | 'partial' | 'overdue'
@@ -85,15 +85,58 @@ function usdFromInr(amountInr: number, rate: number): number {
   return Math.round((amountInr / rate) * 100) / 100
 }
 
+/** TSMU business rule: RUB = INR × rate (default 1.5). */
+function rubFromInr(amountInr: number, rate = TSMU_EXCHANGE.INR_TO_RUB): number {
+  if (!positiveMoney(amountInr) || !positiveMoney(rate)) return 0
+  return Math.round(amountInr * rate * 100) / 100
+}
+
 /**
  * Master-data / Excel installment columns: Amount is always INR when a conversion
  * rate is present. Convert any INR size (₹500 or ₹5,00,000) to USD.
  * Idempotent if amountUsd is already amount / rate.
+ *
+ * TSMU exception: rate is INR→RUB multiplier (1.5), so RUB = INR × rate.
  */
-export function convertSheetInstallmentToUsd(item: Record<string, unknown>): Record<string, unknown> {
+export function convertSheetInstallmentToUsd(
+  item: Record<string, unknown>,
+  options?: { university?: string | null; currency?: string | null },
+): Record<string, unknown> {
   const rate = Number(item.rate || item.exchangeRate || 0)
   const amount = Number(item.amount || 0)
-  if (!(rate > 1) || !(amount > 0)) return item
+  if (!(rate > 0) || !(amount > 0)) return item
+
+  const tsmu = isTsmuUniversityRef(options?.university)
+    || isTsmuUniversityRef(String(item.university || item.universityCode || ''))
+  const cur = String(options?.currency || item.currency || '').toUpperCase()
+
+  // TSMU: INR × 1.5 → RUB (amountUsd field holds student-currency RUB)
+  if (tsmu || cur === 'RUB') {
+    const multiplier = rate > 0 && rate < 10 ? rate : TSMU_EXCHANGE.INR_TO_RUB
+    const expectedRub = rubFromInr(amount, multiplier)
+    const currentRub = Number(item.amountUsd || 0)
+    const alreadyConverted = currentRub > 0
+      && Math.abs(currentRub - amount) > 0.05
+      && Math.abs(currentRub - expectedRub) <= 1
+    if (alreadyConverted) {
+      return {
+        ...item,
+        rate: multiplier,
+        exchangeRate: multiplier,
+        inrAmount: Number(item.inrAmount || amount),
+        amountUsd: currentRub,
+      }
+    }
+    return {
+      ...item,
+      rate: multiplier,
+      exchangeRate: multiplier,
+      inrAmount: amount,
+      amountUsd: expectedRub,
+    }
+  }
+
+  if (!(rate > 1)) return item
 
   const currentUsd = Number(item.amountUsd || 0)
   const expectedUsd = usdFromInr(amount, rate)
@@ -145,20 +188,23 @@ function installmentAmountIsInr(
 export function normalizeInstallments(
   raw: Array<Record<string, unknown>> | undefined,
   currency: string = 'USD',
-  options?: { totalDue?: number; sheetAmountsAreInr?: boolean },
+  options?: { totalDue?: number; sheetAmountsAreInr?: boolean; university?: string | null },
 ): NormalizedInstallment[] {
   const cur = normalizeCurrency(currency)
   const totalDue = Number(options?.totalDue || 0)
   const fromSheet = Boolean(options?.sheetAmountsAreInr)
+  const tsmu = isTsmuUniversityRef(options?.university) || cur === 'RUB'
   return (raw || []).map((inst, idx) => {
     const parsedRate = Number(inst.rate || inst.exchangeRate || 0)
-    const rate = positiveMoney(parsedRate) ? parsedRate : EXCHANGE_RATES.USD_TO_INR
+    const rate = positiveMoney(parsedRate)
+      ? parsedRate
+      : (tsmu ? TSMU_EXCHANGE.INR_TO_RUB : EXCHANGE_RATES.USD_TO_INR)
     const installmentNo = Number(inst.installmentNo || inst.installmentNumber || idx + 1)
     const inputAmount = Number(inst.amount || 0)
     let amountUsd = Number(inst.amountUsd)
     let inrAmount = Number(inst.inrAmount ?? inst.amountInr)
     const copiedUsd = !positiveMoney(amountUsd) || Math.abs(amountUsd - inputAmount) < 0.05
-    const sheetInr = fromSheet && parsedRate > 1 && positiveMoney(inputAmount) && copiedUsd
+    const sheetInr = fromSheet && parsedRate > 0 && positiveMoney(inputAmount) && copiedUsd
 
     if (cur === 'INR') {
       if (!positiveMoney(inrAmount)) {
@@ -166,6 +212,14 @@ export function normalizeInstallments(
       }
       if (!positiveMoney(amountUsd)) {
         amountUsd = usdFromInr(inrAmount, rate)
+      }
+    } else if (tsmu && (sheetInr || (positiveMoney(inrAmount) && rate > 0 && rate < 10))) {
+      // TSMU: INR × 1.5 → RUB stored in amountUsd
+      if (!positiveMoney(inrAmount)) {
+        inrAmount = positiveMoney(inputAmount) ? inputAmount : 0
+      }
+      if (!positiveMoney(amountUsd) || sheetInr) {
+        amountUsd = rubFromInr(inrAmount, rate < 10 ? rate : TSMU_EXCHANGE.INR_TO_RUB)
       }
     } else if (sheetInr || installmentAmountIsInr(inputAmount, amountUsd, rate, totalDue)) {
       inrAmount = inputAmount
@@ -175,7 +229,9 @@ export function normalizeInstallments(
         amountUsd = positiveMoney(inputAmount) ? inputAmount : 0
       }
       if (!positiveMoney(inrAmount)) {
-        inrAmount = Math.round(amountUsd * rate)
+        inrAmount = tsmu && rate > 0 && rate < 10
+          ? Math.round(amountUsd / rate)
+          : Math.round(amountUsd * rate)
       }
     }
 
@@ -205,9 +261,9 @@ export function normalizeInstallments(
       receiptUrl: String(inst.receiptUrl || ''),
       remark: String(inst.remark || inst.notes || inst.description || ''),
       appliedTo: (() => {
-        const raw = String(inst.appliedTo || inst.feeType || '').trim().toLowerCase()
-        if (raw === 'mess' || raw === 'mess charges') return 'mess' as const
-        if (raw === 'otac' || raw === 'admin' || raw === 'admin charge') return 'otac' as const
+        const rawApplied = String(inst.appliedTo || inst.feeType || '').trim().toLowerCase()
+        if (rawApplied === 'mess' || rawApplied === 'mess charges') return 'mess' as const
+        if (rawApplied === 'otac' || rawApplied === 'admin' || rawApplied === 'admin charge') return 'otac' as const
         return 'tuition' as const
       })(),
     }
@@ -282,6 +338,7 @@ export function resolveReceivedFee(
   const currency = normalizeCurrency(doc.currency)
   const ledger = installments ?? normalizeInstallments(rawInstallments(doc), currency, {
     totalDue: resolveFixedFee(doc),
+    university: String(doc.universityCode || doc.university || doc.universityId || ''),
   })
   if (ledger.length > 0) {
     return normalizeReceived(calcPaidFromInstallments(ledger, currency))
@@ -318,7 +375,10 @@ export function computeStudentFeeTotals(
 
   const fixed = resolveFixedFee(doc, overrides)
   const rawLedger = overrides?.paymentHistory ?? overrides?.installments ?? rawInstallments(doc)
-  const installments = normalizeInstallments(rawLedger, currency, { totalDue: fixed })
+  const installments = normalizeInstallments(rawLedger, currency, {
+    totalDue: fixed,
+    university: String(doc.universityCode || doc.university || doc.universityId || ''),
+  })
   const received = resolveReceivedFee(doc, installments, overrides?.paidFee)
 
   const fees = calculateFees(fixed, received)

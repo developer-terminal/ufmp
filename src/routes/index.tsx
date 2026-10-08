@@ -27,6 +27,7 @@ import AdminSettingsPage from '@/pages/admin/AdminSettingsPage'
 import AdminMasterData from '@/pages/admin/AdminMasterData'
 import AdminClearancePage from '@/pages/admin/AdminClearancePage'
 import AdminPaymentHistory from '@/pages/admin/AdminPaymentHistory'
+import AdminEditNotifications from '@/pages/admin/AdminEditNotifications'
 
 import SuperAdminDashboard from '@/pages/super-admin/SuperAdminDashboard'
 import SuperAdminAnalytics from '@/pages/super-admin/SuperAdminAnalytics'
@@ -93,6 +94,11 @@ export const router = createBrowserRouter([
       { path: 'master-data', element: <AdminMasterData /> },
       { path: 'clearance', element: <AdminClearancePage /> },
       { path: 'payments', element: <AdminPaymentHistory /> },
+      { path: 'notifications', element: <AdminEditNotifications /> },
+      { path: 'tsmu', element: <AdminDashboard /> },
+      { path: 'tsmu/students', element: <AdminStudents /> },
+      { path: 'tsmu/students/add', element: <AdminAddStudent /> },
+      { path: 'tsmu/universities', element: <AdminUniversities /> },
     ],
   },
 
@@ -120,6 +126,9 @@ export const router = createBrowserRouter([
       { path: 'logs', element: <SuperAdminLogs /> },
       { path: 'payments', element: <AdminPaymentHistory /> },
       { path: 'master-data', element: <AdminMasterData /> },
+      { path: 'tsmu', element: <SuperAdminDashboard /> },
+      { path: 'tsmu/students', element: <SuperAdminStudents /> },
+      { path: 'tsmu/universities', element: <AdminUniversities /> },
     ],
   },
 
@@ -141,6 +150,9 @@ export const router = createBrowserRouter([
       { path: 'sessions', element: <AdminSessions /> },
       { path: 'reports', element: <SuperAdminReports /> },
       { path: 'payments', element: <AdminPaymentHistory /> },
+      { path: 'tsmu', element: <SuperAdminDashboard /> },
+      { path: 'tsmu/students', element: <SuperAdminStudents /> },
+      { path: 'tsmu/universities', element: <AdminUniversities /> },
     ],
   },
 

@@ -9,13 +9,14 @@ import { useApp } from '@/context/AppContext'
 import { useStudents } from '@/context/StudentContext'
 import { EmptyState } from '@/components/common/EmptyState'
 import { apiRequest } from '@/utils/api'
+import { getRecordEditState, mapEditRequest, matchesStudentRequest, notifyEditRequestsChanged } from '@/utils/editRequests'
 import { resolveStudentApiKey, studentRouteId } from '@/utils/studentId'
 import type { Student } from '@/types'
 
 export default function AdminEditStudent() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { addToast, logActivity, role } = useApp()
+  const { addToast, logActivity, role, currentUser } = useApp()
   const { getStudentById, refreshStudents } = useStudents()
   const contextStudent = getStudentById(id ?? '')
   const [student, setStudent] = useState<Student | null>(null)
@@ -52,24 +53,24 @@ export default function AdminEditStudent() {
       return
     }
 
-    const ids = new Set([target.id, studentRouteId(target)].filter(Boolean))
     apiRequest<Record<string, unknown>[]>('/api/edit-requests')
       .then((data) => {
-        const approved = (Array.isArray(data) ? data : []).find((doc) =>
-          ids.has(String(doc.studentId || ''))
-          && String(doc.status) === 'approved'
-          && String(doc.requestType || 'student-edit') !== 'fee-totals',
-        )
-        if (approved) {
-          setApprovedRequestId(String(approved._id || approved.id || ''))
-          setHasAccess(true)
-        } else {
+        const rows = (Array.isArray(data) ? data : []).map(mapEditRequest)
+        if (getRecordEditState(rows, target, currentUser?.id, role) !== 'approved') {
           setHasAccess(false)
+          return
         }
+        const approved = rows.find((doc) =>
+          matchesStudentRequest(doc, target)
+          && doc.status === 'approved'
+          && doc.requestType !== 'fee-totals',
+        )
+        setApprovedRequestId(approved?.id || null)
+        setHasAccess(true)
       })
       .catch(() => setHasAccess(false))
       .finally(() => setCheckingAccess(false))
-  }, [student?.id, student?.sdmId, contextStudent?.id, role])
+  }, [student?.id, student?.sdmId, contextStudent?.id, role, currentUser?.id])
 
   if (loading) {
     return (
@@ -127,6 +128,7 @@ export default function AdminEditStudent() {
             method: 'PATCH',
             body: JSON.stringify({ status: 'used' }),
           })
+          notifyEditRequestsChanged()
         } catch {
           // non-blocking — edit already saved
         }

@@ -15,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { SESSIONS, UNIVERSITIES } from '@/constants'
 import { useApp } from '@/context/AppContext'
 import { useStudentStats } from '@/hooks/useStudentStats'
+import { ISOLATED_UNIVERSITY, isIsolatedUniversityCode } from '@/utils/universityPartition'
 
 export default function SuperAdminAnalytics() {
   const navigate = useNavigate()
@@ -31,14 +32,19 @@ export default function SuperAdminAnalytics() {
     session: applied.session,
     filter: statusToFilter,
     q: applied.q,
+    excludeUniversity: ISOLATED_UNIVERSITY.code,
   })
 
-  const universityWiseData = stats.byUniversity.map((row) => ({
-    name: row.university,
-    students: row.totalStudents,
-    collection: row.collectedAmount,
-    pending: row.pendingAmount,
-  }))
+  const universityOptions = UNIVERSITIES.filter((u) => !isIsolatedUniversityCode(u.code) && !isIsolatedUniversityCode(u.name))
+
+  const universityWiseData = stats.byUniversity
+    .filter((row) => !isIsolatedUniversityCode(row.university))
+    .map((row) => ({
+      name: row.university,
+      students: row.totalStudents,
+      collection: row.collectedAmount,
+      pending: row.pendingAmount,
+    }))
 
   const sessionWiseData = stats.bySession.map((row) => ({
     name: row.session,
@@ -67,7 +73,10 @@ export default function SuperAdminAnalytics() {
           <Breadcrumb items={[{ label: 'Analytics' }]} />
           <h1 className="text-2xl font-bold mt-2">Advanced Analytics</h1>
         </div>
-        <StudentExportButton params={applied} filename="analytics-students.csv" />
+        <StudentExportButton
+          params={{ ...applied, excludeUniversity: ISOLATED_UNIVERSITY.code }}
+          filename="analytics-students.csv"
+        />
       </div>
 
       <Card>
@@ -79,8 +88,8 @@ export default function SuperAdminAnalytics() {
               <Select value={university} onValueChange={setUniversity}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All</SelectItem>
-                  {UNIVERSITIES.map((u) => <SelectItem key={u.id} value={u.name}>{u.name}</SelectItem>)}
+                  <SelectItem value="all">All (excluding Tver)</SelectItem>
+                  {universityOptions.map((u) => <SelectItem key={u.id} value={u.name}>{u.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

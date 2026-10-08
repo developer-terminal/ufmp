@@ -301,6 +301,18 @@ describe('Phase 4 multi-university data isolation', { timeout: 120_000 }, () => 
     })
     assert.equal(created.status, 403)
 
+    const request = await json(port, 'POST', '/api/edit-requests', {
+      token: adminToken,
+      body: { studentId: msuId, studentName: 'MSU Student', sdmId: 'rus-sdm-41001' },
+    })
+    assert.equal(request.status, 201)
+    const requestId = String(request.data._id || request.data.id || '')
+    const approved = await json(port, 'PATCH', `/api/edit-requests/${requestId}`, {
+      token: superToken,
+      body: { status: 'approved' },
+    })
+    assert.equal(approved.status, 200)
+
     const patched = await json(port, 'PATCH', `/api/students/${msuId}`, {
       token: adminToken,
       body: { name: 'MSU Student', universityCode: 'OSMU' },

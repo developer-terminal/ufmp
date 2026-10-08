@@ -12,7 +12,9 @@ import { Label } from '@/components/ui/label'
 import { useUniversities } from '@/context/UniversityContext'
 import { useSessions } from '@/context/SessionContext'
 import { useStudentStats } from '@/hooks/useStudentStats'
+import { filterUniversitiesForPartition, useUniversityPartition } from '@/hooks/useUniversityPartition'
 import { formatCurrency } from '@/utils/format'
+import { convertCurrency, formatRub } from '@/utils/currencyConversion'
 import { dashboardFeeCardProps, activeStudentCount } from '@/utils/dashboardFees'
 import { normalizeToReportingCurrency } from '@/utils/currencyConversion'
 import { FEE_COLOR } from '@/utils/feeColors'
@@ -27,16 +29,18 @@ function FeeAmountWithCount({
   count,
   amountClassName,
   href,
+  asRub = false,
 }: {
   amount: number
   count: number
   amountClassName: string
   href?: string
+  asRub?: boolean
 }) {
   const body = (
     <div className="text-center">
       <div className={cn('text-sm font-semibold whitespace-nowrap', amountClassName)}>
-        {formatCurrency(amount)}
+        {asRub ? formatRub(convertCurrency(amount, 'USD', 'RUB', { tsmu: true })) : formatCurrency(amount)}
       </div>
       <div className="text-[11px] italic text-muted-foreground whitespace-nowrap mt-0.5">
         ({count.toLocaleString()} student{count === 1 ? '' : 's'})
@@ -54,6 +58,7 @@ function FeeAmountWithCount({
 export default function AdminDashboard() {
   const { catalogUniversities } = useUniversities()
   const { sessions } = useSessions()
+  const { isTsmu, listParams, partition, universityLabel } = useUniversityPartition()
 
   const defaultSession = useMemo(
     () => getCurrentAdmissionSessionName(getNowInIst(), SESSION_DURATION_YEARS),
@@ -68,14 +73,16 @@ export default function AdminDashboard() {
   const { stats, loading: statsLoading } = useStudentStats({
     session: selectedSession,
     year: overviewYear,
+    ...listParams,
   })
 
   const activeCatalogUniversities = useMemo(
     () =>
-      catalogUniversities
-        .filter((item) => item.status !== 'inactive')
-        .sort((a, b) => a.name.trim().localeCompare(b.name.trim(), 'en', { sensitivity: 'base', numeric: true })),
-    [catalogUniversities],
+      filterUniversitiesForPartition(
+        catalogUniversities.filter((item) => item.status !== 'inactive'),
+        partition,
+      ).sort((a, b) => a.name.trim().localeCompare(b.name.trim(), 'en', { sensitivity: 'base', numeric: true })),
+    [catalogUniversities, partition],
   )
 
   const totalCountries = useMemo(
@@ -102,12 +109,13 @@ export default function AdminDashboard() {
       - normalizeToReportingCurrency(stats.feeBreakdown.pending.otac, 'USD'),
   )
 
-  const totalFeeCard = dashboardFeeCardProps(stats.fixed, stats.feeBreakdown.fixed)
-  const receivedFeeCard = dashboardFeeCardProps(stats.paid, stats.feeBreakdown.paid)
+  const totalFeeCard = dashboardFeeCardProps(stats.fixed, stats.feeBreakdown.fixed, 0, { tsmu: isTsmu })
+  const receivedFeeCard = dashboardFeeCardProps(stats.paid, stats.feeBreakdown.paid, 0, { tsmu: isTsmu })
   const pendingFeeCard = dashboardFeeCardProps(
     stats.pending,
     stats.feeBreakdown.pending,
     pendingOtherUsd,
+    { tsmu: isTsmu },
   )
   const excessUsd = normalizeToReportingCurrency(stats.excess, 'USD')
   const excessCount = stats.excessCount || 0
@@ -162,25 +170,31 @@ export default function AdminDashboard() {
 
   const studentsHref = (row: { university: string }, extra?: Record<string, string>) => {
     const params = new URLSearchParams()
-    params.set('university', row.university)
+    if (!isTsmu) params.set('university', row.university)
     if (selectedSession !== 'all') params.set('session', selectedSession)
     if (overviewYear !== 'all') params.set('year', overviewYear)
     Object.entries(extra || {}).forEach(([key, value]) => params.set(key, value))
-    return `/admin/students?${params.toString()}`
+    const qs = params.toString()
+    return isTsmu
+      ? `/admin/tsmu/students${qs ? `?${qs}` : ''}`
+      : `/admin/students?${qs}`
   }
 
   return (
     <div className="space-y-6">
-      <Breadcrumb items={[{ label: 'Dashboard' }]} />
+      <Breadcrumb items={isTsmu
+        ? [{ label: 'Tver State Medical' }, { label: 'Dashboard' }]
+        : [{ label: 'Dashboard' }]}
+      />
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         className="flex flex-col sm:flex-row sm:items-start justify-between gap-4"
       >
         <div>
-          <h1 className="text-2xl font-bold">Admin Dashboard</h1>
+          <h1 className="text-2xl font-bold">{isTsmu ? 'Tver State Medical Dashboard' : 'Admin Dashboard'}</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {sessionLabel} · {studentsCount.toLocaleString()} students in view
+            {sessionLabel} · {studentsCount.toLocaleString()} students · {universityLabel}
           </p>
         </div>
         <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
@@ -237,7 +251,9 @@ export default function AdminDashboard() {
             value={totalFeeCard.value}
             exactAmount={`${totalFeeCard.exact} · ${(stats.billedCount || 0).toLocaleString()} student${stats.billedCount === 1 ? '' : 's'}`}
             breakdown={[
-              { label: '6-Year / Package', value: formatCurrency(stats.programFeeUsd || 0) },
+              { label: '6-Year / Package', value: isTsmu
+                ? formatRub(convertCurrency(stats.programFeeUsd || 0, 'USD', 'RUB', { tsmu: true }))
+                : formatCurrency(stats.programFeeUsd || 0) },
               ...totalFeeCard.breakdown,
             ]}
             icon={BookOpen}
@@ -271,10 +287,10 @@ export default function AdminDashboard() {
         <Link to="/admin/students?filter=excess" className="block transition-transform hover:-translate-y-0.5">
           <StatCard
             title="Excess Fees"
-            value={formatCurrency(excessUsd)}
+            value={isTsmu ? formatRub(convertCurrency(excessUsd, 'USD', 'RUB', { tsmu: true })) : formatCurrency(excessUsd)}
             exactAmount={`${excessCount.toLocaleString()} student${excessCount === 1 ? '' : 's'}`}
             breakdown={[
-              { label: 'Amount', value: formatCurrency(excessUsd) },
+              { label: 'Amount', value: isTsmu ? formatRub(convertCurrency(excessUsd, 'USD', 'RUB', { tsmu: true })) : formatCurrency(excessUsd) },
               { label: 'Students', value: excessCount.toLocaleString() },
             ]}
             icon={ArrowUpCircle}
@@ -382,6 +398,7 @@ export default function AdminDashboard() {
                           count={row.billedCount}
                           amountClassName={FEE_COLOR.total}
                           href={studentsHref(row)}
+                          asRub={isTsmu}
                         />
                       </TableCell>
                       <TableCell className="align-middle">
@@ -390,6 +407,7 @@ export default function AdminDashboard() {
                           count={row.pendingCount}
                           amountClassName={FEE_COLOR.pending}
                           href={studentsHref(row, { filter: 'pending' })}
+                          asRub={isTsmu}
                         />
                       </TableCell>
                       <TableCell className="align-middle">
@@ -398,6 +416,7 @@ export default function AdminDashboard() {
                           count={row.paidCount}
                           amountClassName={FEE_COLOR.received}
                           href={studentsHref(row, { filter: 'paid' })}
+                          asRub={isTsmu}
                         />
                       </TableCell>
                       <TableCell className="align-middle">
@@ -406,6 +425,7 @@ export default function AdminDashboard() {
                           count={row.excessCount}
                           amountClassName="text-sky-700 dark:text-sky-400"
                           href={studentsHref(row, { filter: 'excess' })}
+                          asRub={isTsmu}
                         />
                       </TableCell>
                     </TableRow>

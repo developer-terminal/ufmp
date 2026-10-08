@@ -495,8 +495,8 @@ const initialDetailedUniversities: University[] = [
   withTsmuPreviousSessionFees(
     russiaUniversity('tver-state-medical-university', 'TSMU', 'Tver State Medical University', {
       years: firstThenUsdYears(12521, 8992),
-      yearlyPathTotalUsd: 57481, // 12521 + 8992×5 — session 2026-2032 unchanged
-      currencyNote: 'Tuition in USD · Session 2026-2032 (ref. RUB 1.8 | USD 98.5)',
+      yearlyPathTotalUsd: 57481, // 12521 + 8992×5 — session 2026-2032; RUB sheet pending
+      currencyNote: 'Tuition in RUB · INR payments × 1.5 → RUB (₹250 = ₽375) · Session 2026-2032',
     }),
   ),
   (() => {

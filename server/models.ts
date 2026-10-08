@@ -223,6 +223,8 @@ const editRequestSchema = new Schema({
   processedAt: String,
   processedBy: String,
   notes: String,
+  /** User IDs who have viewed this request in their inbox for the current status. */
+  seenByUserIds: { type: [String], default: [] },
 }, { timestamps: true })
 
 const studentNotificationSchema = new Schema({

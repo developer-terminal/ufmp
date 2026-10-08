@@ -34,6 +34,7 @@ import {
 import { SESSION_DURATION_YEARS, SESSIONS } from '@/constants'
 import { studentListQuery, type StudentListResponse } from '@/types/studentList'
 import type { FeeUpdateLog, Student } from '@/types'
+import { ISOLATED_UNIVERSITY, isIsolatedUniversityCode } from '@/utils/universityPartition'
 import { buildPassoutReportRows, PassoutStudentReportTable } from '@/components/admin/PassoutStudentReportTable'
 import { MasterStudentReportTable } from '@/components/admin/MasterStudentReportTable'
 import {
@@ -198,6 +199,7 @@ async function fetchAllStudents(params: {
   session?: string
   filter?: string
   includeLedger?: boolean
+  excludeUniversity?: string
 }): Promise<Student[]> {
   const all: Student[] = []
   for (let page = 1; page <= MAX_FETCH_PAGES; page += 1) {
@@ -205,6 +207,7 @@ async function fetchAllStudents(params: {
       page,
       limit: FETCH_PAGE_SIZE,
       university: params.university,
+      excludeUniversity: params.excludeUniversity,
       session: params.session,
       filter: params.filter,
       includeLedger: params.includeLedger,
@@ -288,6 +291,7 @@ export default function AdminReports() {
   const { stats, loading: statsLoading } = useStudentStats({
     university,
     session,
+    excludeUniversity: ISOLATED_UNIVERSITY.code,
   })
 
   const selectedMeta = REPORT_CARDS.find((card) => card.id === selectedReport)
@@ -297,7 +301,9 @@ export default function AdminReports() {
       ...universities.filter((u) => u.status !== 'inactive').map((u) => u.name),
       ...stats.universities,
     ])
-    return Array.from(names).filter(Boolean).sort((a, b) => a.localeCompare(b))
+    return Array.from(names)
+      .filter((name) => Boolean(name) && !isIsolatedUniversityCode(name))
+      .sort((a, b) => a.localeCompare(b))
   }, [universities, stats.universities])
 
   const sessionOptions = useMemo(() => {
@@ -340,6 +346,7 @@ export default function AdminReports() {
     try {
       const rows = await fetchAllStudents({
         university,
+        excludeUniversity: ISOLATED_UNIVERSITY.code,
         session: selectedReport === 'session-university' || selectedReport === 'university-comparison'
           ? 'all'
           : session,

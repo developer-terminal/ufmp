@@ -16,6 +16,7 @@ import { isAuditRole } from '@/utils/portal'
 import { useUniversities } from '@/context/UniversityContext'
 import { useSessions } from '@/context/SessionContext'
 import { useStudentStats } from '@/hooks/useStudentStats'
+import { filterUniversitiesForPartition, useUniversityPartition } from '@/hooks/useUniversityPartition'
 import { UNIVERSITY_FEE_SESSION } from '@/data/universities'
 import { formatUSD } from '@/utils/format'
 import {
@@ -268,10 +269,14 @@ export default function AdminUniversities() {
   const [formSession, setFormSession] = useState(UNIVERSITY_FEE_SESSION)
   const { addToast, countries, role } = useApp()
   const readOnly = isAuditRole(role)
+  const { isTsmu, partition, listParams: partitionParams } = useUniversityPartition()
   const { sessions } = useSessions()
-  const { stats: studentStats } = useStudentStats({ session: selectedSession })
+  const { stats: studentStats } = useStudentStats({ session: selectedSession, ...partitionParams })
   const { catalogUniversities, universities: scopedUniversities, addUniversity, updateUniversity, deleteUniversity } = useUniversities()
-  const universities = readOnly ? scopedUniversities : catalogUniversities
+  const universities = filterUniversitiesForPartition(
+    readOnly ? scopedUniversities : catalogUniversities,
+    partition,
+  )
 
   const sessionOptions = useMemo(
     () => universitySessionOptions(sessions.map((s) => s.name), universities),
@@ -428,8 +433,13 @@ export default function AdminUniversities() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <Breadcrumb items={[{ label: 'University Fee Structure' }]} />
-          <h1 className="text-2xl font-bold mt-2">University Fee Structure</h1>
+          <Breadcrumb items={isTsmu
+            ? [{ label: 'Tver State Medical' }, { label: 'Fee Structure' }]
+            : [{ label: 'University Fee Structure' }]}
+          />
+          <h1 className="text-2xl font-bold mt-2">
+            {isTsmu ? 'Tver Fee Structure' : 'University Fee Structure'}
+          </h1>
           <p className="text-muted-foreground">
             {readOnly
               ? 'View university fee structures and year-wise package totals'

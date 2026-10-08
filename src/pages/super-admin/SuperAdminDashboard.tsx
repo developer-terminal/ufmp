@@ -21,7 +21,9 @@ import { formatStudyYearLabel, getCurrentAdmissionSessionName, getNowInIst, uniq
 import { SESSION_DURATION_YEARS, SESSIONS } from '@/constants'
 import { cn } from '@/utils/cn'
 import { useApp } from '@/context/AppContext'
-import { isAuditRole, reportsHome, studentsHome } from '@/utils/portal'
+import { isAuditRole, reportsHome } from '@/utils/portal'
+import { filterUniversitiesForPartition, useUniversityPartition } from '@/hooks/useUniversityPartition'
+import { ISOLATED_UNIVERSITY, studentsPathForPartition } from '@/utils/universityPartition'
 import type { CurrencyTotals } from '@/types/studentList'
 
 /** Display USD only across dashboards (INR is limited to Fee Update). */
@@ -75,9 +77,13 @@ export default function SuperAdminDashboard() {
   const { role, currentUser } = useApp()
   const readOnly = isAuditRole(role)
   const reportsHref = reportsHome(role)
-  const studentsListHref = studentsHome(role)
+  const { isTsmu, listParams: partitionParams, partition, universityLabel } = useUniversityPartition()
+  const studentsListHref = studentsPathForPartition(role, partition)
   const { universities: scopedUniversities, catalogUniversities } = useUniversities()
-  const universities = readOnly ? scopedUniversities : catalogUniversities
+  const universities = filterUniversitiesForPartition(
+    readOnly ? scopedUniversities : catalogUniversities,
+    partition,
+  )
   const { sessions } = useSessions()
   const defaultSession = useMemo(
     () => getCurrentAdmissionSessionName(getNowInIst(), SESSION_DURATION_YEARS),
@@ -87,8 +93,22 @@ export default function SuperAdminDashboard() {
   const [selectedSession, setSelectedSession] = useState('all')
   const [year, setYear] = useState('all')
   const [sectionFeeView, setSectionFeeView] = useState<SectionFeeView>('pending')
-  const { stats: globalStats } = useStudentStats({ session: selectedSession })
-  const { stats: sectionStats } = useStudentStats({ university, session: selectedSession, year })
+
+  const effectiveUniversity = isTsmu
+    ? (partitionParams.university || ISOLATED_UNIVERSITY.code)
+    : university
+
+  const { stats: globalStats } = useStudentStats({
+    session: selectedSession,
+    ...partitionParams,
+    university: isTsmu ? effectiveUniversity : undefined,
+  })
+  const { stats: sectionStats } = useStudentStats({
+    university: effectiveUniversity,
+    session: selectedSession,
+    year,
+    excludeUniversity: isTsmu ? undefined : partitionParams.excludeUniversity,
+  })
 
   const activeUniversities = useMemo(
     () => universities.filter((item) => item.status !== 'inactive'),
@@ -112,11 +132,11 @@ export default function SuperAdminDashboard() {
     globalStats.sessions,
   )
 
-  const filtersActive = university !== 'all' || selectedSession !== 'all' || year !== 'all'
+  const filtersActive = (!isTsmu && university !== 'all') || selectedSession !== 'all' || year !== 'all'
 
   const studentsHref = (extra?: Record<string, string>) => {
     const params = new URLSearchParams()
-    if (university !== 'all') params.set('university', university)
+    if (!isTsmu && university !== 'all') params.set('university', university)
     if (selectedSession !== 'all') params.set('session', selectedSession)
     if (year !== 'all') params.set('year', year)
     Object.entries(extra || {}).forEach(([key, value]) => params.set(key, value))
@@ -131,9 +151,9 @@ export default function SuperAdminDashboard() {
     setSectionFeeView('pending')
   }
 
-  const totalFeeCard = dashboardFeeCardProps(globalStats.fixed, globalStats.feeBreakdown.fixed)
-  const receivedFeeCard = dashboardFeeCardProps(globalStats.paid, globalStats.feeBreakdown.paid)
-  const pendingFeeCard = dashboardFeeCardProps(globalStats.pending, globalStats.feeBreakdown.pending)
+  const totalFeeCard = dashboardFeeCardProps(globalStats.fixed, globalStats.feeBreakdown.fixed, 0, { tsmu: isTsmu })
+  const receivedFeeCard = dashboardFeeCardProps(globalStats.paid, globalStats.feeBreakdown.paid, 0, { tsmu: isTsmu })
+  const pendingFeeCard = dashboardFeeCardProps(globalStats.pending, globalStats.feeBreakdown.pending, 0, { tsmu: isTsmu })
   const excessUsd = normalizeToReportingCurrency(globalStats.excess, 'USD')
   const excessCount = globalStats.excessCount || 0
   const rusticatedCount = globalStats.rusticatedCount || 0
@@ -141,7 +161,7 @@ export default function SuperAdminDashboard() {
 
   const sectionPendingFields = currencyFields(sectionStats.pending, { showZeroUsd: true })
   const sectionPaidExcessFields = paidAndExcessFields(sectionStats.paid, sectionStats.excess)
-  const sectionScopeActive = university !== 'all' || selectedSession !== 'all' || year !== 'all'
+  const sectionScopeActive = (!isTsmu && university !== 'all') || selectedSession !== 'all' || year !== 'all'
   const outsideSectionCount = Math.max(0, globalStats.totalStudents - sectionStats.totalStudents)
   const totalStudentSubtitle = [
     sectionScopeActive && outsideSectionCount > 0
@@ -179,16 +199,18 @@ export default function SuperAdminDashboard() {
   ]
 
   const filterLabel = [
-    university === 'all' ? 'All universities' : university,
+    isTsmu ? ISOLATED_UNIVERSITY.name : (university === 'all' ? 'All universities' : university),
     selectedSession === 'all' ? 'All sessions' : selectedSession,
     year === 'all' ? 'All years' : formatStudyYearLabel(Number(year)),
   ].join(' · ')
 
   const sessionLabel = selectedSession === 'all' ? 'All sessions' : selectedSession
   const studentsSubtitle = selectedSession === 'all'
-    ? (readOnly
-      ? `Assigned locations${currentUser?.managedLocations?.length ? ` (${currentUser.managedLocations.join(', ')})` : ''}`
-      : 'Across all universities & sessions')
+    ? (isTsmu
+      ? ISOLATED_UNIVERSITY.name
+      : readOnly
+        ? `Assigned locations${currentUser?.managedLocations?.length ? ` (${currentUser.managedLocations.join(', ')})` : ''}`
+        : universityLabel)
     : `Session ${selectedSession}`
 
   const topStudentsHref = selectedSession === 'all'
@@ -203,16 +225,21 @@ export default function SuperAdminDashboard() {
 
   return (
     <div className="space-y-6">
-      <Breadcrumb items={[{ label: 'Management Dashboard' }]} />
+      <Breadcrumb items={isTsmu
+        ? [{ label: 'Tver State Medical' }, { label: 'Dashboard' }]
+        : [{ label: 'Management Dashboard' }]}
+      />
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         className="flex flex-col sm:flex-row sm:items-start justify-between gap-4"
       >
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Management Dashboard</h1>
+          <h1 className="text-3xl font-bold tracking-tight">
+            {isTsmu ? 'Tver State Medical Dashboard' : 'Management Dashboard'}
+          </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {sessionLabel} · {studentsCount.toLocaleString()} students in view
+            {sessionLabel} · {studentsCount.toLocaleString()} students in view · {universityLabel}
           </p>
         </div>
         <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
@@ -338,15 +365,21 @@ export default function SuperAdminDashboard() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label className="text-xs text-muted-foreground uppercase tracking-wider">University name</Label>
-              <Select value={university} onValueChange={setUniversity}>
-                <SelectTrigger><SelectValue placeholder="Select university" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All universities</SelectItem>
-                  {universityOptions.map((name) => (
-                    <SelectItem key={name} value={name}>{name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {isTsmu ? (
+                <p className="h-10 flex items-center rounded-md border bg-muted/40 px-3 text-sm font-medium">
+                  {ISOLATED_UNIVERSITY.name}
+                </p>
+              ) : (
+                <Select value={university} onValueChange={setUniversity}>
+                  <SelectTrigger><SelectValue placeholder="Select university" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All universities (excluding Tver)</SelectItem>
+                    {universityOptions.map((name) => (
+                      <SelectItem key={name} value={name}>{name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs text-muted-foreground uppercase tracking-wider">Year of student</Label>

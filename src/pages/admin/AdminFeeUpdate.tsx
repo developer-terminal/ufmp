@@ -18,11 +18,18 @@ import {
   SUPPORTED_CURRENCIES,
   type SupportedCurrency,
 } from '@/utils/feeCalc'
+import {
+  TSMU_EXCHANGE,
+  formatRub,
+  inrToTsmuRub,
+  isTsmuUniversityRef,
+} from '@/utils/currencyConversion'
 import { useApp } from '@/context/AppContext'
 import { useStudents } from '@/context/StudentContext'
 import { EmptyState } from '@/components/common/EmptyState'
 import { apiRequest } from '@/utils/api'
-import { resolveStudentApiKey, studentRouteId } from '@/utils/studentId'
+import { getFeeTotalsEditState, mapEditRequest, notifyEditRequestsChanged } from '@/utils/editRequests'
+import { resolveStudentApiKey } from '@/utils/studentId'
 import { FEE_COLOR } from '@/utils/feeColors'
 import { SecureFileLink } from '@/components/common/SecureFileLink'
 import { PAYMENT_MODES } from '@/constants'
@@ -106,7 +113,7 @@ export default function AdminFeeUpdate() {
   /** String inputs so typing replaces "0" instead of fighting Number(...) || 0 */
   const [instRateStr, setInstRateStr] = useState<string>(String(DEFAULT_EXCHANGE_RATE))
   const [instAmountStr, setInstAmountStr] = useState<string>('')
-  const [instCurrency, setInstCurrency] = useState<'USD' | 'INR'>('USD')
+  const [instCurrency, setInstCurrency] = useState<'USD' | 'INR' | 'RUB'>('USD')
   const [instMode, setInstMode] = useState<string>('Quick')
   const [instRetainBy, setInstRetainBy] = useState<string>(retainByForMode('Quick'))
   const [instOtherDetail, setInstOtherDetail] = useState<string>('')
@@ -130,9 +137,10 @@ export default function AdminFeeUpdate() {
   const [requestReason, setRequestReason] = useState('')
   const [requestingTotals, setRequestingTotals] = useState(false)
 
-  const canEditTotals = role === 'super-admin' || totalsRequestState === 'approved'
+  // Allow admin and super-admin to edit fix fee (Total Due) and fee totals directly without approval
+  const canEditTotals = role === 'super-admin' || role === 'admin' || totalsRequestState === 'approved'
 
-  const { register, handleSubmit, setValue, watch, reset } = useForm<{
+  const { register, handleSubmit, setValue, watch, reset, formState: { dirtyFields } } = useForm<{
     totalFee: number
     paidFee: number
     currency: SupportedCurrency
@@ -150,6 +158,15 @@ export default function AdminFeeUpdate() {
     },
   })
 
+  const isTsmuStudent = Boolean(
+    student && (
+      isTsmuUniversityRef(student.universityCode)
+      || isTsmuUniversityRef(student.university)
+      || isTsmuUniversityRef((student as { universityId?: string }).universityId)
+    ),
+  )
+  const defaultRate = isTsmuStudent ? TSMU_EXCHANGE.INR_TO_RUB : DEFAULT_EXCHANGE_RATE
+
   const watchedCurrency = watch('currency')
 
   // Load selected installment — keep amount currency aligned with student fee currency
@@ -159,13 +176,17 @@ export default function AdminFeeUpdate() {
     const inst = history.find((p) => (p.installmentNo === selectedInstNo || p.installmentNumber === selectedInstNo))
     if (inst) {
       setInstDate(inst.date ? inst.date.substring(0, 10) : '')
-      const rateVal = inst.rate || inst.exchangeRate || DEFAULT_EXCHANGE_RATE
+      const rateVal = inst.rate || inst.exchangeRate || defaultRate
       setInstRateStr(String(rateVal))
 
       if (studentCur === 'INR') {
         const amt = Number(inst.inrAmount || inst.amount || 0)
         setInstAmountStr(amt ? String(amt) : '')
         setInstCurrency('INR')
+      } else if (isTsmuStudent || studentCur === 'RUB') {
+        const amt = Number(inst.amountUsd || inst.amount || 0)
+        setInstAmountStr(amt ? String(amt) : '')
+        setInstCurrency('RUB')
       } else {
         const amt = Number(inst.amountUsd || inst.amount || 0)
         setInstAmountStr(amt ? String(amt) : '')
@@ -183,9 +204,13 @@ export default function AdminFeeUpdate() {
       setInstAppliedTo(normalizeAppliedTo(inst.appliedTo))
     } else {
       setInstDate('')
-      setInstRateStr(String(DEFAULT_EXCHANGE_RATE))
+      setInstRateStr(String(defaultRate))
       setInstAmountStr('')
-      setInstCurrency(studentCur === 'INR' ? 'INR' : 'USD')
+      setInstCurrency(
+        studentCur === 'INR' ? 'INR'
+          : (isTsmuStudent || studentCur === 'RUB') ? 'RUB'
+            : 'USD',
+      )
       setInstMode('Quick')
       setInstRetainBy(retainByForMode('Quick'))
       setInstOtherDetail('')
@@ -196,15 +221,18 @@ export default function AdminFeeUpdate() {
       setInstRemark('')
       setInstAppliedTo('tuition')
     }
-  }, [selectedInstNo, history, student, watchedCurrency])
+  }, [selectedInstNo, history, student, watchedCurrency, isTsmuStudent, defaultRate])
 
   useEffect(() => {
     if (!student) return
+    const preferredCurrency = isTsmuStudent
+      ? 'RUB'
+      : normalizeCurrency(student.currency)
     reset({
       totalFee: student.totalFee || 0,
       paidFee: normalizeReceived(student.paidFee),
-      currency: normalizeCurrency(student.currency),
-      exchangeRate: DEFAULT_EXCHANGE_RATE,
+      currency: preferredCurrency,
+      exchangeRate: isTsmuStudent ? TSMU_EXCHANGE.INR_TO_RUB : DEFAULT_EXCHANGE_RATE,
       paymentStatus: student.paymentStatus || 'pending',
       remarks: student.remark || '',
     })
@@ -213,34 +241,27 @@ export default function AdminFeeUpdate() {
     setOtacOptedIn(Boolean(student.otacOptedIn || (student.otac || 0) > 0))
     setMessDueStr(String(student.messCharges || DEFAULT_MESS_USD))
     setOtacDueStr(String(student.otac || DEFAULT_OTAC_USD))
-  }, [student, reset])
+  }, [student, reset, isTsmuStudent])
 
   useEffect(() => {
     if (!student || role === 'super-admin') {
       if (role === 'super-admin') setTotalsRequestState('approved')
       return
     }
-    const ids = new Set([student.id, studentRouteId(student), student.sdmId].filter(Boolean))
     apiRequest<Record<string, unknown>[]>('/api/edit-requests?requestType=fee-totals')
       .then((data) => {
-        const rows = (Array.isArray(data) ? data : []).filter((doc) =>
-          ids.has(String(doc.studentId || '')) || ids.has(String(doc.sdmId || '')),
-        )
-        const approved = rows.find((doc) => String(doc.status) === 'approved')
-        if (approved) {
-          setTotalsRequestId(String(approved._id || approved.id || ''))
-          setTotalsRequestState('approved')
-        } else if (rows.some((doc) => String(doc.status) === 'pending')) {
-          setTotalsRequestState('pending')
-        } else {
-          setTotalsRequestState('locked')
-        }
+        const rows = (Array.isArray(data) ? data : []).map(mapEditRequest)
+        const { state, requestId } = getFeeTotalsEditState(rows, student, currentUser?.id, role)
+        setTotalsRequestId(requestId)
+        setTotalsRequestState(state)
       })
       .catch(() => setTotalsRequestState('locked'))
-  }, [student?.id, student?.sdmId, role])
+  }, [student?.id, student?.sdmId, role, currentUser?.id])
 
   useEffect(() => {
-    if (!student || canEditTotals) return
+    if (!student) return
+    // If the user has manually edited totalFee, do not overwrite it
+    if (dirtyFields.totalFee) return
     const messDue = addOnDue(messOptedIn, messDueStr)
     const otacDue = addOnDue(otacOptedIn, otacDueStr)
     const tuition = Number(student.academicFee || 0) || Math.max(
@@ -256,7 +277,7 @@ export default function AdminFeeUpdate() {
       messDue,
       otacDue,
     }))
-  }, [student, messOptedIn, messDueStr, otacOptedIn, otacDueStr, canEditTotals, setValue])
+  }, [student, messOptedIn, messDueStr, otacOptedIn, otacDueStr, dirtyFields.totalFee, setValue])
 
   const fixedFee = Number(watch('totalFee')) || 0
   const receivedFee = normalizeReceived(watch('paidFee'))
@@ -295,7 +316,31 @@ export default function AdminFeeUpdate() {
   }
   const parseInstRate = () => {
     const n = Number(instRateStr)
-    return Number.isFinite(n) && n > 0 ? n : DEFAULT_EXCHANGE_RATE
+    return Number.isFinite(n) && n > 0 ? n : defaultRate
+  }
+
+  /** Resolve installment amounts. TSMU: INR × 1.5 → RUB (stored in amountUsd). */
+  const resolveInstallmentAmounts = (inputAmt: number, rateVal: number) => {
+    if (isTsmuStudent || studentCurrency === 'RUB') {
+      const multiplier = rateVal > 0 && rateVal < 10 ? rateVal : TSMU_EXCHANGE.INR_TO_RUB
+      if (instCurrency === 'INR') {
+        const inrAmount = inputAmt
+        const amountRub = Math.round(inrAmount * multiplier * 100) / 100
+        return { amountUsd: amountRub, inrAmount, rate: multiplier, amount: amountRub }
+      }
+      // Entered as RUB
+      const amountRub = inputAmt
+      const inrAmount = Math.round(amountRub / multiplier)
+      return { amountUsd: amountRub, inrAmount, rate: multiplier, amount: amountRub }
+    }
+    if (instCurrency === 'INR') {
+      const inrAmount = inputAmt
+      const amountUsd = rateVal > 0 ? Math.round((inrAmount / rateVal) * 100) / 100 : 0
+      return { amountUsd, inrAmount, rate: rateVal, amount: inrAmount }
+    }
+    const amountUsd = inputAmt
+    const inrAmount = Math.round(amountUsd * rateVal)
+    return { amountUsd, inrAmount, rate: rateVal, amount: amountUsd }
   }
 
   if (fetchingStudent) {
@@ -370,25 +415,18 @@ export default function AdminFeeUpdate() {
 
     const rateVal = parseInstRate()
     const inputAmt = parseInstAmount()
-    let amountUsd = 0
-    let inrAmount = 0
-
-    if (instCurrency === 'INR') {
-      inrAmount = inputAmt
-      amountUsd = rateVal > 0 ? Math.round((inrAmount / rateVal) * 100) / 100 : 0
-    } else {
-      amountUsd = inputAmt
-      inrAmount = Math.round(amountUsd * rateVal)
-    }
+    const resolved = resolveInstallmentAmounts(inputAmt, rateVal)
+    const amountUsd = resolved.amountUsd
+    const inrAmount = resolved.inrAmount
 
     const newInst = {
       id: `inst-${selectedInstNo}-${Date.now()}`,
       installmentNo: selectedInstNo,
       installmentNumber: selectedInstNo,
       date: instDate,
-      rate: rateVal,
-      exchangeRate: rateVal,
-      amount: instCurrency === 'INR' ? inrAmount : amountUsd,
+      rate: resolved.rate,
+      exchangeRate: resolved.rate,
+      amount: resolved.amount,
       amountUsd,
       inrAmount,
       mode: instMode,
@@ -466,25 +504,18 @@ export default function AdminFeeUpdate() {
       if (!validateModeExtras()) return
       if (!validateInstallmentRemark()) return
       const rateVal = parseInstRate()
-      let amountUsd = 0
-      let inrAmount = 0
-
-      if (instCurrency === 'INR') {
-        inrAmount = inputAmt
-        amountUsd = rateVal > 0 ? Math.round((inrAmount / rateVal) * 100) / 100 : 0
-      } else {
-        amountUsd = inputAmt
-        inrAmount = Math.round(amountUsd * rateVal)
-      }
+      const resolved = resolveInstallmentAmounts(inputAmt, rateVal)
+      const amountUsd = resolved.amountUsd
+      const inrAmount = resolved.inrAmount
 
       const activeInst = {
         id: `inst-${selectedInstNo}-${Date.now()}`,
         installmentNo: selectedInstNo,
         installmentNumber: selectedInstNo,
         date: instDate || new Date().toISOString().split('T')[0],
-        rate: rateVal,
-        exchangeRate: rateVal,
-        amount: instCurrency === 'INR' ? inrAmount : amountUsd,
+        rate: resolved.rate,
+        exchangeRate: resolved.rate,
+        amount: resolved.amount,
         amountUsd,
         inrAmount,
         mode: instMode,
@@ -502,14 +533,17 @@ export default function AdminFeeUpdate() {
 
     const messDue = addOnDue(messOptedIn, messDueStr)
     const otacDue = addOnDue(otacOptedIn, otacDueStr)
-    const calcTotalFee = (messOptedIn || otacOptedIn)
-      ? composeTotalDue({
-        tuition: Number(student.academicFee || 0) || Math.max(0, (Number(data.totalFee) || 0) - messDue - otacDue),
-        hostel: student.hostelFee || 0,
-        messDue,
-        otacDue,
-      })
-      : Number(data.totalFee) || 0
+    const rawTotalFee = Number(data.totalFee) || 0
+    const calcTotalFee = canEditTotals
+      ? rawTotalFee
+      : (messOptedIn || otacOptedIn)
+        ? composeTotalDue({
+          tuition: Number(student.academicFee || 0) || Math.max(0, rawTotalFee - messDue - otacDue),
+          hostel: student.hostelFee || 0,
+          messDue,
+          otacDue,
+        })
+        : rawTotalFee
     // Installment ledger drives Received when present
     const fromInstallments = finalHistory
       .filter((p) => p.status === 'success' || !p.status)
@@ -534,12 +568,16 @@ export default function AdminFeeUpdate() {
     }
 
     const apiStudentKey = resolveStudentApiKey(student, id)
+    const derivedTuition = Math.max(
+      0,
+      feeMath.fixed - messDue - otacDue - Number(student.hostelFee || 0),
+    )
     const feePayload = {
       sdmId: student.sdmId,
       totalFee: feeMath.fixed,
       paidFee: feeMath.received,
       currency: normalizeCurrency(data.currency || student.currency),
-      academicFee: student.academicFee ?? Math.max(0, feeMath.fixed - messDue - otacDue),
+      academicFee: canEditTotals ? derivedTuition : (student.academicFee ?? derivedTuition),
       hostelFee: student.hostelFee || 0,
       messCharges: messDue,
       messOptedIn,
@@ -578,6 +616,7 @@ export default function AdminFeeUpdate() {
             method: 'PATCH',
             body: JSON.stringify({ status: 'used' }),
           })
+          notifyEditRequestsChanged()
         } catch {
           // non-blocking — fee already saved
         }
@@ -629,6 +668,7 @@ export default function AdminFeeUpdate() {
       setTotalsRequestState('pending')
       setRequestDialogOpen(false)
       setRequestReason('')
+      notifyEditRequestsChanged()
       addToast({
         title: 'Request sent',
         description: 'Super Admin must approve before you can change locked fee totals.',
@@ -690,7 +730,7 @@ export default function AdminFeeUpdate() {
                     : 'These amounts are the current fee status. Change Mess/Admin or add installments below — Super Admin must approve any edit to Currency, Payment Status, Total Due, Received, or Pending.'}
                 </CardDescription>
               </div>
-              {role !== 'super-admin' && (
+              {!canEditTotals && role !== 'super-admin' && (
                 <Button
                   type="button"
                   variant="outline"
@@ -708,7 +748,7 @@ export default function AdminFeeUpdate() {
               )}
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
-              {totalsRequestState === 'approved' && role !== 'super-admin' && (
+              {totalsRequestState === 'approved' && role !== 'super-admin' && !canEditTotals && (
                 <p className="sm:col-span-2 text-xs text-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 rounded-md px-3 py-2">
                   Super Admin approved a one-time correction. Locked fields are editable for this save.
                 </p>
@@ -721,20 +761,30 @@ export default function AdminFeeUpdate() {
                   onValueChange={(v) => {
                     const c = normalizeCurrency(v)
                     setValue('currency', c)
-                    setInstCurrency(c === 'INR' ? 'INR' : 'USD')
+                    if (isTsmuStudent || c === 'RUB') {
+                      setInstCurrency('RUB')
+                      setInstRateStr(String(TSMU_EXCHANGE.INR_TO_RUB))
+                      setValue('exchangeRate', TSMU_EXCHANGE.INR_TO_RUB)
+                    } else {
+                      setInstCurrency(c === 'INR' ? 'INR' : 'USD')
+                      setInstRateStr(String(DEFAULT_EXCHANGE_RATE))
+                      setValue('exchangeRate', DEFAULT_EXCHANGE_RATE)
+                    }
                   }}
                 >
                   <SelectTrigger className={!canEditTotals ? 'bg-muted' : undefined}><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {SUPPORTED_CURRENCIES.map((c) => (
+                    {(isTsmuStudent ? (['RUB', 'INR'] as SupportedCurrency[]) : SUPPORTED_CURRENCIES).map((c) => (
                       <SelectItem key={c} value={c}>{c}{c === 'RUB' ? ' (Rubles)' : ''}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
                 <p className="text-[11px] text-muted-foreground">
-                  {canEditTotals
-                    ? 'Changing currency is a data correction — amounts are not converted.'
-                    : 'Reference only. Request Super Admin approval to change.'}
+                  {isTsmuStudent
+                    ? 'Tver fees are in Rubles. INR entries convert at ×1.5 (₹250 → ₽375).'
+                    : canEditTotals
+                      ? 'Changing currency is a data correction — amounts are not converted.'
+                      : 'Reference only. Request Super Admin approval to change.'}
                 </p>
               </div>
               <div className="space-y-2">
@@ -888,11 +938,15 @@ export default function AdminFeeUpdate() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label>Exchange Rate (₹ per $)</Label>
+                  <Label>
+                    {isTsmuStudent || studentCurrency === 'RUB'
+                      ? 'INR → RUB rate (×)'
+                      : 'Exchange Rate (₹ per $)'}
+                  </Label>
                   <Input
                     type="text"
                     inputMode="decimal"
-                    placeholder={String(DEFAULT_EXCHANGE_RATE)}
+                    placeholder={String(defaultRate)}
                     value={instRateStr}
                     onChange={(e) => {
                       const v = e.target.value
@@ -907,6 +961,11 @@ export default function AdminFeeUpdate() {
                       }
                     }}
                   />
+                  {(isTsmuStudent || studentCurrency === 'RUB') && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Default ×{TSMU_EXCHANGE.INR_TO_RUB}: enter ₹250 → credit {formatRub(inrToTsmuRub(250))}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -929,17 +988,37 @@ export default function AdminFeeUpdate() {
                     />
                     <Select
                       value={instCurrency}
-                      onValueChange={(v: 'USD' | 'INR') => setInstCurrency(v)}
+                      onValueChange={(v: 'USD' | 'INR' | 'RUB') => setInstCurrency(v)}
                     >
                       <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="USD">USD ($)</SelectItem>
-                        <SelectItem value="INR">INR (₹)</SelectItem>
+                        {(isTsmuStudent || studentCurrency === 'RUB') ? (
+                          <>
+                            <SelectItem value="RUB">RUB (₽)</SelectItem>
+                            <SelectItem value="INR">INR (₹)</SelectItem>
+                          </>
+                        ) : (
+                          <>
+                            <SelectItem value="USD">USD ($)</SelectItem>
+                            <SelectItem value="INR">INR (₹)</SelectItem>
+                          </>
+                        )}
                       </SelectContent>
                     </Select>
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    Type to replace the value. Student currency is <strong>{studentCurrency}</strong>.
+                    {isTsmuStudent || studentCurrency === 'RUB'
+                      ? (
+                        <>
+                          Enter INR to auto-convert (× rate), or enter RUB directly. Student currency is <strong>RUB</strong>.
+                          {instCurrency === 'INR' && parseInstAmount() > 0 && (
+                            <> Preview: {formatRub(Math.round(parseInstAmount() * parseInstRate() * 100) / 100)}</>
+                          )}
+                        </>
+                      )
+                      : (
+                        <>Type to replace the value. Student currency is <strong>{studentCurrency}</strong>.</>
+                      )}
                   </p>
                 </div>
 
@@ -1123,18 +1202,29 @@ export default function AdminFeeUpdate() {
                       </TableRow>
                     ) : (
                       history.map((h, i) => {
-                        const rateVal = h.rate || h.exchangeRate || DEFAULT_EXCHANGE_RATE
+                        const rateVal = h.rate || h.exchangeRate || defaultRate
                         const usd = Number(h.amountUsd ?? (studentCurrency !== 'INR' ? h.amount : 0) ?? 0)
-                        const inr = Number(h.inrAmount ?? (studentCurrency === 'INR' ? h.amount : Math.round(usd * rateVal)) ?? 0)
+                        const inr = Number(h.inrAmount ?? (studentCurrency === 'INR' ? h.amount : (
+                          isTsmuStudent || studentCurrency === 'RUB'
+                            ? Math.round(usd / (rateVal || TSMU_EXCHANGE.INR_TO_RUB))
+                            : Math.round(usd * rateVal)
+                        )) ?? 0)
                         const primary = studentCurrency === 'INR' ? inr : usd
                         return (
                           <TableRow key={h.id || i} className="text-xs">
                             <TableCell className="font-semibold text-primary">Installment {h.installmentNo || h.installmentNumber}</TableCell>
                             <TableCell>{displayText(h.date)}</TableCell>
-                            <TableCell className="text-right font-mono">1 USD = ₹{rateVal.toFixed(2)}</TableCell>
+                            <TableCell className="text-right font-mono">
+                              {isTsmuStudent || studentCurrency === 'RUB'
+                                ? `1 INR = ₽${Number(rateVal).toFixed(2)}`
+                                : `1 USD = ₹${Number(rateVal).toFixed(2)}`}
+                            </TableCell>
                             <TableCell className="text-right font-semibold">
                               <div>{formatStudentAmount(primary, studentCurrency)}</div>
-                              {studentCurrency !== 'INR' && (
+                              {(isTsmuStudent || studentCurrency === 'RUB') && inr > 0 && (
+                                <div className="text-[10px] text-muted-foreground">{formatINR(inr)}</div>
+                              )}
+                              {studentCurrency !== 'INR' && studentCurrency !== 'RUB' && (
                                 <div className="text-[10px] text-muted-foreground">{formatINR(inr)}</div>
                               )}
                               {studentCurrency === 'INR' && usd > 0 && (

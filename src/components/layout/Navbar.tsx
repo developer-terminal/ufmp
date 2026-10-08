@@ -15,14 +15,26 @@ import { showsLastRecordUpdate } from '@/utils/portal'
 import { formatLastRecordStamp, lastRecordUpdateLabel } from '@/utils/lastRecordUpdate'
 import { useLastStudentRecordUpdate } from '@/hooks/useLastStudentRecordUpdate'
 import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import type { StaffNotificationItem } from '@/hooks/useStaffEditNotifications'
 
 interface NavbarProps {
   userName: string
   userRole: string
   notificationCount?: number
+  staffNotifications?: StaffNotificationItem[]
+  staffInboxHref?: string
+  /** Mark staff inbox items as viewed when the bell dropdown opens. */
+  onStaffNotificationsOpen?: () => void
 }
 
-export function Navbar({ userName, userRole, notificationCount = 0 }: NavbarProps) {
+export function Navbar({
+  userName,
+  userRole,
+  notificationCount = 0,
+  staffNotifications = [],
+  staffInboxHref = '/admin/notifications',
+  onStaffNotificationsOpen,
+}: NavbarProps) {
   const { theme, toggleTheme } = useTheme()
   const { setSidebarOpen, logout, role } = useApp()
   const navigate = useNavigate()
@@ -94,21 +106,77 @@ export function Navbar({ userName, userRole, notificationCount = 0 }: NavbarProp
           <TooltipContent>Toggle theme</TooltipContent>
         </Tooltip>
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="relative" asChild>
-              <Link to={userRole.toLowerCase().includes('student') ? '/student/notifications' : '#'}>
+        {role === 'student' ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon" className="relative" asChild>
+                <Link to="/student/notifications">
+                  <Bell className="h-5 w-5" />
+                  {notificationCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-bold text-white">
+                      {notificationCount > 9 ? '9+' : notificationCount}
+                    </span>
+                  )}
+                </Link>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Notifications</TooltipContent>
+          </Tooltip>
+        ) : role === 'admin' || role === 'super-admin' ? (
+          <DropdownMenu onOpenChange={(open) => {
+            if (open) onStaffNotificationsOpen?.()
+          }}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="relative" aria-label="Notifications">
                 <Bell className="h-5 w-5" />
                 {notificationCount > 0 && (
                   <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-bold text-white">
                     {notificationCount > 9 ? '9+' : notificationCount}
                   </span>
                 )}
-              </Link>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Notifications</TooltipContent>
-        </Tooltip>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-80 p-0">
+              <DropdownMenuLabel className="px-3 py-2">
+                {role === 'super-admin' ? 'Pending edit requests' : 'My edit requests'}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {staffNotifications.length === 0 ? (
+                <p className="px-3 py-6 text-sm text-muted-foreground text-center">
+                  {role === 'super-admin'
+                    ? 'No requests waiting for approval.'
+                    : 'No pending or approved requests yet.'}
+                </p>
+              ) : (
+                <div className="max-h-80 overflow-y-auto py-1">
+                  {staffNotifications.map((item) => (
+                    <DropdownMenuItem key={item.id} asChild className="cursor-pointer items-start gap-2 px-3 py-2">
+                      <Link to={item.href}>
+                        <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
+                          !item.seen
+                            ? 'bg-destructive'
+                            : item.status === 'approved' ? 'bg-emerald-500' : 'bg-amber-500'
+                        }`} />
+                        <span className="min-w-0">
+                          <span className={`block text-sm leading-snug ${!item.seen ? 'font-semibold' : 'font-medium'}`}>{item.title}</span>
+                          <span className="block text-xs text-muted-foreground truncate">{item.description}</span>
+                        </span>
+                      </Link>
+                    </DropdownMenuItem>
+                  ))}
+                </div>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild className="cursor-pointer justify-center text-xs font-medium">
+                <Link to={staffInboxHref}>View all</Link>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Button variant="ghost" size="icon" className="relative" disabled aria-label="Notifications">
+            <Bell className="h-5 w-5" />
+          </Button>
+        )}
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

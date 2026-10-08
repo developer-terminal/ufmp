@@ -344,4 +344,6 @@ export interface StudentEditRequest {
   processedAt?: string
   processedBy?: string
   notes?: string
+  /** Current user has viewed this item in their notification inbox. */
+  seen?: boolean
 }

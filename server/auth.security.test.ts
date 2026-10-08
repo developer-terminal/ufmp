@@ -295,6 +295,24 @@ describe('Phase 1 authentication and authorization', { timeout: 120_000 }, () =>
   })
 
   it('authorized admin can PATCH student and fees', async () => {
+    const denied = await json(port, 'PATCH', `/api/students/${msuStudentId}`, {
+      token: adminToken,
+      body: { name: 'MSU Student Updated' },
+    })
+    assert.equal(denied.status, 403)
+
+    const request = await json(port, 'POST', '/api/edit-requests', {
+      token: adminToken,
+      body: { studentId: msuStudentId, studentName: 'MSU Student', sdmId: 'rus-sdm-90001' },
+    })
+    assert.equal(request.status, 201)
+    const requestId = String(request.data._id || request.data.id || '')
+    const approved = await json(port, 'PATCH', `/api/edit-requests/${requestId}`, {
+      token: superAdminToken,
+      body: { status: 'approved' },
+    })
+    assert.equal(approved.status, 200)
+
     const patched = await json(port, 'PATCH', `/api/students/${msuStudentId}`, {
       token: adminToken,
       body: { name: 'MSU Student Updated' },

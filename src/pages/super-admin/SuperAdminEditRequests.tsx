@@ -11,26 +11,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useApp } from '@/context/AppContext'
 import { apiRequest } from '@/utils/api'
 import { formatDate } from '@/utils/format'
+import { mapEditRequest, notifyEditRequestsChanged } from '@/utils/editRequests'
 import type { StudentEditRequest } from '@/types'
-
-function mapEditRequest(doc: Record<string, unknown>): StudentEditRequest {
-  const requestType = String(doc.requestType || '') === 'fee-totals' ? 'fee-totals' : 'student-edit'
-  return {
-    id: String(doc._id || doc.id || ''),
-    studentId: String(doc.studentId || ''),
-    studentName: String(doc.studentName || ''),
-    sdmId: String(doc.sdmId || ''),
-    requestType,
-    requestedByName: String(doc.requestedByName || 'Administrator'),
-    requestedByEmail: String(doc.requestedByEmail || ''),
-    requestedById: doc.requestedById ? String(doc.requestedById) : undefined,
-    status: (doc.status as StudentEditRequest['status']) || 'pending',
-    requestDate: String(doc.requestDate || doc.createdAt || new Date().toISOString()),
-    processedAt: doc.processedAt ? String(doc.processedAt) : undefined,
-    processedBy: doc.processedBy ? String(doc.processedBy) : undefined,
-    notes: doc.notes ? String(doc.notes) : undefined,
-  }
-}
 
 export default function SuperAdminEditRequests() {
   const { addToast } = useApp()
@@ -83,12 +65,13 @@ export default function SuperAdminEditRequests() {
       })
       const mapped = mapEditRequest(updated)
       setRequests((curr) => curr.map((r) => (r.id === id ? mapped : r)))
+      notifyEditRequestsChanged()
       addToast({
         title: status === 'approved' ? 'Edit Approved' : 'Edit Rejected',
         description: status === 'approved'
           ? mapped.requestType === 'fee-totals'
-            ? 'Admin can now correct locked fee totals once.'
-            : 'Admin can now edit this student once.'
+            ? `Only ${mapped.requestedByName} can now correct locked fee totals once. Other admins cannot use this approval.`
+            : `Only ${mapped.requestedByName} can now edit this student once. Other admins cannot use this approval.`
           : 'Request has been rejected.',
         variant: status === 'approved' ? 'success' : 'info',
       })

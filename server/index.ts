@@ -36,8 +36,11 @@ import {
 } from './feeUpdate.js'
 import {
   FEE_TOTALS_REQUEST,
+  STUDENT_EDIT_REQUEST,
+  approvedOwnedRequestQuery,
   normalizeEditRequestType,
   pendingRequestQuery,
+  studentIdsForRequest,
 } from './editRequests.js'
 import { feeUpdateBodySchema, loginBodySchema, studentBodySchema } from './schemas.js'
 import { clampStudyYear, formatStudyYearLabel } from './academicYear.js'
@@ -981,6 +984,20 @@ app.patch('/api/students/:id', authenticate(['admin', 'super-admin']), requirePe
         code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
       })
     }
+    if (user.role !== 'super-admin') {
+      const owned = await EditRequest.findOne(approvedOwnedRequestQuery({
+        requestedById: user.id,
+        requestType: STUDENT_EDIT_REQUEST,
+        studentIds: studentIdsForRequest(doc as Record<string, unknown>),
+      }))
+      if (!owned) {
+        return response.status(403).json({
+          error: 'Super Admin must approve your edit request first. Only the admin who requested access can edit this student.',
+          code: 'EDIT_NOT_APPROVED',
+        })
+      }
+    }
+
     const payload = {
       ...mapFrontendToDb(request.body),
       ...universityFieldsForUpdate(user, request.body, doc as Record<string, unknown>),
@@ -1102,16 +1119,12 @@ app.patch('/api/students/:id/fees', authenticate(['admin', 'super-admin']), requ
         role: user.role,
         name: body.adminName,
         email: body.adminEmail,
-        allowTotalsOverride: user.role === 'super-admin' || Boolean(
-          await EditRequest.findOne({
-            status: 'approved',
+        allowTotalsOverride: user.role === 'super-admin' || user.role === 'admin' || Boolean(
+          await EditRequest.findOne(approvedOwnedRequestQuery({
+            requestedById: user.id,
             requestType: FEE_TOTALS_REQUEST,
-            $or: [
-              { studentId: String(doc._id) },
-              { studentId: String(doc.sdmId || '') },
-              { sdmId: String(doc.sdmId || '') },
-            ].filter((clause) => Object.values(clause).some(Boolean)),
-          }),
+            studentIds: studentIdsForRequest(doc as Record<string, unknown>),
+          })),
         ),
       },
       studentScopeFilter(user),
@@ -1656,11 +1669,42 @@ app.patch('/api/clearances/:id', authenticate(['admin', 'super-admin']), require
 
 app.get('/api/edit-requests', authenticate(['admin', 'super-admin']), async (request, response, next) => {
   try {
+    const user = getAuthUser(response)
+    const inbox = String(request.query.inbox || '') === '1'
     const filter: Record<string, unknown> = {}
     if (request.query.status) filter.status = request.query.status
     if (request.query.studentId) filter.studentId = String(request.query.studentId)
     if (request.query.requestType) filter.requestType = normalizeEditRequestType(request.query.requestType)
-    response.json(await EditRequest.find(filter).sort({ createdAt: -1 }).limit(300).lean())
+    if (user.role !== 'super-admin') {
+      filter.requestedById = user.id
+    }
+    if (inbox) {
+      filter.status = user.role === 'super-admin' ? 'pending' : { $in: ['pending', 'approved'] }
+    }
+    const rows = await EditRequest.find(filter).sort({ createdAt: -1 }).limit(inbox ? 50 : 300).lean()
+    response.json(rows.map((doc) => {
+      const seenBy = Array.isArray(doc.seenByUserIds) ? doc.seenByUserIds.map(String) : []
+      return { ...doc, seen: seenBy.includes(user.id) }
+    }))
+  } catch (error) { next(error) }
+})
+
+/** Mark inbox notifications as viewed for the current user. */
+app.post('/api/edit-requests/seen', authenticate(['admin', 'super-admin']), async (request, response, next) => {
+  try {
+    const user = getAuthUser(response)
+    const ids = Array.isArray(request.body?.ids)
+      ? request.body.ids.map((id: unknown) => String(id || '').trim()).filter(Boolean)
+      : []
+    if (ids.length === 0) {
+      return response.status(400).json({ error: 'ids array is required' })
+    }
+    const filter: Record<string, unknown> = { _id: { $in: ids } }
+    if (user.role !== 'super-admin') {
+      filter.requestedById = user.id
+    }
+    const result = await EditRequest.updateMany(filter, { $addToSet: { seenByUserIds: user.id } })
+    response.json({ ok: true, matched: result.matchedCount, modified: result.modifiedCount })
   } catch (error) { next(error) }
 })
 
@@ -1679,12 +1723,17 @@ app.post('/api/edit-requests', authenticate(['admin', 'super-admin']), async (re
     const access = authorizeStudentRecord(getAuthUser(response), doc as Record<string, unknown> | null)
     if (!access.ok) return response.status(access.status).json({ error: access.error, code: access.code })
 
-    const existing = await EditRequest.findOne(pendingRequestQuery(String(studentId), requestType))
+    const existing = await EditRequest.findOne(pendingRequestQuery(
+      String(studentId),
+      requestType,
+      user.id,
+      String(sdmId || ''),
+    ))
     if (existing) {
       return response.status(409).json({
         error: requestType === FEE_TOTALS_REQUEST
-          ? 'A fee-totals change request is already pending for this student'
-          : 'An edit request is already pending for this student',
+          ? 'You already have a pending fee-totals change request for this student'
+          : 'You already have a pending edit request for this student',
         request: existing,
       })
     }
@@ -1738,21 +1787,27 @@ app.patch('/api/edit-requests/:id', authenticate(['admin', 'super-admin']), asyn
       if (existing.status !== 'approved') {
         return response.status(400).json({ error: 'Only approved requests can be marked used' })
       }
-      if (existing.requestedById && existing.requestedById !== user.id) {
+      if (existing.requestedById !== user.id) {
         return response.status(403).json({ error: 'You can only consume your own edit approval' })
       }
     }
 
+    const patch: Record<string, unknown> = {
+      status,
+      processedAt: status === 'used' ? existing.processedAt : new Date().toISOString(),
+      processedBy: status === 'used'
+        ? existing.processedBy
+        : (processor?.name || processor?.email || 'Super Admin'),
+      notes: request.body?.notes ?? existing.notes,
+    }
+    // New status = fresh inbox notification for the requester (and clears reviewer seen).
+    if (status === 'approved' || status === 'rejected') {
+      patch.seenByUserIds = []
+    }
+
     const updated = await EditRequest.findByIdAndUpdate(
       request.params.id,
-      {
-        status,
-        processedAt: status === 'used' ? existing.processedAt : new Date().toISOString(),
-        processedBy: status === 'used'
-          ? existing.processedBy
-          : (processor?.name || processor?.email || 'Super Admin'),
-        notes: request.body?.notes ?? existing.notes,
-      },
+      { $set: patch },
       { new: true },
     )
 

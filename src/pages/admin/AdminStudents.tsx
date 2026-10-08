@@ -27,8 +27,11 @@ import { useStudents } from '@/context/StudentContext'
 import { useUniversities } from '@/context/UniversityContext'
 import { useStudentList } from '@/hooks/useStudentList'
 import { useStudentStats } from '@/hooks/useStudentStats'
+import { useUniversityPartition } from '@/hooks/useUniversityPartition'
+import { ISOLATED_UNIVERSITY, isIsolatedUniversityCode } from '@/utils/universityPartition'
 import { useApp } from '@/context/AppContext'
 import { apiRequest } from '@/utils/api'
+import { getRecordEditState, mapEditRequest, notifyEditRequestsChanged } from '@/utils/editRequests'
 import { getInitials, getStudentYearLabel } from '@/utils/format'
 import { formatStudentAmountUsd } from '@/utils/currencyConversion'
 import { SUPPORTED_CURRENCIES } from '@/utils/feeCalc'
@@ -69,6 +72,7 @@ export default function AdminStudents() {
   
   const filterUniversity = searchParams.get('university')
   const filterSession = searchParams.get('session')
+  const { isTsmu, listParams: partitionParams } = useUniversityPartition()
 
   useEffect(() => {
     const filter = searchParams.get('filter')
@@ -102,7 +106,7 @@ export default function AdminStudents() {
   const [channelStatus, setChannelStatus] = useState<{ email?: { configured: boolean }; sms?: { configured: boolean }; whatsapp?: { configured: boolean } } | null>(null)
   const [notifyNote, setNotifyNote] = useState('')
   const [notifying, setNotifying] = useState(false)
-  const { addToast, logActivity } = useApp()
+  const { addToast, logActivity, currentUser, role } = useApp()
   const { cacheStudents } = useStudents()
   const { catalogUniversities: universities } = useUniversities()
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -110,20 +114,7 @@ export default function AdminStudents() {
   const loadEditRequests = useCallback(async () => {
     try {
       const data = await apiRequest<Record<string, unknown>[]>('/api/edit-requests')
-      setEditRequests((Array.isArray(data) ? data : []).map((doc) => ({
-        id: String(doc._id || doc.id || ''),
-        studentId: String(doc.studentId || ''),
-        studentName: String(doc.studentName || ''),
-        sdmId: String(doc.sdmId || ''),
-        requestedByName: String(doc.requestedByName || ''),
-        requestedByEmail: String(doc.requestedByEmail || ''),
-        requestedById: doc.requestedById ? String(doc.requestedById) : undefined,
-        requestType: String(doc.requestType || '') === 'fee-totals' ? 'fee-totals' : 'student-edit',
-        status: (doc.status as StudentEditRequest['status']) || 'pending',
-        requestDate: String(doc.requestDate || doc.createdAt || ''),
-        processedAt: doc.processedAt ? String(doc.processedAt) : undefined,
-        processedBy: doc.processedBy ? String(doc.processedBy) : undefined,
-      })))
+      setEditRequests((Array.isArray(data) ? data : []).map(mapEditRequest))
     } catch {
       setEditRequests([])
     }
@@ -134,12 +125,8 @@ export default function AdminStudents() {
   }, [loadEditRequests])
 
   const getEditState = useCallback((student: Student) => {
-    const ids = new Set([student.id, studentRouteId(student)].filter(Boolean))
-    const forStudent = editRequests.filter((r) => ids.has(r.studentId) && r.requestType !== 'fee-totals')
-    if (forStudent.some((r) => r.status === 'approved')) return 'approved' as const
-    if (forStudent.some((r) => r.status === 'pending')) return 'pending' as const
-    return 'locked' as const
-  }, [editRequests])
+    return getRecordEditState(editRequests, student, currentUser?.id, role)
+  }, [editRequests, currentUser?.id, role])
 
   const handleRequestEdit = async (student: Student) => {
     setRequestingEditId(student.id)
@@ -153,6 +140,7 @@ export default function AdminStudents() {
         }),
       })
       await loadEditRequests()
+      notifyEditRequestsChanged()
       addToast({
         title: 'Edit request sent',
         description: 'Super Admin must approve before you can edit this student.',
@@ -174,7 +162,8 @@ export default function AdminStudents() {
     page,
     limit: PAGE_SIZE,
     q: debouncedSearch,
-    university: filterUniversity || 'all',
+    university: isTsmu ? (partitionParams.university || 'TSMU') : (filterUniversity || 'all'),
+    excludeUniversity: isTsmu ? undefined : partitionParams.excludeUniversity,
     session: filterSession || 'all',
     year: yearFilter,
     branch: branchFilter,
@@ -197,11 +186,15 @@ export default function AdminStudents() {
   const branches = serverStats.branches
 
   const universityOptions = useMemo(() => {
-    return Array.from(new Set([
+    const names = Array.from(new Set([
       ...universities.filter((u) => u.status !== 'inactive').map((u) => u.name),
       ...serverStats.universities,
     ].filter(Boolean))).sort((a, b) => a.localeCompare(b))
-  }, [universities, serverStats.universities])
+    if (isTsmu) {
+      return names.filter((name) => isIsolatedUniversityCode(name) || name.toLowerCase().includes('tver'))
+    }
+    return names.filter((name) => !isIsolatedUniversityCode(name))
+  }, [universities, serverStats.universities, isTsmu])
 
   const setUniversityFilter = (value: string) => {
     setSearchParams((prev) => {
@@ -545,7 +538,9 @@ export default function AdminStudents() {
       {/* Compact toolbar */}
       <div className="flex flex-wrap items-center gap-2 justify-between">
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
-          <h1 className="text-lg font-bold tracking-tight shrink-0">Students</h1>
+          <h1 className="text-lg font-bold tracking-tight shrink-0">
+            {isTsmu ? 'Tver Students' : 'Students'}
+          </h1>
           <div className="flex items-center gap-1.5 text-[11px]">
             <span className="inline-flex items-center gap-1 rounded-md bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 font-semibold">
               <Users className="h-3 w-3" /> {stats.total}
@@ -584,7 +579,9 @@ export default function AdminStudents() {
           <StudentExportButton params={listParams} filename="student-records.csv" />
           <StudentImportButtons onImported={() => void refreshStudents()} />
           <Button asChild size="sm" className="h-8">
-            <Link to="/admin/students/add"><Plus className="h-3.5 w-3.5 mr-1" /> Add</Link>
+            <Link to={isTsmu ? `/admin/tsmu/students/add?university=${encodeURIComponent(ISOLATED_UNIVERSITY.name)}` : '/admin/students/add'}>
+              <Plus className="h-3.5 w-3.5 mr-1" /> Add
+            </Link>
           </Button>
         </div>
       </div>
@@ -604,23 +601,27 @@ export default function AdminStudents() {
           <Building2 className="h-4 w-4 text-primary" />
           <Label className="text-xs font-semibold uppercase tracking-wider whitespace-nowrap">University</Label>
         </div>
-        <Select value={filterUniversity || 'all'} onValueChange={setUniversityFilter}>
-          <SelectTrigger className="h-9 w-full sm:w-[min(420px,100%)] bg-background text-sm font-medium">
-            <SelectValue placeholder="Select university" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All universities</SelectItem>
-            {universityOptions.map((name) => (
-              <SelectItem key={name} value={name}>{name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {!filterUniversity ? (
+        {isTsmu ? (
+          <p className="text-sm font-medium py-1.5">{ISOLATED_UNIVERSITY.name}</p>
+        ) : (
+          <Select value={filterUniversity || 'all'} onValueChange={setUniversityFilter}>
+            <SelectTrigger className="h-9 w-full sm:w-[min(420px,100%)] bg-background text-sm font-medium">
+              <SelectValue placeholder="Select university" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All universities (excluding Tver)</SelectItem>
+              {universityOptions.map((name) => (
+                <SelectItem key={name} value={name}>{name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        {!filterUniversity && !isTsmu ? (
           <p className="text-[11px] text-muted-foreground sm:ml-auto">
           </p>
         ) : (
           <p className="text-[11px] text-muted-foreground sm:ml-auto tabular-nums">
-            Showing <span className="font-semibold text-foreground">{filterUniversity}</span> · {total.toLocaleString()} students
+            Showing <span className="font-semibold text-foreground">{isTsmu ? ISOLATED_UNIVERSITY.name : filterUniversity}</span> · {total.toLocaleString()} students
           </p>
         )}
       </div>
@@ -772,7 +773,9 @@ export default function AdminStudents() {
           <Card><CardContent className="p-6 text-center text-sm text-muted-foreground">No students found.</CardContent></Card>
         ) : paginated.map((s) => {
           const sdmDisplay = s.sdmId.replace('rus-sdm-', '')
-          const { fixedUsd, receivedUsd, pendingUsd, pending, excessUsd, currency: cur } = listStudentFees(s)
+          const fees = listStudentFees(s, { tsmu: isTsmu })
+          const { fixedUsd, receivedUsd, pendingUsd, pending, excessUsd, currency: cur, formatAmount, fixed, received, excess } = fees
+          const money = (usd: number, native: number) => (isTsmu ? formatAmount(native) : formatStudentAmountUsd(usd, 'USD'))
           const recentlyNotified = isRecentlyNotified(s)
           const expanded = expandedFeeId === s.id
           return (
@@ -813,17 +816,17 @@ export default function AdminStudents() {
                 <div className="grid grid-cols-4 gap-1.5 text-center text-[11px]">
                   <div className="rounded bg-blue-500/5 p-1.5">
                     <div className={FEE_COLOR.total}>Total Due</div>
-                    <div className={cn('font-bold', FEE_COLOR.total)}>{formatStudentAmountUsd(fixedUsd, 'USD')}</div>
+                    <div className={cn('font-bold', FEE_COLOR.total)}>{money(fixedUsd, fixed)}</div>
                   </div>
                   <div className="rounded bg-red-500/5 p-1.5">
                     <div className={FEE_COLOR.pending}>Pend</div>
-                    <div className={cn('font-bold', FEE_COLOR.pending)}>{pending > 0 ? formatStudentAmountUsd(pendingUsd, 'USD') : '—'}</div>
+                    <div className={cn('font-bold', FEE_COLOR.pending)}>{pending > 0 ? money(pendingUsd, pending) : '—'}</div>
                   </div>
                   <div className="rounded bg-emerald-500/5 p-1.5">
                     <div className={FEE_COLOR.received}>Recv</div>
-                    <div className={cn('font-bold', FEE_COLOR.received)}>{formatStudentAmountUsd(receivedUsd, 'USD')}</div>
+                    <div className={cn('font-bold', FEE_COLOR.received)}>{money(receivedUsd, received)}</div>
                   </div>
-                  <div className="rounded bg-sky-500/5 p-1.5"><div className={FEE_COLOR.excess}>Excess</div><div className={cn('font-bold', FEE_COLOR.excess)}>{excessUsd > 0 ? formatStudentAmountUsd(excessUsd, 'USD') : '—'}</div></div>
+                  <div className="rounded bg-sky-500/5 p-1.5"><div className={FEE_COLOR.excess}>Excess</div><div className={cn('font-bold', FEE_COLOR.excess)}>{excessUsd > 0 || excess > 0 ? money(excessUsd, excess) : '—'}</div></div>
                 </div>
                 {expanded && <FeeSplitDetail student={s} />}
                 <div className="flex gap-2">
@@ -917,7 +920,9 @@ export default function AdminStudents() {
                   paginated.map((s, i) => {
                     const globalIdx = (page - 1) * PAGE_SIZE + i
                     const sdmDisplay = s.sdmId.replace('rus-sdm-', '')
-                    const { fixed, fixedUsd, receivedUsd, pendingUsd, pending, excessUsd } = listStudentFees(s)
+                    const fees = listStudentFees(s, { tsmu: isTsmu })
+                    const { fixed, fixedUsd, receivedUsd, pendingUsd, pending, excessUsd, received, excess, formatAmount } = fees
+                    const money = (usd: number, native: number) => (isTsmu ? formatAmount(native) : formatStudentAmountUsd(usd, 'USD'))
                     const recentlyNotified = isRecentlyNotified(s)
                     const expanded = expandedFeeId === s.id
 
@@ -985,20 +990,20 @@ export default function AdminStudents() {
                           </span>
                         </TableCell>
                         <TableCell className={cn('text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap', FEE_COLOR.total)}>
-                          {formatStudentAmountUsd(fixedUsd, 'USD')}
+                          {money(fixedUsd, fixed)}
                         </TableCell>
                         <TableCell className="text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap">
                           {pending > 0 ? (
-                            <div className={FEE_COLOR.pending}>{formatStudentAmountUsd(pendingUsd, 'USD')}</div>
+                            <div className={FEE_COLOR.pending}>{money(pendingUsd, pending)}</div>
                           ) : fixed ? (
                             <span className={FEE_COLOR.received} title="Fully received">✓</span>
                           ) : '—'}
                         </TableCell>
                         <TableCell className={cn('text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap', FEE_COLOR.received)}>
-                          {formatStudentAmountUsd(receivedUsd, 'USD')}
+                          {money(receivedUsd, received)}
                         </TableCell>
                         <TableCell className={cn('text-right text-xs font-mono font-semibold py-1.5 whitespace-nowrap', FEE_COLOR.excess)}>
-                          {excessUsd > 0 ? formatStudentAmountUsd(excessUsd, 'USD') : '—'}
+                          {excessUsd > 0 || excess > 0 ? money(excessUsd, excess) : '—'}
                         </TableCell>
                         <TableCell className="py-1.5">
                           <Badge

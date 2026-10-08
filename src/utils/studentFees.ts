@@ -2,13 +2,14 @@ import type { Student, YearFeeRecord } from '@/types'
 import { getBillingAcademicYearLabel, getEffectiveYearOfStudy } from '@/utils/academicYear'
 import { getStudentYearLabel } from '@/utils/format'
 import { calculateExcess, normalizeCurrency, type SupportedCurrency } from '@/utils/feeCalc'
-import { convertToUsd } from '@/utils/currencyConversion'
+import { convertToUsd, formatPartitionFeeAmount } from '@/utils/currencyConversion'
 
 /**
  * List/dashboard fee display — uses server-authoritative stored totals.
  * Includes USD-normalized amounts for admin views (INR/RUB → USD @ 98.5 / 1.7).
+ * TSMU uses INR→RUB ×1.5 for conversions.
  */
-export function listStudentFees(s: Student): {
+export function listStudentFees(s: Student, options?: { tsmu?: boolean }): {
   fixed: number
   received: number
   pending: number
@@ -20,8 +21,11 @@ export function listStudentFees(s: Student): {
   pendingUsd: number
   overdueUsd: number
   excessUsd: number
+  /** Formatted amount for the active portal partition (USD main / RUB Tver). */
+  formatAmount: (amount: number) => string
 } {
   const currency = normalizeCurrency(s.currency)
+  const tsmu = Boolean(options?.tsmu) || currency === 'RUB'
   const fixed = Number(s.totalFee || 0)
   const received = Math.abs(Number(s.paidFee || 0))
   const pendingRaw = Number(s.pendingFee ?? fixed - received)
@@ -35,11 +39,12 @@ export function listStudentFees(s: Student): {
     overdue,
     excess,
     currency,
-    fixedUsd: convertToUsd(fixed, currency),
-    receivedUsd: convertToUsd(received, currency),
-    pendingUsd: convertToUsd(pending > 0 ? pending : 0, currency),
-    overdueUsd: convertToUsd(overdue, currency),
-    excessUsd: convertToUsd(excess, currency),
+    fixedUsd: convertToUsd(fixed, currency, { tsmu }),
+    receivedUsd: convertToUsd(received, currency, { tsmu }),
+    pendingUsd: convertToUsd(pending > 0 ? pending : 0, currency, { tsmu }),
+    overdueUsd: convertToUsd(overdue, currency, { tsmu }),
+    excessUsd: convertToUsd(excess, currency, { tsmu }),
+    formatAmount: (amount: number) => formatPartitionFeeAmount(amount, currency, { tsmu }),
   }
 }
 

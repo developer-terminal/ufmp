@@ -40,6 +40,7 @@ import {
 } from '@/utils/format'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { apiRequest } from '@/utils/api'
+import { getRecordEditState, mapEditRequest, notifyEditRequestsChanged } from '@/utils/editRequests'
 import { normalizeCurrency } from '@/utils/feeCalc'
 import { formatStudentAmountUsd, convertToUsd } from '@/utils/currencyConversion'
 import { listStudentFees } from '@/utils/studentFees'
@@ -86,7 +87,7 @@ export default function AdminViewStudent() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { getStudentById, refreshStudents } = useStudents()
-  const { addToast, role } = useApp()
+  const { addToast, role, currentUser } = useApp()
   const isUniversityView = role === 'university'
   const studentsBase = isUniversityView ? '/university/students' : '/admin/students'
   const contextStudent = id ? getStudentById(id) : undefined
@@ -107,21 +108,17 @@ export default function AdminViewStudent() {
 
   useEffect(() => {
     if (!student || isUniversityView) return
-    const ids = new Set([student.id, studentRouteId(student)].filter(Boolean))
+    if (role === 'super-admin') {
+      setEditState('approved')
+      return
+    }
     apiRequest<Record<string, unknown>[]>('/api/edit-requests')
       .then((data) => {
-        const rows = (Array.isArray(data) ? data : []).map((doc) => ({
-          studentId: String(doc.studentId || ''),
-          status: String(doc.status || ''),
-          requestType: String(doc.requestType || 'student-edit'),
-        }))
-        const forStudent = rows.filter((r) => ids.has(r.studentId) && r.requestType !== 'fee-totals')
-        if (forStudent.some((r) => r.status === 'approved')) setEditState('approved')
-        else if (forStudent.some((r) => r.status === 'pending')) setEditState('pending')
-        else setEditState('locked')
+        const rows = (Array.isArray(data) ? data : []).map(mapEditRequest)
+        setEditState(getRecordEditState(rows, student, currentUser?.id, role))
       })
       .catch(() => setEditState('locked'))
-  }, [student?.id, student?.sdmId, isUniversityView])
+  }, [student?.id, student?.sdmId, isUniversityView, role, currentUser?.id])
 
   const handleRequestEdit = async () => {
     if (!student) return
@@ -136,6 +133,7 @@ export default function AdminViewStudent() {
         }),
       })
       setEditState('pending')
+      notifyEditRequestsChanged()
       addToast({
         title: 'Edit request sent',
         description: 'Super Admin must approve before you can edit this student.',

@@ -49,11 +49,43 @@ const MAX_PAGE_SIZE = 100
 const DEFAULT_PAGE_SIZE = 30
 const MAX_EXPORT_ROWS = 20_000
 
+/** Tver State Medical (TSMU) — isolated from main university aggregates. */
+const ISOLATED_UNIVERSITY_CODES = ['TSMU', 'TVSMU', 'TVER'] as const
+const ISOLATED_UNIVERSITY_IDS = ['tver-state-medical-university', 'TSMU', 'TVSMU', 'TVER'] as const
+
+function isIsolatedUniversityToken(token: string): boolean {
+  const raw = String(token || '').trim()
+  if (!raw) return false
+  const upper = raw.toUpperCase()
+  if ((ISOLATED_UNIVERSITY_CODES as readonly string[]).includes(upper)) return true
+  const lower = raw.toLowerCase()
+  return (
+    lower.includes('tver state medical')
+    || lower === 'tver-state-medical-university'
+    || (lower.includes('tver') && lower.includes('medical'))
+  )
+}
+
+function isolatedUniversityClause(): FilterQuery<any> {
+  const codeRx = new RegExp(`^(${ISOLATED_UNIVERSITY_CODES.join('|')})$`, 'i')
+  return {
+    $or: [
+      { universityCode: codeRx },
+      { universityId: { $in: [...ISOLATED_UNIVERSITY_IDS] } },
+      { university: codeRx },
+      { university: /tver\s+state\s+medical/i },
+      { university: /tver.*medical|medical.*tver/i },
+    ],
+  }
+}
+
 export type StudentListParams = {
   page: number
   limit: number
   q: string
   university: string
+  /** Comma-separated university codes/names to exclude from results (e.g. TSMU). */
+  excludeUniversity: string
   session: string
   year: string
   branch: string
@@ -74,6 +106,7 @@ export function parseStudentListParams(query: Record<string, unknown>): StudentL
     limit,
     q: String(query.q || query.search || '').trim(),
     university: String(query.university || '').trim(),
+    excludeUniversity: String(query.excludeUniversity || '').trim(),
     session: String(query.session || '').trim(),
     year: String(query.year || '').trim(),
     branch: String(query.branch || '').trim(),
@@ -293,14 +326,37 @@ export function buildStudentMatch(params: StudentListParams): FilterQuery<any> {
   }
 
   if (!isAll(params.university)) {
-    const rx = new RegExp(`^${escapeRegex(params.university)}$`, 'i')
-    and.push({
-      $or: [
-        { university: rx },
-        { universityId: params.university },
-        { universityCode: rx },
-      ],
-    })
+    if (isIsolatedUniversityToken(params.university)) {
+      and.push(isolatedUniversityClause())
+    } else {
+      const rx = new RegExp(`^${escapeRegex(params.university)}$`, 'i')
+      and.push({
+        $or: [
+          { university: rx },
+          { universityId: params.university },
+          { universityCode: rx },
+        ],
+      })
+    }
+  }
+
+  if (params.excludeUniversity) {
+    const parts = params.excludeUniversity.split(',').map((p) => p.trim()).filter(Boolean)
+    const excludeIsolated = parts.some((part) => isIsolatedUniversityToken(part))
+    if (excludeIsolated) {
+      and.push({ $nor: [isolatedUniversityClause()] })
+    }
+    for (const part of parts) {
+      if (isIsolatedUniversityToken(part)) continue
+      const rx = new RegExp(escapeRegex(part), 'i')
+      and.push({
+        $nor: [
+          { universityCode: new RegExp(`^${escapeRegex(part)}$`, 'i') },
+          { universityId: part },
+          { university: rx },
+        ],
+      })
+    }
   }
 
   if (!isAll(params.session)) {

@@ -34,6 +34,7 @@ dist-ssr
 !student-import-sample.csv
 *.zip
 _backup_db/
+UFMP_Backup/
 scripts/_tmp-fix-msu.mjs
 
 # Private uploaded files (never commit student documents)

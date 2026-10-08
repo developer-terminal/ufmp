@@ -74,6 +74,16 @@ export const ADMIN_NAV: NavItem[] = [
       { title: 'Add Student', href: '/admin/students/add', icon: 'UserPlus' },
     ],
   },
+  {
+    title: 'Tver State Medical',
+    href: '/admin/tsmu',
+    icon: 'Building2',
+    children: [
+      { title: 'Tver Dashboard', href: '/admin/tsmu', icon: 'LayoutDashboard' },
+      { title: 'Tver Students', href: '/admin/tsmu/students', icon: 'Users' },
+      { title: 'Tver Fee Structure', href: '/admin/tsmu/universities', icon: 'Building2' },
+    ],
+  },
   { title: 'University Fee Structure', href: '/admin/universities', icon: 'Building2' },
   { title: 'Academic Session', href: '/admin/sessions', icon: 'Calendar' },
   {
@@ -99,6 +109,16 @@ export const ADMIN_NAV: NavItem[] = [
 export const AUDIT_NAV: NavItem[] = [
   { title: 'Management Dashboard', href: '/audit', icon: 'LayoutDashboard' },
   { title: 'All Students', href: '/audit/students', icon: 'Users' },
+  {
+    title: 'Tver State Medical',
+    href: '/audit/tsmu',
+    icon: 'Building2',
+    children: [
+      { title: 'Tver Dashboard', href: '/audit/tsmu', icon: 'LayoutDashboard' },
+      { title: 'Tver Students', href: '/audit/tsmu/students', icon: 'Users' },
+      { title: 'Tver Fee Structure', href: '/audit/tsmu/universities', icon: 'Building2' },
+    ],
+  },
   { title: 'University Fee Structure', href: '/audit/universities', icon: 'Building2' },
   { title: 'Academic Session', href: '/audit/sessions', icon: 'Calendar' },
   {
@@ -116,6 +136,16 @@ export const SUPER_ADMIN_NAV: NavItem[] = [
   { title: 'Management Dashboard', href: '/super-admin', icon: 'LayoutDashboard' },
   { title: 'Analytics', href: '/super-admin/analytics', icon: 'TrendingUp' },
   { title: 'All Students', href: '/super-admin/students', icon: 'Users' },
+  {
+    title: 'Tver State Medical',
+    href: '/super-admin/tsmu',
+    icon: 'Building2',
+    children: [
+      { title: 'Tver Dashboard', href: '/super-admin/tsmu', icon: 'LayoutDashboard' },
+      { title: 'Tver Students', href: '/super-admin/tsmu/students', icon: 'Users' },
+      { title: 'Tver Fee Structure', href: '/super-admin/tsmu/universities', icon: 'Building2' },
+    ],
+  },
   { title: 'University Fee Structure', href: '/super-admin/universities', icon: 'Building2' },
   { title: 'Academic Session', href: '/super-admin/sessions', icon: 'Calendar' },
   { title: 'Admins', href: '/super-admin/admins', icon: 'Shield' },
