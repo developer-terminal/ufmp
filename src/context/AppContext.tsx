@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import type { UserRole, FeeClearanceRequest, Student, Activity, AuthUser } from '@/types'
 import { apiRequest } from '@/utils/api'
 import { isStudentRecordUpdateAction, notifyStudentRecordUpdated } from '@/utils/lastRecordUpdate'
+import { clearSessionHints, hasSession } from '@/utils/session'
 
 interface Toast {
   id: string
@@ -127,8 +128,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [activitiesState, setActivitiesState] = useState<Activity[]>([])
 
   const persistSettings = async (nextCountries: string[], nextBranches: Record<string, string[]>) => {
-    const token = localStorage.getItem('feeflow-token')
-    if (!token) return
+    if (!hasSession()) return
     try {
       await apiRequest('/api/settings', {
         method: 'PUT',
@@ -140,9 +140,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   const refreshPortalData = async () => {
-    const token = localStorage.getItem('feeflow-token')
     const savedRole = role || (localStorage.getItem('feeflow-role') as UserRole | null)
-    if (!token || savedRole === 'student') return
+    if (!hasSession() || savedRole === 'student') return
 
     try {
       const [settings, clearances, activityLogs] = await Promise.all([
@@ -196,19 +195,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [activeStudent])
 
   const logout = () => {
-    const token = localStorage.getItem('feeflow-token')
     const apiBase = import.meta.env.VITE_API_URL ?? ''
-    if (token) {
-      void fetch(`${apiBase}/api/auth/logout`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      }).catch(() => {})
+    if (hasSession()) {
+      // The server revokes the session and clears its HttpOnly cookie.
+      void fetch(`${apiBase}/api/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {})
     }
     setRole(null)
     setCurrentUser(null)
     setActiveStudent(null)
-    localStorage.removeItem('feeflow-token')
-    localStorage.removeItem('feeflow-role')
+    clearSessionHints()
     localStorage.removeItem(STORAGE_USER)
     localStorage.removeItem('feeflow-active-student')
   }
@@ -292,10 +287,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   const addClearanceRequest = async (req: Omit<FeeClearanceRequest, 'id' | 'requestDate' | 'status'>) => {
-    const token = localStorage.getItem('feeflow-token')
     const payload = { ...req, requestDate: new Date().toISOString(), status: 'pending' as const }
 
-    if (token) {
+    if (hasSession()) {
       try {
         const created = await apiRequest<Record<string, unknown>>('/api/clearances', {
           method: 'POST',
@@ -324,8 +318,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ? Math.round((clearanceRequests.find((r) => r.id === id)?.amount || 0) * exchangeRate)
       : undefined
 
-    const token = localStorage.getItem('feeflow-token')
-    if (token) {
+    if (hasSession()) {
       try {
         await apiRequest(`/api/clearances/${id}`, {
           method: 'PATCH',

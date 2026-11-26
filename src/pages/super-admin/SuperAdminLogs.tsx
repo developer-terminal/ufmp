@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useApp } from '@/context/AppContext'
 import { apiRequest } from '@/utils/api'
+import { hasSession } from '@/utils/session'
 
 const PAGE_SIZE = 30
 
@@ -45,8 +46,7 @@ export default function SuperAdminLogs() {
   const [, setActivityLoading] = useState(false)
 
   useEffect(() => {
-    const token = localStorage.getItem('feeflow-token')
-    if (!token) return
+    if (!hasSession()) return
     setActivityLoading(true)
     const params = new URLSearchParams()
     if (fromDate) params.set('fromDate', fromDate)
@@ -60,8 +60,7 @@ export default function SuperAdminLogs() {
   }, [fromDate, toDate, actionFilter])
 
   useEffect(() => {
-    const token = localStorage.getItem('feeflow-token')
-    if (!token) return
+    if (!hasSession()) return
     const params = new URLSearchParams()
     if (fromDate) params.set('fromDate', fromDate)
     if (toDate) params.set('toDate', toDate)

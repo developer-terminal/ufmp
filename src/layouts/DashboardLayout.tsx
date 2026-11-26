@@ -5,6 +5,7 @@ import { useApp } from '@/context/AppContext'
 import { useStudentNotifications } from '@/hooks/useStudentNotifications'
 import { useStaffEditNotifications } from '@/hooks/useStaffEditNotifications'
 import type { NavItem } from '@/constants'
+import { hasSession } from '@/utils/session'
 
 interface DashboardLayoutProps {
   navItems: NavItem[]
@@ -16,26 +17,14 @@ interface DashboardLayoutProps {
 
 export function DashboardLayout({ navItems, roleLabel, userName, userRole, notificationCount }: DashboardLayoutProps) {
   const location = useLocation()
-  const { activeStudent, role, currentUser, logout, sidebarCollapsed } = useApp()
+  const { activeStudent, role, currentUser, sidebarCollapsed } = useApp()
   const { unreadCount } = useStudentNotifications()
   const staffInbox = useStaffEditNotifications()
 
   const savedRole = role || (localStorage.getItem('feeflow-role') as any)
-  const token = localStorage.getItem('feeflow-token')
-  // Basic JWT structural validation: 3 base64url segments, payload decodable
-  const isValidJwt = (() => {
-    if (!token) return false
-    const parts = token.split('.')
-    if (parts.length !== 3) return false
-    try { JSON.parse(atob(parts[1])); return true } catch { return false }
-  })()
-
-  if (token && !isValidJwt) {
-    logout()
-    return <Navigate to="/login" replace />
-  }
-
-  if (!savedRole && !token && !currentUser) {
+  // The JWT is not readable here (HttpOnly cookie). A session hint or a loaded user means we are signed in;
+  // an expired cookie is caught by the first API call, which clears the hints and returns here.
+  if (!savedRole && !hasSession() && !currentUser) {
     return <Navigate to="/login" replace />
   }
 

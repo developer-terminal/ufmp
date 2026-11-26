@@ -18,6 +18,7 @@ import { apiRequest } from '@/utils/api'
 import { getInitials } from '@/utils/format'
 import { useApp } from '@/context/AppContext'
 import { universities as catalogUniversities } from '@/data/universities'
+import { hasSession } from '@/utils/session'
 
 interface AdminUser {
   _id?: string
@@ -79,7 +80,7 @@ export default function SuperAdminAdmins() {
   const fetchAdminUsers = async () => {
     setLoading(true)
     try {
-      if (localStorage.getItem('feeflow-token')) {
+      if (hasSession()) {
         const data = await apiRequest<AdminUser[]>('/api/admin-users')
         if (Array.isArray(data) && data.length > 0) {
           setAdminUsers(data.map(u => ({ ...u, id: u._id || u.id })))
@@ -167,7 +168,7 @@ export default function SuperAdminAdmins() {
     }
 
     try {
-      if (localStorage.getItem('feeflow-token')) {
+      if (hasSession()) {
         if (editMode && selectedAdmin) {
           const targetId = selectedAdmin._id || selectedAdmin.id
           const updated = await apiRequest<AdminUser>(`/api/admin-users/${targetId}`, {
@@ -223,7 +224,7 @@ export default function SuperAdminAdmins() {
     const targetId = selectedAdmin._id || selectedAdmin.id
 
     try {
-      if (localStorage.getItem('feeflow-token') && targetId) {
+      if (hasSession() && targetId) {
         await apiRequest(`/api/admin-users/${targetId}`, { method: 'DELETE' })
         addToast({ title: 'Admin Removed', description: `${selectedAdmin.name} has been deleted from DB.`, variant: 'success' })
         await fetchAdminUsers()

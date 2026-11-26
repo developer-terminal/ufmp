@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { apiRequest } from '@/utils/api'
 import { studentListQuery, type StudentListParams, type StudentListResponse } from '@/types/studentList'
 import type { Student } from '@/types'
+import { hasSession } from '@/utils/session'
 
 export function useStudentList(params: StudentListParams) {
   const [items, setItems] = useState<Student[]>([])
@@ -12,8 +13,7 @@ export function useStudentList(params: StudentListParams) {
   const query = studentListQuery(params)
 
   const refresh = useCallback(async () => {
-    const token = localStorage.getItem('feeflow-token')
-    if (!token) {
+    if (!hasSession()) {
       setItems([])
       setTotal(0)
       setError(null)

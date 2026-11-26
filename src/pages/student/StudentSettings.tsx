@@ -40,14 +40,13 @@ export default function StudentSettings() {
     }
     setSavingPassword(true)
     try {
-      const result = await apiRequest<{ ok: boolean; token?: string }>('/api/auth/change-password', {
+      await apiRequest<{ ok: boolean; token?: string }>('/api/auth/change-password', {
         method: 'POST',
         body: JSON.stringify({
           currentPassword: values.currentPassword,
           newPassword: values.newPassword,
         }),
       })
-      if (result.token) localStorage.setItem('feeflow-token', result.token)
       if (currentUser) setCurrentUser({ ...currentUser, mustChangePassword: false })
       passwordForm.reset()
       addToast({ title: 'Password updated', description: 'Your password has been changed. Previous sessions are no longer valid.', variant: 'success' })

@@ -14,6 +14,7 @@ import { useUniversities } from '@/context/UniversityContext'
 import { useSessions } from '@/context/SessionContext'
 import { apiRequest } from '@/utils/api'
 import { portalHome } from '@/utils/portal'
+import { hasSession } from '@/utils/session'
 
 interface LoginForm {
   sdmId: string
@@ -22,6 +23,8 @@ interface LoginForm {
 }
 
 const PILLARS = ['Transparent', 'Automated', 'Secure', 'Scalable'] as const
+const LOGIN_INPUT_CLASS =
+  'h-11 bg-white text-[color:var(--login-ink)] caret-[color:var(--login-ink)] placeholder:text-[color:var(--login-ink)]/45 border-[color:var(--login-ink)]/15 focus-visible:ring-[color:var(--login-accent)] [color-scheme:light]'
 
 function loginErrorMessage(err: unknown): string {
   const message = err instanceof Error ? err.message : ''
@@ -56,15 +59,10 @@ export default function LoginPage() {
   }, [sdmIdValue, passwordValue])
 
   useEffect(() => {
-    const token = localStorage.getItem('feeflow-token')
     const savedRole = localStorage.getItem('feeflow-role') || role
-    const isValidJwt = token && token.split('.').length === 3
-    if (isValidJwt && savedRole) {
+    // A stale hint is harmless: the portal's first API call returns 401 and clears it.
+    if (hasSession() && savedRole) {
       navigate(portalHome(savedRole), { replace: true })
-    } else if (token && !isValidJwt) {
-      localStorage.removeItem('feeflow-token')
-      localStorage.removeItem('feeflow-role')
-      localStorage.removeItem('feeflow-user')
     }
   }, [navigate, role])
 
@@ -83,7 +81,6 @@ export default function LoginPage() {
         }),
       })
 
-      localStorage.setItem('feeflow-token', res.token)
       setRole(res.user.role)
       setCurrentUser({
         id: res.user.id,
@@ -340,7 +337,7 @@ export default function LoginPage() {
                 placeholder="Enter your SDM ID or Email"
                 autoComplete="username"
                 disabled={loading}
-                className="h-11 bg-white/80 border-[color:var(--login-ink)]/12 focus-visible:ring-[color:var(--login-accent)]"
+                className={LOGIN_INPUT_CLASS}
                 {...register('sdmId', { required: 'SDM ID / Email is required' })}
               />
               {errors.sdmId && <p className="text-xs text-red-700">{errors.sdmId.message}</p>}
@@ -357,7 +354,7 @@ export default function LoginPage() {
                   placeholder="Enter password"
                   autoComplete="current-password"
                   disabled={loading}
-                  className="h-11 pr-10 bg-white/80 border-[color:var(--login-ink)]/12 focus-visible:ring-[color:var(--login-accent)]"
+                  className={`${LOGIN_INPUT_CLASS} pr-10`}
                   {...register('password', { required: 'Password is required' })}
                 />
                 <button

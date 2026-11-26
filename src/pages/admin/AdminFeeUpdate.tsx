@@ -56,6 +56,7 @@ function retainByForMode(mode: string): string {
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
+import { hasSession } from '@/utils/session'
 
 export default function AdminFeeUpdate() {
   const { id } = useParams()
@@ -69,8 +70,7 @@ export default function AdminFeeUpdate() {
   const student = liveStudent || contextStudent
 
   useEffect(() => {
-    const token = localStorage.getItem('feeflow-token')
-    if (!token || !id) {
+    if (!hasSession() || !id) {
       setFetchingStudent(false)
       return
     }
@@ -459,8 +459,7 @@ export default function AdminFeeUpdate() {
       return
     }
 
-    const token = localStorage.getItem('feeflow-token')
-    if (!token) {
+    if (!hasSession()) {
       addToast({ title: 'Not authenticated', description: 'Please log in again.', variant: 'error' })
       return
     }
@@ -472,7 +471,7 @@ export default function AdminFeeUpdate() {
     try {
       const res = await fetch('/api/uploads/receipt', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
         body: formData,
       })
       const data = await res.json()
@@ -593,8 +592,7 @@ export default function AdminFeeUpdate() {
       clientRequestId: crypto.randomUUID(),
     }
 
-    const token = localStorage.getItem('feeflow-token')
-    if (!token) {
+    if (!hasSession()) {
       addToast({
         title: 'Not authenticated',
         description: 'Please log in again before updating fees.',

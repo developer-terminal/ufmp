@@ -174,8 +174,9 @@ const activitySchema = new Schema({
   action: { type: String, required: true },
   description: { type: String, required: true },
   timestamp: { type: String, required: true },
-  ipAddress: { type: String, default: '103.21.124.89' },
-  location: { type: String, default: 'New Delhi, India' },
+  // Never fabricate an origin: rows written without a real value record 'unknown'.
+  ipAddress: { type: String, default: 'unknown' },
+  location: { type: String, default: 'unknown' },
   meta: { type: Schema.Types.Mixed },
 }, { timestamps: true })
 
@@ -240,6 +241,16 @@ const studentNotificationSchema = new Schema({
   read: { type: Boolean, default: false, index: true },
   date: { type: String, default: () => new Date().toISOString() },
 }, { timestamps: true })
+
+/** Shared login/reset rate-limit counters. Kept in MongoDB so every serverless instance sees the same window. */
+const loginAttemptSchema = new Schema({
+  _id: { type: String, required: true },
+  count: { type: Number, default: 0 },
+  resetAt: { type: Date, required: true },
+}, { versionKey: false })
+loginAttemptSchema.index({ resetAt: 1 }, { expireAfterSeconds: 0 })
+
+export const LoginAttempt = mongoose.models.LoginAttempt || mongoose.model('LoginAttempt', loginAttemptSchema)
 
 export const User = mongoose.models.User || mongoose.model('User', userSchema)
 export const Student = mongoose.models.Student || mongoose.model('Student', studentSchema)

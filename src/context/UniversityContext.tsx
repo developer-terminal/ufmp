@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { universities as fallbackUniversities } from '@/data/universities'
 import type { University } from '@/types'
 import { apiRequest } from '@/utils/api'
+import { hasSession } from '@/utils/session'
 
 function normalizeUniversityRow(row: University & { _id?: string; active?: boolean }): University {
   const id = String(row.id || row._id || row.code || row.name)
@@ -51,8 +52,7 @@ export function UniversityProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
 
   const refreshUniversities = async () => {
-    const token = localStorage.getItem('feeflow-token')
-    if (!token) {
+    if (!hasSession()) {
       setUniversities(fallbackUniversities)
       return
     }
@@ -66,8 +66,7 @@ export function UniversityProvider({ children }: { children: ReactNode }) {
   }
 
   const refreshCatalogUniversities = async () => {
-    const token = localStorage.getItem('feeflow-token')
-    if (!token) {
+    if (!hasSession()) {
       setCatalogUniversities(fallbackUniversities)
       return
     }

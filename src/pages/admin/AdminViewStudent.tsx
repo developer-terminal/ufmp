@@ -50,6 +50,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Student, YearFeeRecord } from '@/types'
 import { appliedToLabel, retainByLabel } from '@/utils/feeAddOns'
+import { hasSession } from '@/utils/session'
 
 function fmtFee(v: number | undefined | null, allowNegative = false): string {
   if (v === undefined || v === null) return '—'
@@ -288,8 +289,7 @@ export default function AdminViewStudent() {
       setLoading(false)
       return
     }
-    const token = localStorage.getItem('feeflow-token')
-    if (!token) {
+    if (!hasSession()) {
       setLoading(false)
       setFetchError('Not authenticated')
       return

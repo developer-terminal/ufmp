@@ -122,17 +122,8 @@ export default function AdminEditStudent() {
     const apiKey = resolveStudentApiKey(student, id)
     try {
       await apiRequest(`/api/students/${encodeURIComponent(apiKey)}`, { method: 'PATCH', body: JSON.stringify(data) })
-      if (approvedRequestId) {
-        try {
-          await apiRequest(`/api/edit-requests/${approvedRequestId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ status: 'used' }),
-          })
-          notifyEditRequestsChanged()
-        } catch {
-          // non-blocking — edit already saved
-        }
-      }
+      // The server spends the approval as part of accepting this edit; just refresh the inbox.
+      if (approvedRequestId) notifyEditRequestsChanged()
       await refreshStudents()
       await logActivity('EDIT_STUDENT', `Updated student details: ${data.name || student.name} (${student.sdmId})`)
       addToast({ title: 'Student updated', description: `${data.name || student.name}'s record has been updated.`, variant: 'success' })

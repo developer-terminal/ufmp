@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import type { Session } from '@/types'
 import { apiRequest } from '@/utils/api'
 import { SESSION_DURATION_YEARS } from '@/constants'
+import { hasSession } from '@/utils/session'
 
 interface SessionContextValue {
   sessions: Session[]
@@ -28,8 +29,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
 
   const refreshSessions = async () => {
-    const token = localStorage.getItem('feeflow-token')
-    if (!token) {
+    if (!hasSession()) {
       setSessions([])
       setLoading(false)
       return

@@ -20,7 +20,7 @@
     "dev:api": "tsx watch server/start.ts",
     "dev:web": "vite",
     "dev:all": "npx concurrently \"npm run dev:api\" \"npm run dev:web\"",
-    "test": "tsx --test server/auth.security.test.ts server/student.auth.test.ts server/sdmId.test.ts server/studentImport.test.ts server/university.scope.test.ts server/feeModel.test.ts server/fee.consistency.test.ts server/feeCalculationService.test.ts server/feeAddOns.test.ts server/masterDataImport.test.ts server/studentOverdue.test.ts server/studentProgramFee.test.ts server/passout.test.ts server/studentStatus.test.ts server/file.security.test.ts server/phase7.test.ts server/phase9.test.ts server/academicYear.test.ts server/editRequests.test.ts",
+    "test": "tsx --test --test-concurrency=1 server/auth.security.test.ts server/student.auth.test.ts server/sdmId.test.ts server/studentImport.test.ts server/university.scope.test.ts server/feeModel.test.ts server/fee.consistency.test.ts server/feeCalculationService.test.ts server/feeAddOns.test.ts server/masterDataImport.test.ts server/studentOverdue.test.ts server/studentProgramFee.test.ts server/passout.test.ts server/studentStatus.test.ts server/file.security.test.ts server/phase7.test.ts server/phase9.test.ts server/academicYear.test.ts server/editRequests.test.ts server/reviewFixes.test.ts",
     "fee:reconcile": "tsx scripts/reconcile-fee-totals.ts",
     "sdm:audit": "tsx scripts/normalize-sdm-ids.ts",
     "sdm:normalize": "tsx scripts/normalize-sdm-ids.ts --apply",

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Student } from '@/types'
 import { useApp } from '@/context/AppContext'
 import { apiRequest } from '@/utils/api'
+import { hasSession } from '@/utils/session'
 
 export function useStudentSelf() {
   const { activeStudent, setActiveStudent, currentUser } = useApp()
@@ -9,8 +10,7 @@ export function useStudentSelf() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    const token = localStorage.getItem('feeflow-token')
-    if (!token || currentUser?.role !== 'student') {
+    if (!hasSession() || currentUser?.role !== 'student') {
       setLoading(false)
       return
     }

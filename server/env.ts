@@ -22,6 +22,8 @@ const envSchema = z.object({
     { message: 'CORS_ORIGIN must not be a wildcard (*) — set specific origins for production' },
   ),
   DNS_SERVERS: z.string().optional(),
+  /** Public web app origin used in emailed links (password reset, payment links). Defaults to the first CORS origin. */
+  APP_PUBLIC_URL: z.string().optional(),
   JWT_SECRET: isVercelBuild
     ? z.string().optional()
     : z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
@@ -81,6 +83,13 @@ if (!isVercelBuild && secretIsWeak) {
 }
 
 export const jwtSecret = secret
+
+/** Single origin (no commas, no trailing slash) for links that are emailed to users. */
+export function appPublicOrigin(): string {
+  const explicit = String(env.APP_PUBLIC_URL || '').trim()
+  const fallback = String(env.CORS_ORIGIN || '').split(',')[0]?.trim() || 'http://localhost:5173'
+  return (explicit || fallback).replace(/\/+$/, '')
+}
 
 if (env.DNS_SERVERS) {
   dns.setServers(env.DNS_SERVERS.split(',').map((server) => server.trim()))

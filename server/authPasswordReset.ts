@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import nodemailer from 'nodemailer'
-import { env } from './env.js'
+import { env, appPublicOrigin } from './env.js'
 import { User, Student } from './models.js'
 import { isSmtpConfigured } from './notify.js'
 import { isEmailIdentifier, sdmLookupFilter } from './sdmId.js'
@@ -32,8 +32,7 @@ async function sendResetEmail(to: string, token: string) {
     secure: env.SMTP_PORT === 465,
     auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
   })
-  const origin = env.CORS_ORIGIN.split(',')[0]?.trim() || 'http://localhost:5173'
-  const link = `${origin}/reset-password?token=${encodeURIComponent(token)}`
+  const link = `${appPublicOrigin()}/reset-password?token=${encodeURIComponent(token)}`
   await transporter.sendMail({
     from: env.SMTP_FROM,
     to,

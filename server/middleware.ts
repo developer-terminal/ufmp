@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express'
 import jwt from 'jsonwebtoken'
 import { User } from './models.js'
 import { verifyAccessToken } from './authTokens.js'
+import { cookieRequestOriginAllowed, readSessionCookie } from './sessionCookie.js'
 import { hasAdminPermission, type AdminPermission, type AuthRole, type AuthUser } from './authPermissions.js'
 import { normalizeManagedLocations, resolveUniversityCodesForLocations } from './universityScope.js'
 
@@ -66,11 +67,22 @@ function toAuthUser(user: {
 export async function requireAuth(request: Request, response: Response, next: NextFunction) {
   try {
     const header = request.headers.authorization
-    if (!header?.startsWith('Bearer ')) {
+    let rawToken: string | null = null
+    let viaCookie = false
+    if (header?.startsWith('Bearer ')) {
+      rawToken = header.slice(7)
+    } else {
+      rawToken = readSessionCookie(request)
+      viaCookie = Boolean(rawToken)
+    }
+    if (!rawToken) {
       return response.status(401).json({ error: 'Authentication required', code: 'AUTH_REQUIRED' })
     }
+    if (viaCookie && !cookieRequestOriginAllowed(request)) {
+      return response.status(403).json({ error: 'Cross-origin request rejected', code: 'FORBIDDEN_ORIGIN' })
+    }
 
-    const payload = verifyAccessToken(header.slice(7))
+    const payload = verifyAccessToken(rawToken)
     const user = await User.findById(payload.id)
       .select('role status tokenVersion studentId universityId universityCode universityName managedUniversityCodes managedLocations permissions name email mustChangePassword')
       .exec()

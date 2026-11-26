@@ -8,7 +8,7 @@ import helmet from 'helmet'
 import nodemailer from 'nodemailer'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
-import { env } from './env.js'
+import { env, appPublicOrigin } from './env.js'
 import { ensureDbConnected, isDbConnected } from './db.js'
 import { errorHandler } from './errors.js'
 import {
@@ -21,9 +21,11 @@ import {
   getAuthUser,
 } from './middleware.js'
 import { signAccessToken } from './authTokens.js'
+import type { AuthUser } from './authPermissions.js'
 import { authorizeStudentRecord, bumpTokenVersion } from './authAuthorize.js'
 import { authenticateLogin, LoginDenied } from './studentLogin.js'
 import { consumeLoginAttempt } from './loginRateLimit.js'
+import { clearSessionCookie, setSessionCookie } from './sessionCookie.js'
 import { requestPasswordReset, resetPasswordWithToken } from './authPasswordReset.js'
 import { requestMatchesStudentDoc, canonicalSdmId } from './sdmId.js'
 import { User, Student, University, Payment, ActivityLog, SessionBatch, AppSettings, Clearance, EditRequest, StudentNotification } from './models.js'
@@ -65,6 +67,12 @@ import { uploadConfig, ensureUploadDirs } from './uploadConfig.js'
 
 ensureUploadDirs()
 
+/** Login trims the typed password, so a stored password with edge spaces could never be entered again. */
+const newPasswordSchema = z.string().min(12).refine(
+  (value) => value === value.trim(),
+  'Password must not start or end with a space',
+)
+
 const isVercel = !!process.env.VERCEL
 const app = express()
 
@@ -104,7 +112,7 @@ app.post('/api/auth/login', async (request, response, next) => {
   try {
     const body = loginBodySchema.parse(request.body)
     const ip = String(request.ip || request.socket.remoteAddress || 'unknown')
-    const limited = consumeLoginAttempt(ip, body.identifier)
+    const limited = await consumeLoginAttempt(ip, body.identifier)
     if (!limited.ok) {
       return response.status(429).json({
         error: 'Too many login attempts. Try again later.',
@@ -113,6 +121,7 @@ app.post('/api/auth/login', async (request, response, next) => {
       })
     }
     const result = await authenticateLogin(body.identifier, body.password)
+    setSessionCookie(response, result.token)
     response.json(result)
   } catch (error) {
     if (error instanceof LoginDenied) {
@@ -125,6 +134,7 @@ app.post('/api/auth/login', async (request, response, next) => {
 app.post('/api/auth/logout', requireAuth, async (_request, response, next) => {
   try {
     await bumpTokenVersion(getAuthUser(response).id)
+    clearSessionCookie(response)
     response.json({ ok: true })
   } catch (error) { next(error) }
 })
@@ -133,7 +143,7 @@ app.post('/api/auth/change-password', requireAuth, async (request, response, nex
   try {
     const body = z.object({
       currentPassword: z.string().min(1),
-      newPassword: z.string().min(12),
+      newPassword: newPasswordSchema,
     }).parse(request.body)
     const authUser = getAuthUser(response)
     const user = await User.findById(authUser.id).select('+passwordHash tokenVersion')
@@ -145,6 +155,7 @@ app.post('/api/auth/change-password', requireAuth, async (request, response, nex
     user.mustChangePassword = false
     await user.save()
     const token = signAccessToken(user.id, user.tokenVersion)
+    setSessionCookie(response, token)
     response.json({ ok: true, token, mustChangePassword: false })
   } catch (error) { next(error) }
 })
@@ -173,7 +184,7 @@ app.post('/api/auth/forgot-password', async (request, response, next) => {
   try {
     const body = z.object({ identifier: z.string().min(2) }).parse(request.body)
     const ip = String(request.ip || request.socket.remoteAddress || 'unknown')
-    const limited = consumeLoginAttempt(ip, `reset:${body.identifier}`)
+    const limited = await consumeLoginAttempt(ip, `reset:${body.identifier}`)
     if (!limited.ok) {
       return response.status(429).json({
         error: 'Too many reset attempts. Try again later.',
@@ -189,7 +200,7 @@ app.post('/api/auth/reset-password', async (request, response, next) => {
   try {
     const body = z.object({
       token: z.string().min(16),
-      newPassword: z.string().min(12),
+      newPassword: newPasswordSchema,
     }).parse(request.body)
     await resetPasswordWithToken(body.token, body.newPassword)
     response.json({ ok: true })
@@ -227,8 +238,19 @@ app.get('/api/universities', authenticate(['admin', 'super-admin', 'university',
 app.post('/api/universities', authenticate(['admin', 'super-admin']), requirePermission('canManageUniversities'), async (request, response, next) => {
   try { response.status(201).json(await University.create(request.body)) } catch (error) { next(error) }
 })
+const UNIVERSITY_EDITABLE_FIELDS = ['name', 'code', 'location', 'session', 'currencyNote', 'grandTotal', 'years', 'notes', 'feeCatalogs', 'active'] as const
+
 app.patch('/api/universities/:id', authenticate(['admin', 'super-admin']), requirePermission('canManageUniversities'), async (request, response, next) => {
-  try { response.json(await University.findByIdAndUpdate(request.params.id, request.body, { new: true, runValidators: true })) } catch (error) { next(error) }
+  try {
+    const body = (request.body || {}) as Record<string, unknown>
+    const patch: Record<string, unknown> = {}
+    for (const key of UNIVERSITY_EDITABLE_FIELDS) {
+      if (body[key] !== undefined) patch[key] = body[key]
+    }
+    const updated = await University.findByIdAndUpdate(request.params.id, { $set: patch }, { new: true, runValidators: true })
+    if (!updated) return response.status(404).json({ error: 'University not found', code: 'UNIVERSITY_NOT_FOUND' })
+    response.json(updated)
+  } catch (error) { next(error) }
 })
 
 app.get('/api/admin-users', authenticate(['super-admin']), async (_request, response, next) => {
@@ -242,6 +264,9 @@ app.post('/api/admin-users', authenticate(['super-admin']), async (request, resp
     const { name, email, password, role, permissions, managedUniversityCodes: managedCodes, managedLocations } = request.body
     if (!name || !email || !password) {
       return response.status(400).json({ error: 'Name, email, and password are required' })
+    }
+    if (String(password).trim().length < MIN_ADMIN_SET_PASSWORD_LENGTH) {
+      return response.status(400).json({ error: `Password must be at least ${MIN_ADMIN_SET_PASSWORD_LENGTH} characters` })
     }
     const nextRole = role === 'super-admin' || role === 'audit' ? role : 'admin'
     if (nextRole === 'audit') {
@@ -288,6 +313,19 @@ app.patch('/api/admin-users/:id', authenticate(['super-admin']), async (request,
       return response.status(404).json({ error: 'User not found' })
     }
     const { name, email, password, role, permissions, status, managedUniversityCodes: managedCodes, managedLocations } = request.body
+    if (password && String(password).trim().length < MIN_ADMIN_SET_PASSWORD_LENGTH) {
+      return response.status(400).json({ error: `Password must be at least ${MIN_ADMIN_SET_PASSWORD_LENGTH} characters` })
+    }
+    const actor = getAuthUser(response)
+    const demotesOrDeactivates = (role !== undefined && role !== 'super-admin') || status === 'inactive' || status === 'suspended'
+    if (existing.role === 'super-admin' && demotesOrDeactivates) {
+      if (String(existing._id) === actor.id) {
+        return response.status(409).json({ error: 'You cannot demote or deactivate your own super-admin account' })
+      }
+      if (await isLastActiveSuperAdmin(existing)) {
+        return response.status(409).json({ error: 'At least one active super-admin must remain' })
+      }
+    }
     const updateData: Record<string, any> = {}
     if (name) updateData.name = String(name).trim()
     if (email) updateData.email = String(email).toLowerCase().trim()
@@ -323,8 +361,17 @@ app.patch('/api/admin-users/:id', authenticate(['super-admin']), async (request,
 
 app.delete('/api/admin-users/:id', authenticate(['super-admin']), async (request, response, next) => {
   try {
-    const deleted = await User.findByIdAndDelete(request.params.id)
-    if (!deleted) return response.status(404).json({ error: 'User not found' })
+    const target = await User.findById(request.params.id)
+    if (!target || !['admin', 'super-admin', 'audit'].includes(String(target.role))) {
+      return response.status(404).json({ error: 'User not found' })
+    }
+    if (String(target._id) === getAuthUser(response).id) {
+      return response.status(409).json({ error: 'You cannot delete your own account' })
+    }
+    if (target.role === 'super-admin' && await isLastActiveSuperAdmin(target)) {
+      return response.status(409).json({ error: 'At least one active super-admin must remain' })
+    }
+    await User.findByIdAndDelete(target._id)
     response.json({ success: true })
   } catch (error) { next(error) }
 })
@@ -343,6 +390,9 @@ app.post('/api/university-users', authenticate(['super-admin']), async (request,
     }
     if (!universityCode && !universityName && !universityId) {
       return response.status(400).json({ error: 'Link the user to a university (code or name required)' })
+    }
+    if (String(password).trim().length < MIN_ADMIN_SET_PASSWORD_LENGTH) {
+      return response.status(400).json({ error: `Password must be at least ${MIN_ADMIN_SET_PASSWORD_LENGTH} characters` })
     }
     const user = await User.create({
       name: String(name).trim(),
@@ -366,6 +416,9 @@ app.patch('/api/university-users/:id', authenticate(['super-admin']), async (req
       return response.status(404).json({ error: 'University user not found' })
     }
     const { name, email, password, universityId, universityCode, universityName, status } = request.body
+    if (password && String(password).trim().length < MIN_ADMIN_SET_PASSWORD_LENGTH) {
+      return response.status(400).json({ error: `Password must be at least ${MIN_ADMIN_SET_PASSWORD_LENGTH} characters` })
+    }
     const updateData: Record<string, unknown> = {}
     if (name) updateData.name = String(name).trim()
     if (email) updateData.email = String(email).toLowerCase().trim()
@@ -421,6 +474,47 @@ async function loadAuthorizedStudent(request: Request, response: Response) {
   const doc = await findStudentDocument(Student, id)
   const access = authorizeStudentRecord(user, doc as Record<string, unknown> | null)
   return { user, doc, access }
+}
+
+/**
+ * Non-super-admin staff may change a student only with an approved edit request, and each approval
+ * covers exactly one accepted change. The claim is atomic (findOneAndUpdate), so two concurrent edits
+ * cannot both spend the same approval. If the request then ends in an error response, the claim is
+ * released so the admin can retry without asking again.
+ */
+async function claimStudentEditApproval(user: AuthUser, doc: Record<string, unknown>, response: Response): Promise<boolean> {
+  if (user.role === 'super-admin') return true
+  const claimed = await EditRequest.findOneAndUpdate(
+    approvedOwnedRequestQuery({
+      requestedById: user.id,
+      requestType: STUDENT_EDIT_REQUEST,
+      studentIds: studentIdsForRequest(doc),
+    }),
+    { $set: { status: 'used' } },
+    { new: true },
+  )
+  if (!claimed) return false
+  const claimId = claimed._id
+  // Release the claim before any error body reaches the client, so an immediate retry never sees it spent.
+  const sendJson = response.json.bind(response)
+  response.json = ((body: unknown) => {
+    if (response.statusCode < 400) return sendJson(body)
+    return EditRequest.updateOne({ _id: claimId, status: 'used' }, { $set: { status: 'approved' } })
+      .catch(() => undefined)
+      .then(() => sendJson(body))
+  }) as typeof response.json
+  return true
+}
+
+const EDIT_NOT_APPROVED_MESSAGE = 'Super Admin must approve your edit request first. Only the admin who requested access can edit this student.'
+
+/** Minimum length enforced for every password an admin sets on another account. */
+const MIN_ADMIN_SET_PASSWORD_LENGTH = 12
+
+/** True when no other active super-admin exists, i.e. removing/demoting `target` would lock the portal out. */
+async function isLastActiveSuperAdmin(target: { _id: unknown }): Promise<boolean> {
+  const others = await User.countDocuments({ role: 'super-admin', status: 'active', _id: { $ne: target._id } })
+  return others === 0
 }
 
 function paymentDocuments(payments: Array<{ _id?: unknown; receiptNo?: string; proof?: { fileName?: string; filePath?: string; fileId?: string; mimeType?: string } }>) {
@@ -540,6 +634,11 @@ app.post('/api/uploads/receipt', authenticate(['admin', 'super-admin']), uploadS
     if (!request.file) return response.status(400).json({ error: 'Receipt file is required' })
     const studentId = String(request.body?.studentId || '').trim()
     const user = getAuthUser(response)
+    if (studentId) {
+      const linked = await findStudentDocument(Student, studentId)
+      const access = authorizeStudentRecord(user, linked as Record<string, unknown> | null)
+      if (!access.ok) return response.status(access.status).json({ error: access.error, code: access.code })
+    }
     const stored = await persistUploadedFile({
       buffer: request.file.buffer,
       originalName: request.file.originalname,
@@ -804,6 +903,11 @@ app.post('/api/students/notify', authenticate(['admin', 'super-admin']), require
           code: 'SMS_NOT_CONFIGURED',
         })
       }
+      // No SMS dispatch exists in notify.ts yet. Refuse explicitly instead of reporting success with zero messages.
+      return response.status(501).json({
+        error: 'SMS reminders are not implemented yet. Choose email and/or WhatsApp.',
+        code: 'SMS_NOT_IMPLEMENTED',
+      })
     }
 
     let docs: any[]
@@ -923,7 +1027,11 @@ app.post('/api/students/notify', authenticate(['admin', 'super-admin']), require
       await StudentNotification.insertMany(notificationDocs)
     }
 
-    const remindedIds = docs.map((d) => d._id).filter(Boolean)
+    // Start the 24h cooldown only for students who were actually sent a message on some channel.
+    const deliveredIds = new Set(
+      [...emailResults, ...whatsappResults].filter((r) => r.status === 'sent').map((r) => String(r.id)),
+    )
+    const remindedIds = docs.map((d) => d._id).filter((id) => id && deliveredIds.has(String(id)))
     if (remindedIds.length > 0) {
       await Student.updateMany(
         { _id: { $in: remindedIds } },
@@ -984,24 +1092,22 @@ app.patch('/api/students/:id', authenticate(['admin', 'super-admin']), requirePe
         code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
       })
     }
-    if (user.role !== 'super-admin') {
-      const owned = await EditRequest.findOne(approvedOwnedRequestQuery({
-        requestedById: user.id,
-        requestType: STUDENT_EDIT_REQUEST,
-        studentIds: studentIdsForRequest(doc as Record<string, unknown>),
-      }))
-      if (!owned) {
-        return response.status(403).json({
-          error: 'Super Admin must approve your edit request first. Only the admin who requested access can edit this student.',
-          code: 'EDIT_NOT_APPROVED',
-        })
-      }
+    if (!(await claimStudentEditApproval(user, doc as Record<string, unknown>, response))) {
+      return response.status(403).json({ error: EDIT_NOT_APPROVED_MESSAGE, code: 'EDIT_NOT_APPROVED' })
     }
 
     const payload = {
       ...mapFrontendToDb(request.body),
       ...universityFieldsForUpdate(user, request.body, doc as Record<string, unknown>),
     }
+    const nextSdm = String(payload.sdmId || '').trim().toLowerCase()
+    if (nextSdm && nextSdm !== String((doc as { sdmId?: string }).sdmId || '').trim().toLowerCase()) {
+      const clash = await Student.exists({ sdmId: nextSdm, _id: { $ne: doc._id } })
+      if (clash) {
+        return response.status(409).json({ error: 'This SDM ID is already assigned to another student', code: 'DUPLICATE_SDM_ID' })
+      }
+    }
+
     const updated = await Student.findByIdAndUpdate(doc._id, { $set: payload }, { new: true, runValidators: false }).lean()
     if (!updated) return response.status(404).json({ error: 'Student not found', code: 'STUDENT_NOT_FOUND' })
     response.json(mapDbStudentToFrontend(updated))
@@ -1022,6 +1128,10 @@ app.patch('/api/students/:id/year', authenticate(['admin', 'super-admin']), requ
         error: access.ok ? 'Student not found' : access.error,
         code: access.ok ? 'STUDENT_NOT_FOUND' : access.code,
       })
+    }
+
+    if (!(await claimStudentEditApproval(user, target as unknown as Record<string, unknown>, response))) {
+      return response.status(403).json({ error: EDIT_NOT_APPROVED_MESSAGE, code: 'EDIT_NOT_APPROVED' })
     }
 
     const previousYear = Number(target.currentYearOfStudy) || 0
@@ -1150,6 +1260,9 @@ app.patch('/api/students/:id/passout', authenticate(['admin', 'super-admin']), r
     }
 
     const plain = doc as Record<string, unknown>
+    if (!(await claimStudentEditApproval(user, plain, response))) {
+      return response.status(403).json({ error: EDIT_NOT_APPROVED_MESSAGE, code: 'EDIT_NOT_APPROVED' })
+    }
     const built = buildPassoutUpdate(
       plain,
       'manual',
@@ -1192,6 +1305,9 @@ app.patch('/api/students/:id/status', authenticate(['admin', 'super-admin']), re
       })
     }
 
+    if (!(await claimStudentEditApproval(user, doc as Record<string, unknown>, response))) {
+      return response.status(403).json({ error: EDIT_NOT_APPROVED_MESSAGE, code: 'EDIT_NOT_APPROVED' })
+    }
     const built = buildAcademicStatusUpdate(
       doc as Record<string, unknown>,
       String(request.body?.status || ''),
@@ -1639,6 +1755,9 @@ app.post('/api/clearances', authenticate(['admin', 'super-admin']), requirePermi
       const access = authorizeStudentRecord(user, doc as Record<string, unknown> | null)
       if (!access.ok) return response.status(access.status).json({ error: access.error, code: access.code })
     }
+    if (!studentId && user.role !== 'super-admin') {
+      return response.status(400).json({ error: 'A clearance must be linked to a student', code: 'CLEARANCE_STUDENT_REQUIRED' })
+    }
     // Allowlist fields to prevent mass assignment
     const { studentId: sid, studentName, sdmId, feeType, amount, currency, requestDate, status, exchangeRate, inrAmount, clearedDate, requestType, notes, requestedBy } = request.body || {}
     const created = await Clearance.create({ studentId: sid, studentName, sdmId, feeType, amount, currency, requestDate, status: status === 'approved' || status === 'rejected' ? 'pending' : (status || 'pending'), exchangeRate, inrAmount, clearedDate, requestType, notes, requestedBy })
@@ -1648,6 +1767,16 @@ app.post('/api/clearances', authenticate(['admin', 'super-admin']), requirePermi
 
 app.patch('/api/clearances/:id', authenticate(['admin', 'super-admin']), requirePermission('canProcessClearance'), async (request, response, next) => {
   try {
+    const current = await Clearance.findById(request.params.id).lean()
+    if (!current) return response.status(404).json({ error: 'Clearance not found' })
+    const actor = getAuthUser(response)
+    if (actor.role !== 'super-admin') {
+      const linkRef = current.studentId ? String(current.studentId) : String(current.sdmId || '')
+      const linked = linkRef ? await findStudentDocument(Student, linkRef) : null
+      const access = authorizeStudentRecord(actor, linked as Record<string, unknown> | null)
+      if (!access.ok) return response.status(access.status).json({ error: access.error, code: access.code })
+    }
+
     // Allowlist only fields that the approval workflow legitimately updates
     const { status, exchangeRate, inrAmount, clearedDate, processedBy, notes } = request.body || {}
     const validStatuses = ['pending', 'approved', 'rejected']
@@ -1783,6 +1912,10 @@ app.patch('/api/edit-requests/:id', authenticate(['admin', 'super-admin']), asyn
     const existing = await EditRequest.findById(request.params.id)
     if (!existing) return response.status(404).json({ error: 'Edit request not found' })
 
+    // The server consumes approvals when an edit is accepted, so a client confirming "used" afterwards is a no-op.
+    if (status === 'used' && user.role !== 'super-admin' && existing.status === 'used' && existing.requestedById === user.id) {
+      return response.json(existing)
+    }
     if (status === 'used' && user.role !== 'super-admin') {
       if (existing.status !== 'approved') {
         return response.status(400).json({ error: 'Only approved requests can be marked used' })
@@ -1830,6 +1963,13 @@ app.post('/api/payments/:id/send-link', authenticate(['admin', 'super-admin']), 
   try {
     const payment = await Payment.findById(request.params.id).populate('studentId')
     if (!payment) return response.status(404).json({ error: 'Payment not found' })
+    const student = payment.studentId as unknown as { email?: string; name?: string; universityCode?: string } | null
+    if (!student) return response.status(404).json({ error: 'Student for this payment no longer exists', code: 'STUDENT_NOT_FOUND' })
+    const access = authorizeStudentRecord(getAuthUser(response), student as unknown as Record<string, unknown>)
+    if (!access.ok) return response.status(access.status).json({ error: access.error, code: access.code })
+    if (!student.email || !student.email.includes('@')) {
+      return response.status(422).json({ error: 'This student has no email address on file', code: 'STUDENT_EMAIL_MISSING' })
+    }
     if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS || !env.SMTP_FROM) {
       return response.status(503).json({ error: 'SMTP is not configured' })
     }
@@ -1838,8 +1978,8 @@ app.post('/api/payments/:id/send-link', authenticate(['admin', 'super-admin']), 
     payment.paymentLinkExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
     payment.paymentLinkSentAt = new Date()
     await payment.save()
-    const student = payment.studentId as unknown as { email: string; name: string }
-    const link = `${env.CORS_ORIGIN}/pay/${token}`
+    // The web app has no /pay/:token page yet; the link is kept on one valid origin so it is at least well-formed.
+    const link = `${appPublicOrigin()}/pay/${token}`
     await nodemailer.createTransport({
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,

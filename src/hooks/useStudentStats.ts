@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiRequest } from '@/utils/api'
 import { studentListQuery, type StudentListParams, type StudentStatsResponse } from '@/types/studentList'
+import { hasSession } from '@/utils/session'
 
 const emptyTotals = { USD: 0, INR: 0, RUB: 0 }
 
@@ -59,8 +60,7 @@ export function useStudentStats(params: StudentListParams = {}) {
   const query = studentListQuery({ ...params, page: undefined, limit: undefined })
 
   const refresh = useCallback(async () => {
-    const token = localStorage.getItem('feeflow-token')
-    if (!token) {
+    if (!hasSession()) {
       setStats(emptyStats)
       setLoading(false)
       return

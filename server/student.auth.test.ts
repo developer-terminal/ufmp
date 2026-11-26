@@ -44,7 +44,7 @@ describe('Phase 2 student authentication and identity', { timeout: 120_000 }, ()
   let Student: typeof import('./models.js')['Student']
   let User: typeof import('./models.js')['User']
   let Payment: typeof import('./models.js')['Payment']
-  let resetLoginRateLimit: () => void
+  let resetLoginRateLimit: () => Promise<void>
   let auditStudentSdmIds: typeof import('./sdmDuplicates.js')['auditStudentSdmIds']
   let studentAId = ''
   let studentBId = ''
@@ -125,7 +125,7 @@ describe('Phase 2 student authentication and identity', { timeout: 120_000 }, ()
       body: { currentPassword: '9000000002', newPassword: 'student-pass-b1' },
     })
     tokenB = String(changedB.data.token)
-    resetLoginRateLimit()
+    await resetLoginRateLimit()
   })
 
   after(async () => {
@@ -222,7 +222,7 @@ describe('Phase 2 student authentication and identity', { timeout: 120_000 }, ()
   })
 
   it('login rate limit works', async () => {
-    resetLoginRateLimit()
+    await resetLoginRateLimit()
     const student = await Student.create({
       name: 'Rate Limit',
       sdmId: 'rus-sdm-16000',
@@ -247,11 +247,11 @@ describe('Phase 2 student authentication and identity', { timeout: 120_000 }, ()
     assert.equal(third.status, 401)
     assert.equal(blocked.status, 429)
     assert.equal(blocked.data.code, 'RATE_LIMITED')
-    resetLoginRateLimit()
+    await resetLoginRateLimit()
   })
 
   it('normalized SDM IDs work consistently', async () => {
-    resetLoginRateLimit()
+    await resetLoginRateLimit()
     for (const identifier of ['14726', 'rus-sdm-14726', 'RUS-SDM-14726']) {
       const result = await json(port, 'POST', '/api/auth/login', {
         body: { identifier, password: 'student-pass-a1' },
@@ -280,7 +280,7 @@ describe('Phase 2 student authentication and identity', { timeout: 120_000 }, ()
   })
 
   it('students with missing phone cannot bootstrap a login', async () => {
-    resetLoginRateLimit()
+    await resetLoginRateLimit()
     await Student.create({
       name: 'No Phone',
       sdmId: 'rus-sdm-17000',

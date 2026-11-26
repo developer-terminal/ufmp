@@ -9,13 +9,10 @@ export function fileRefFromUrl(url: string): string {
 }
 
 export async function downloadSecureFile(fileRef: string, fileName?: string): Promise<void> {
-  const token = localStorage.getItem('feeflow-token')
   const id = fileRefFromUrl(fileRef)
   if (!id) throw new Error('Missing file reference')
 
-  const response = await fetch(`${API_BASE}/api/files/${encodeURIComponent(id)}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  })
+  const response = await fetch(`${API_BASE}/api/files/${encodeURIComponent(id)}`, { credentials: 'include' })
   if (!response.ok) {
     const err = await response.json().catch(() => ({}))
     throw new Error(err.error || 'Could not download file')
@@ -33,13 +30,10 @@ export async function downloadSecureFile(fileRef: string, fileName?: string): Pr
 }
 
 export async function openSecureFile(fileRef: string, _fileName?: string): Promise<void> {
-  const token = localStorage.getItem('feeflow-token')
   const id = fileRefFromUrl(fileRef)
   if (!id) throw new Error('Missing file reference')
 
-  const response = await fetch(`${API_BASE}/api/files/${encodeURIComponent(id)}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  })
+  const response = await fetch(`${API_BASE}/api/files/${encodeURIComponent(id)}`, { credentials: 'include' })
   if (!response.ok) {
     const err = await response.json().catch(() => ({}))
     throw new Error(err.error || 'Could not open file')

@@ -11,6 +11,7 @@ import { apiRequest } from '@/utils/api'
 import { formatUSD, formatDateTime, DEFAULT_EXCHANGE_RATE, formatStudentAmount, displayText, getStudentYearLabel } from '@/utils/format'
 import { normalizeCurrency } from '@/utils/feeCalc'
 import { isAuditRole } from '@/utils/portal'
+import { hasSession } from '@/utils/session'
 
 interface ApiPayment {
   _id: string
@@ -50,8 +51,7 @@ export default function AdminPaymentHistory() {
   const targetPrefix = role === 'super-admin' ? '/super-admin' : role === 'audit' ? '/audit' : '/admin'
 
   useEffect(() => {
-    const token = localStorage.getItem('feeflow-token')
-    if (!token) return
+    if (!hasSession()) return
     apiRequest<ApiPayment[]>('/api/payments')
       .then((data) => setApiPayments(Array.isArray(data) ? data : []))
       .catch(() => setApiPayments([]))
