@@ -28,6 +28,7 @@ import AdminMasterData from '@/pages/admin/AdminMasterData'
 import AdminClearancePage from '@/pages/admin/AdminClearancePage'
 import AdminPaymentHistory from '@/pages/admin/AdminPaymentHistory'
 import AdminEditNotifications from '@/pages/admin/AdminEditNotifications'
+import AdminStudentDocuments from '@/pages/admin/AdminStudentDocuments'
 
 import SuperAdminDashboard from '@/pages/super-admin/SuperAdminDashboard'
 import SuperAdminAnalytics from '@/pages/super-admin/SuperAdminAnalytics'
@@ -90,6 +91,9 @@ export const router = createBrowserRouter([
       { path: 'universities', element: <AdminUniversities /> },
       { path: 'sessions', element: <AdminSessions /> },
       { path: 'reports', element: <AdminReports /> },
+      { path: 'documents', element: <AdminStudentDocuments /> },
+      { path: 'documents/ndc', element: <AdminStudentDocuments defaultDoc="ndc" /> },
+      { path: 'documents/demand-letter', element: <AdminStudentDocuments defaultDoc="demand-letter" /> },
       { path: 'settings', element: <AdminSettingsPage /> },
       { path: 'master-data', element: <AdminMasterData /> },
       { path: 'clearance', element: <AdminClearancePage /> },

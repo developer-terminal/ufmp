@@ -66,8 +66,14 @@ if (env.MONGODB_URI) {
       .filter(Boolean),
   )
   origins.add('https://feeflow-portal.vercel.app')
-  if (process.env.VERCEL_URL) {
-    origins.add(`https://${process.env.VERCEL_URL}`)
+  for (const vercelHost of [
+    process.env.VERCEL_URL,
+    process.env.VERCEL_BRANCH_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  ]) {
+    if (vercelHost) {
+      origins.add(`https://${vercelHost}`)
+    }
   }
   env.CORS_ORIGIN = [...origins].join(',')
 }

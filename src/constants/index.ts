@@ -96,6 +96,15 @@ export const ADMIN_NAV: NavItem[] = [
     ],
   },
   {
+    title: 'Generate Student Document',
+    href: '/admin/documents',
+    icon: 'FileText',
+    children: [
+      { title: 'Generate NDC', href: '/admin/documents/ndc', icon: 'FileCheck' },
+      { title: 'Generate Demand Letter', href: '/admin/documents/demand-letter', icon: 'FileText' },
+    ],
+  },
+  {
     title: 'Modifications',
     href: '/admin/settings',
     icon: 'Wrench',
